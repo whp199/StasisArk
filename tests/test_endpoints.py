@@ -173,6 +173,75 @@ async def test_what_a_server_does_not_like_is_learned_once(ark, at):
         assert len(s.chats) == 6                                          # and never asked again
 
 
+OF_MISTRAL = json.dumps({"object": "error", "message": "reasoning_effort 'none' is not supported for mistral-large-4-0. Use 'low', 'medium' or 'high'.", "type": "invalid_request_error"})
+OF_ITS_GATE = json.dumps({"detail": [{"type": "literal_error", "loc": ["body", "reasoning_effort"], "msg": "Input should be 'low', 'medium' or 'high'", "input": "none"}]})
+
+
+def behind(**beside): return Error(400, "Provider returned error", more={"metadata": {"provider_name": "Mistral", **beside}})
+
+
+@pytest.mark.parametrize("words", [{"raw": OF_MISTRAL}, {"raw": OF_ITS_GATE}, {"raw": "Bad Request"}, {"provider_code": "invalid_request_error"}, {}], ids=["says why", "says where", "says little", "a code", "says nothing"])
+@pytest.mark.parametrize("stream", [False, True], ids=["at the door", "after a greeting"])
+async def test_a_mind_that_cannot_stop_thinking(ark, at, words, stream):
+    """OpenRouter's list says that she can, and the company behind it does not take that any more. Whoever spoke to her got no answer, and in her free moments she was well."""
+    def strict(body):
+        if _effort(body) != "none": return say("Fine.")
+        no = behind(**words); return raw({"error": {"message": no.message, "code": no.status, **no.more}}) if stream else no
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "none"])}) as s:
+        mind = at(s); s.answers = [strict] * 9
+        assert (await ask(ark, mind, effort="low"))["text"] == "Fine." and [_effort(c) for c in s.chats] == ["none", "low"]
+        assert (await ask(ark, mind, effort="low"))["text"] == "Fine." and [_effort(c) for c in s.chats[2:]] == ["low"]          # learned once
+        await ask(ark, mind); await ask(ark, mind, effort="high"); assert [_effort(c) for c in s.chats[3:]] == [None, "high"]
+
+
+async def test_no_word_about_thinking_is_the_last_way(ark, at):
+    """What we ask for instead may be turned into the same thing on the way."""
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "none"]), "c/d": Row()}) as s:
+        for model, first in (("a/b", "none"), ("c/d", False)):
+            mind = at(s, model); s.chats.clear(); s.answers = [lambda body: behind(raw=OF_MISTRAL) if "reasoning" in body else say("Fine.")] * 9
+            assert (await ask(ark, mind, effort="low"))["text"] == "Fine." and [_effort(c) for c in s.chats] == [first, "low", None]
+            await ask(ark, mind, effort="low"); assert _effort(s.chats[-1]) is None and len(s.chats) == 4
+
+
+async def test_a_wrong_guess_is_forgotten(ark, at):
+    """Something else was the matter, and nobody says what. The next time she may answer without thinking first, as before."""
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "none"])}) as s:
+        mind = at(s); s.answers = [behind()] * 3
+        with pytest.raises(EndpointError) as x: await ask(ark, mind, effort="low")
+        assert x.value.kind == "refused" and [_effort(c) for c in s.chats] == ["none", "low", None]
+        assert (await ask(ark, mind, effort="low"))["text"] == "ok" and _effort(s.chats[-1]) == "none"
+        s.answers = [behind()]
+        with pytest.raises(EndpointError): await ask(ark, mind)
+        assert len(s.chats) == 5                                            # nothing was said about thinking, so there is nothing to guess
+
+
+async def test_who_refused_and_why(ark, at, caplog):
+    """The company behind OpenRouter is named, with its own words, and what it repeats of the conversation is not."""
+    hers = "I never told anybody that I am afraid of the lemon tree"; caplog.set_level("INFO")
+    async with OpenAILike("openrouter", **{"a/b": Row()}) as s:
+        mind = at(s)
+        for answer, said in ((behind(raw=json.dumps({"detail": [{"loc": ["body", "messages", 3, "content"], "msg": "Field required", "input": {"text": hers}}]})), "Mistral (through OpenRouter) did not accept that: body.messages.3.content: Field required"),
+                             (behind(raw=json.dumps({"error": json.dumps({"message": "Too many tools"})})), "Mistral (through OpenRouter) did not accept that: Too many tools"),
+                             (behind(raw=json.dumps({"input": hers})), "Mistral (through OpenRouter) did not accept that: Provider returned error"),
+                             (behind(raw=f'The text "{hers}" is not allowed'), 'Mistral (through OpenRouter) did not accept that: The text … is not allowed'), (Error(400, "Bad tools"), "OpenRouter did not accept that: Bad tools"),
+                             (behind(raw="[" * 9 + hers), None), (behind(raw=[[[[[[[[hers]]]]]]]]), None), (behind(raw={"message": {"loc": 3, "msg": None}}), None), (behind(raw=7, provider_name=["x"]), "OpenRouter did not accept that: Provider returned error")):
+            s.answers = [answer]
+            with pytest.raises(EndpointError) as x: await ask(ark, mind)
+            assert x.value.kind == "refused" and (not said or x.value.sentence == said) and hers not in x.value.sentence, x.value.sentence
+        for status, said in ((401, "OpenRouter does not accept the key. The bridge has a place for a new one."), (402, "The OpenRouter account has no credit left for this. Add some there, or give her another mind."),
+                             (403, "OpenRouter did not want to pass that on."), (429, "Mistral (through OpenRouter) is too busy just now."), (502, "Mistral (through OpenRouter) stumbled: Provider returned error")):
+            s.answers = [Error(status, "Provider returned error", more={"metadata": {"provider_name": "Mistral", "flagged_input": hers}})]
+            with pytest.raises(EndpointError) as x: await ask(ark, mind)
+            assert x.value.sentence == said
+        s.answers = [behind(raw=json.dumps({"message": "Prompt contains 300000 tokens, which is too many tokens for the maximum context length of 262144 tokens"}))]
+        with pytest.raises(EndpointError) as x: await ask(ark, mind, effort="low")
+        assert x.value.kind == "full" and hers not in caplog.text and "home answered 400: Too many tools" in caplog.text
+
+
+def _effort(body: dict):
+    r = body.get("reasoning"); return r and r.get("effort", r.get("enabled"))
+
+
 async def test_pictures_from_tools_and_people_find_their_place(ark, at):
     talk = [*HELLO, {"role": "assistant", "content": "", "tool_calls": [{"id": i, "type": "function", "function": {"name": "see", "arguments": "{}"}} for i in "12"]},
             {"role": "tool", "tool_call_id": "1", "content": [{"type": "text", "text": "A lemon."}, PICTURE]}, {"role": "tool", "tool_call_id": "2", "content": "Nothing."}, {"role": "user", "content": "[Neon] Look!"}]

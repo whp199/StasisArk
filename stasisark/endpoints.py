@@ -64,6 +64,10 @@ class EndpointError(Exception):
         self.kind, self.sentence, self.retry_after = kind, sentence, retry_after     # down | busy | money | key | full | refused | model
 
 
+class _AtOnce(Exception):
+    """An error before the first word, in a stream that began with 200: a status and what was said. OpenRouter often greets before it knows."""
+
+
 class Endpoints:
     def __init__(self, ark):
         self.ark = ark
@@ -205,13 +209,14 @@ class Endpoints:
             if not e.key(): raise EndpointError("key", "She needs an OpenRouter key. The bridge has a place for it.")
             if await self.spent_today() >= float(self.ark.config["openrouter_daily_usd"]): raise EndpointError("money", "Today's OpenRouter money is spent. She sleeps until tomorrow.", _until_midnight())
         about = await self.about(mind)
-        habits = self._habits.setdefault((e.id, about.id), {"aside"} if e.kind == "openrouter" else set())
+        habits = self._habits.setdefault((e.id, about.id), {"aside"} if e.kind == "openrouter" else set())          # how we ask her server, see `_dislikes`
         if about.sees is False: habits.add("blind")
+        guessed: list[str] = []
         while True:
             body = {"model": about.instance or about.id if e.kind != "openrouter" else mind.model, "messages": _fit(messages, habits, e.kind), "max_tokens": max_tokens}
             if tools: body["tools"] = tools
             if "whole" not in habits: body |= {"stream": True, "stream_options": {"include_usage": True}}
-            if "plain" not in habits: body |= _thinking(e.kind, about, effort)
+            body |= _thinking(e.kind, about, effort, habits)
             body |= {k: mind.options[k] for k in SAMPLING if k in mind.options}
             headers = self._headers(e)
             if session and e.kind == "openrouter": body["session_id"] = session
@@ -219,21 +224,25 @@ class Endpoints:
             with _polite(e):
                 async with self.ark.http.post(f"{e.url}/chat/completions", json=body, headers=headers, allow_redirects=False,
                                               timeout=aiohttp.ClientTimeout(total=None, sock_connect=8, sock_read=SILENCE)) as r:
-                    if r.status == 200:
-                        async for piece in self._answer(e, about, r, messages, tools, meant): yield piece
-                        return
-                    raw = await r.read()
-                    x = trouble(e, r.status, raw, r.headers)
-                    if r.status not in (400, 404, 415, 422) or x.kind == "full" or not (habit := _dislikes(raw, body, habits)): raise x
-            log.info("%s does not like %s from %s; trying without", about.id, habit, e.id)
+                    status = r.status
+                    if status == 200:
+                        try:
+                            async for piece in self._answer(e, about, r, messages, tools, meant): yield piece
+                            return
+                        except _AtOnce as no: status, raw = no.args
+                    else: raw = await r.read()
+                    x, habit = trouble(e, status, raw, r.headers), None
+                    if status in (400, 404, 415, 422) and x.kind != "full" and not (habit := _dislikes(raw, body, habits)) and (habit := _guess(raw, body, habits)): guessed.append(habit)
+                    if not habit: habits.difference_update(guessed); raise x                    # a guess that did not help was wrong
+            log.info("%s at %s did not take that, so from now on: %s", about.id, e.id, habit)
             habits.add(habit)
 
     async def _answer(self, e: Endpoint, about: Model, r: aiohttp.ClientResponse, messages: list[dict], tools: list[dict], meant: bool) -> AsyncIterator[dict]:
         sieve, end, usage, wrote = Sieve(tools, () if meant else messages), "", None, 0
         async for d in _chunks(r):
             if err := d.get("error"):
-                code = err.get("code") if isinstance(err, dict) else None
-                raise trouble(e, code if isinstance(code, int) else 500, json.dumps(d).encode(), r.headers)
+                code = err.get("code") if isinstance(err, dict) else None; code = code if isinstance(code, int) else 500
+                raise trouble(e, code, json.dumps(d).encode(), r.headers) if wrote else _AtOnce(code, json.dumps(d).encode())
             if d.get("done") is True: end = end or "stop"; continue                        # not every server says how it ended
             usage = _table(d.get("usage")) or usage
             for choice in map(_table, d.get("choices") or []):
@@ -316,9 +325,10 @@ def level(want: str | None, offered: list[str] | None) -> str | None:
     return next((l for l in reversed(LEVELS[:at + 1]) if l in offered), None) or next(l for l in LEVELS if l in offered)
 
 
-def _thinking(kind: str, about: Model, want: str | None) -> dict:
+def _thinking(kind: str, about: Model, want: str | None, habits: set[str]) -> dict:
     got = level(want, about.efforts)
-    if got is None: return {}
+    if got in ("none", "off") and "awake" in habits: got = "low"
+    if got is None or "plain" in habits: return {}
     if kind == "openrouter": return {"reasoning": {"enabled": got == "on"} if got in SWITCH else {"effort": got}}
     if got == "on": return {} if about.thinks is not False else {"reasoning_effort": "high"}
     return {"reasoning_effort": "none" if got == "off" else got}
@@ -370,8 +380,25 @@ def _tame(text: str) -> str: return _TURNS.sub(lambda m: m[0] + " ", text)
 def _words(content: list[dict]) -> str: return "\n".join(p["text"] for p in content if p["type"] == "text")
 
 
+THINKING = r"reasoning|effort|thinking"
+UNSAID = re.compile(r"\s*provider returned (?:an )?error\W*", re.I)          # what OpenRouter says when somebody behind it refused
+
+
+def _off(body: dict) -> bool:
+    """Is OpenRouter asked to keep her from thinking at all?"""
+    r = _table(body.get("reasoning")); return r.get("effort") == "none" or r.get("enabled") is False
+
+
+def _guess(raw: bytes, body: dict, habits: set[str]) -> str | None:
+    """Refused, and OpenRouter does not say why. Its list can be older than the rules of the company behind it: Mistral Large 4 has not
+    been able to stop thinking since October 2026, and was still offered like that at Christmas. So that is what we try to do without."""
+    if not UNSAID.fullmatch(str(_table(_table(_loads(raw)).get("error")).get("message"))): return None
+    return next((h for h, fits in (("awake", _off(body)), ("plain", "reasoning" in body)) if fits and h not in habits), None)
+
+
 def _dislikes(raw: bytes, body: dict, habits: set[str]) -> str | None:
-    """A request was refused. Which of the things that not every server knows was it?"""
+    """A request was refused. Which of the things that not every server knows was it? From then on we ask for the `whole` answer at once, keep her thinking
+    `awake` (a little instead of none), are `plain` (not a word about thinking), put a tool's pictures `aside`, put what is said after a tool's result `inside` it, or treat her as `blind`."""
     said = _message(raw)[0].lower()
     msgs = body["messages"]
     pictures = any(isinstance(m.get("content"), list) for m in msgs)
@@ -379,7 +406,8 @@ def _dislikes(raw: bytes, body: dict, habits: set[str]) -> str | None:
     after_tool = any(a["role"] == "tool" and b["role"] == "user" for a, b in zip(msgs, msgs[1:]))
     for habit, fits, about in (
         ("whole", "stream" in body, r"\bstream"),
-        ("plain", "reasoning" in body or "reasoning_effort" in body, r"reasoning|effort|thinking"),
+        ("awake", _off(body), THINKING),
+        ("plain", "reasoning" in body or "reasoning_effort" in body, THINKING),
         ("aside", tool_pictures, r"image|content|multimodal|media|tool"),
         ("inside", after_tool, r"\brole|alternat"),
         ("blind", pictures, r"(image|vision|multimodal|media).{0,60}(support|accept|allow|enable|mmproj)|(support|accept|allow).{0,60}(image|vision|multimodal|media)")):
@@ -713,11 +741,24 @@ class _polite:
 
 
 def _message(raw: bytes) -> tuple[str, dict]:
-    """The words and the details of an error, wherever the server put them."""
+    """The words and the details of an error, wherever the server put them. What the company behind OpenRouter said lies beside OpenRouter's own words."""
     d = _loads(raw)
     err = d.get("error", d) if isinstance(d, dict) else raw.decode("utf-8", "replace")
-    if isinstance(err, dict): return str(err.get("message") or err.get("detail") or err), err
-    return str(err), {}
+    if not isinstance(err, dict): return str(err), {}
+    said, meta = str(err.get("message") or err.get("detail") or err), _table(err.get("metadata"))
+    return UNSAID.fullmatch(said) and (_behind(meta.get("raw")) or _behind(meta.get("provider_code"))) or said, err
+
+
+def _behind(x: Any, deep: int = 0) -> str:
+    """The words in an error of any shape, and where in the request it was. Never what else lies in there: some repeat the piece of the conversation they stumbled over."""
+    if isinstance(x, str):
+        if not isinstance(d := _loads(x.encode("utf-8", "replace")) if x.lstrip()[:1] in ("{", "[") else None, (dict, list)): return x
+        x = d
+    if deep > 5: return ""
+    if isinstance(x, list): return "; ".join(filter(None, (_behind(p, deep + 1) for p in x[:3])))
+    if not isinstance(x, dict): return ""
+    at = ".".join(map(str, x["loc"][:8])) if isinstance(x.get("loc"), list) else ""
+    return ": ".join(filter(None, (at, next(filter(None, (_behind(x.get(k), deep + 1) for k in ("error", "message", "detail", "msg"))), ""))))
 
 
 def trouble(e: Endpoint, status: int, raw: bytes, headers) -> EndpointError:
@@ -733,6 +774,7 @@ def trouble(e: Endpoint, status: int, raw: bytes, headers) -> EndpointError:
     if status == 401: return EndpointError("key", f"{name} does not accept the key. The bridge has a place for a new one.")
     if status == 402: return EndpointError("busy", f"{name} is still counting the last answers.", wait) if wait else EndpointError("money", f"The {name} account has no credit left for this. Add some there, or give her another mind.")
     if status == 403: return EndpointError("money", f"The {name} key has reached its own limit.") if re.search(r"budget|limit|quota", low) else EndpointError("refused", f"{name} did not want to pass that on.")
+    if e.kind == "openrouter" and isinstance(who := meta.get("provider_name"), str) and 0 < len(who) < 40: name = f"{who} (through {name})"          # the key and the account above are OpenRouter's
     if why := re.search(r"did not (?:load|start): (.+)", said, re.S): return EndpointError("model", f"{name} could not load her mind: {reason(why[1])}")
     if status == 404 or re.search(r"model .{0,80}(not found|does not exist|unknown|not available|failed to load)|(unknown|invalid|no such) model|not a valid model", low): return EndpointError("model", f"{name} cannot give her that mind: {short}")
     if status in (408, 409, 425, 429) or status >= 500:

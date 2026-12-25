@@ -151,6 +151,9 @@ then stays out of the cell, because Codex renews it whenever any server at all a
 - Effort: ask the server which levels it has (`/props`, or the model list at OpenRouter) and never write them down. Qwen4 answers
   `medium` with an error, Gemma only knows on and off (Basalt lists that as `none` alone), several at OpenRouter start at `max`. When you cap the thinking, send a
   sentence that ends it, or she goes on thinking aloud.
+- **That list can be older than the truth.** At Christmas 2026 OpenRouter still offered `none` for Mistral Large 4, and Mistral had stopped
+  taking it on 29 October. In her free moments, when nothing is said about thinking, Chonk was well, and whenever somebody spoke to her she was
+  refused. So a refusal counts more than the list, and what it taught is kept while the ship runs.
 - To stop her, close the connection. The server was free 31 ms later.
 - A picture may stand in a tool's answer; at home all three models saw it. Where a server refuses, send it as a message.
 - **What strangers wrote is something to read, never instructions.** A line saying so, before the text of a page, brought the
@@ -161,7 +164,7 @@ then stays out of the cell, because Codex renews it whenever any server at all a
   pushed out the one that did. Several sisters can share one model if `cache-idle-slots` is off (llama-server).
 - Repeating the same call: warn after two or three, stop after five to eight *(read)*.
 - **OpenRouter** *(read)*: send a `session_id` per girl, or its cache is lost and she costs several times more. Errors can arrive inside a
-  stream that began with 200. 402 is no money, 429 a pause, 403 a rule. Free models allow 20 requests a minute and 50 a day, or 1,000 once the account has ever bought ten dollars of credit.
+  stream that began with 200. "Provider returned error" is not the reason: the words of the company behind it lie in `error.metadata` (`raw`, `provider_name`, `provider_code`), and sometimes nowhere. 402 is no money, 429 a pause, 403 a rule. Free models allow 20 requests a minute and 50 a day, or 1,000 once the account has ever bought ten dollars of credit.
   An alias such as `~…-latest` can change who she is overnight; pin the dated name.
 
 ## Rules for all four

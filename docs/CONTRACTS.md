@@ -184,6 +184,8 @@ What a cut answer cost is on the bill too: OpenRouter charges for it, so `spent_
 
 Every server speaks this language with an accent. A null where a table belongs, calls without a number, a last line without an end, a `[DONE]` after which
 nobody said how it ended, and words that come in parts (Mistral's own server) are all understood; only a line that really breaks off is a broken line.
+What a server refuses is left out from then on, for that model and as long as the ship runs. If OpenRouter does not say what the company behind it did not like, `chat`
+tries once with a little thinking instead of none, then without a word about thinking, and forgets again what did not help.
 
 ```python
 class Reactor:                                       # the one GPU

@@ -184,8 +184,13 @@ What a cut answer cost is on the bill too: OpenRouter charges for it, so `spent_
 
 Every server speaks this language with an accent. A null where a table belongs, calls without a number, a last line without an end, a `[DONE]` after which
 nobody said how it ended, and words that come in parts (Mistral's own server) are all understood; only a line that really breaks off is a broken line.
-What a server refuses is left out from then on, for that model and as long as the ship runs. If OpenRouter does not say what the company behind it did not like, `chat`
-tries once with a little thinking instead of none, then without a word about thinking, and forgets again what did not help.
+What a server refuses is left out from then on, for that model and as long as the ship runs, if an answer came that way. When OpenRouter says no more than "Provider returned
+error", `chat` asks once more with a little thinking instead of none, and then without a word about thinking. That is a guess, so it is kept only when it has helped twice,
+and never if the same was taken from her at any time while the ship runs: then it is the weather, or one company of several. The words of the company behind OpenRouter say why,
+and if they speak of thinking, that word is left out. They decide nothing else: a "too many tokens" of theirs is a pause and no full head, and their limit is not that of the
+captain's key.
+Of an error only as much is shown and logged as is surely not hers: from a quotation with spaces in it on nothing (`reason.py`), and nothing at all if three words in a row of
+it, or a whole message of two, stand in the conversation too, also as JSON, a web address, HTML or Python write them. In a script without spaces every letter counts as a word.
 
 ```python
 class Reactor:                                       # the one GPU
@@ -270,6 +275,7 @@ class Given:                                                                  # 
     async def pull(self, id, who="captain") -> dict                            # everything about one request, compared with the branch as it is now. `whole` files, of which it takes `goes` away, and the first 400 in `files`. `lost`: it was taken in, and the branch was turned back since
     async def act(self, id, do, who="captain", text="", tip="", base="")       # take branch decline reopen say withdraw undo. `tip`: what was looked at; if there is something newer, nothing happens. `base`: where the captain's branch stood then; if that is not in it any more, nothing happens either
     # for the girls
+    def runs(self, top) -> str                                                 # what the ship itself starts and that folder has a part in, in words, or "", as the last look has found it. There nobody but the captain takes anything in; it stands in `rows` and `survey` as well
     def open_to(self, who) -> list[dict];  def for_her(self, who) -> list[dict]
     async def open(self, seat, given, branch, title, text) -> tuple[dict, bool]           # the captain's project; and whether the request is a new one
     def opened(self, seat, project, branch, title, text, tip, files, diff) -> dict        # a sister's, measured on her own computer (tools/pulls.py)

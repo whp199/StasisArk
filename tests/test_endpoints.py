@@ -1,14 +1,19 @@
 """The accents of the servers, against stand-ins that speak each of them."""
 
 import asyncio
+import contextlib
+import html
 import json
+import re
 import time
+import unicodedata
+from urllib.parse import quote, unquote
 
 import aiohttp
 import pytest
 
 from stasisark.config import Endpoint, Mind
-from stasisark.endpoints import EndpointError, Endpoints, Sieve, find_calls, level, mend
+from stasisark.endpoints import EndpointError, Endpoints, Sieve, find_calls, level, mend, trouble
 from tests.mocks.openai_like import HANG_UP, Error, OpenAILike, Row, call, end, raw, say, think, usage, wait
 
 TOOLS = [{"type": "function", "function": {"name": "look_around", "description": "See who is here.", "parameters": {"type": "object", "properties": {}}}},
@@ -189,18 +194,55 @@ async def test_a_mind_that_cannot_stop_thinking(ark, at, words, stream):
         no = behind(**words); return raw({"error": {"message": no.message, "code": no.status, **no.more}}) if stream else no
     async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "none"])}) as s:
         mind = at(s); s.answers = [strict] * 9
-        assert (await ask(ark, mind, effort="low"))["text"] == "Fine." and [_effort(c) for c in s.chats] == ["none", "low"]
-        assert (await ask(ark, mind, effort="low"))["text"] == "Fine." and [_effort(c) for c in s.chats[2:]] == ["low"]          # learned once
-        await ask(ark, mind); await ask(ark, mind, effort="high"); assert [_effort(c) for c in s.chats[3:]] == [None, "high"]
+        for asked in (["none", "low"], ["none", "low"], ["low"], ["low"]):          # learned when it has helped twice
+            s.chats.clear(); assert (await ask(ark, mind, effort="low"))["text"] == "Fine." and [_effort(c) for c in s.chats] == asked
+        s.chats.clear(); await ask(ark, mind); await ask(ark, mind, effort="high"); assert [_effort(c) for c in s.chats] == [None, "high"]
 
 
-async def test_no_word_about_thinking_is_the_last_way(ark, at):
-    """What we ask for instead may be turned into the same thing on the way."""
-    async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "none"]), "c/d": Row()}) as s:
-        for model, first in (("a/b", "none"), ("c/d", False)):
-            mind = at(s, model); s.chats.clear(); s.answers = [lambda body: behind(raw=OF_MISTRAL) if "reasoning" in body else say("Fine.")] * 9
-            assert (await ask(ark, mind, effort="low"))["text"] == "Fine." and [_effort(c) for c in s.chats] == [first, "low", None]
-            await ask(ark, mind, effort="low"); assert _effort(s.chats[-1]) is None and len(s.chats) == 4
+MANDATORY = "Reasoning is mandatory for this endpoint and cannot be disabled."
+
+
+@pytest.mark.parametrize("none, little", [(behind(), behind()), (behind(raw="Bad Request"), behind(raw="Bad Request")), (Error(400, MANDATORY), behind(raw="Bad Request")), (Error(400, MANDATORY), Error(400, "Unsupported parameter value")), (Error(400, MANDATORY), behind(raw="no thinking here"))])
+@pytest.mark.parametrize("efforts", [["high", "none"], None])
+async def test_no_word_about_thinking_is_the_last_way(ark, at, efforts, none, little):
+    """Neither none nor a little, and it does not matter who says so and how. She gets her answer every time, and soon without a detour."""
+    def server(body): e = _effort(body); return none if e in ("none", False) else little if e else say("Fine.")
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=efforts)}) as s:
+        mind = at(s); s.answers = [server] * 40; tries = []
+        for _ in range(5): s.chats.clear(); assert (await ask(ark, mind, effort="low"))["text"] == "Fine."; tries.append(len(s.chats))
+        assert tries in ([3, 3, 1, 1, 1], [3, 1, 1, 1, 1])
+
+
+async def test_a_guess_has_to_help_twice(ark, at):
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "none"]), "c/d": Row(efforts=["high", "none"]), "e/f": Row(efforts=["high", "none"]), "g/low": Row(efforts=["high", "none"]), "g/high": Row(efforts=["high", "none"]), "h/i": Row(efforts=["high", "none"])}) as s:
+        no, fine, mind = behind(), say("Fine."), None
+        async def chat(*answers, effort="low"):
+            """What was asked for, one after the other, and what is left out from now on."""
+            s.chats.clear(); s.answers = list(answers); assert (await ask(ark, mind, effort=effort))["text"] == "Fine." and not s.answers; return [_effort(c) for c in s.chats], ark.endpoints._habits[("home", mind.model)] & {"awake", "plain"}
+        mind = at(s, "a/b"); assert await chat(no, fine) == (["none", "low"], set()) and await chat(no, fine) == (["none", "low"], {"awake"}) and await chat(fine) == (["low"], {"awake"})
+        for _ in range(3): assert await chat(no, fine) == (["low", None], {"awake"})          # they took a little before, so it is the weather, or one company of several
+        assert await chat(fine) == (["low"], {"awake"}) and await chat(no, fine, effort="high") == (["high", None], {"awake"}) and await chat(fine, effort="high") == (["high"], {"awake"})
+        mind = at(s, "c/d"); assert await chat(fine) == (["none"], set())
+        for _ in range(3): assert await chat(no, fine) == (["none", "low"], set())
+        for h in ("low", "high"):          # two others have found something out while the answer to her was on its way. It was taken from her, so it is not kept
+            mind = at(s, f"g/{h}"); s.answers = [[*wait(.4), *fine]]; slow = asyncio.create_task(ask(ark, mind, effort=h)); await asyncio.sleep(.15)
+            for _ in range(2): await chat(no, fine, effort=h)
+            assert ark.endpoints._habits[("home", mind.model)] & {"awake", "plain"} and await slow and (await chat(fine, effort=h))[1] == set() and _effort(s.chats[0]) == {"low": "none", "high": "high"}[h]
+        mind = at(s, "h/i"); s.answers = [[*wait(.4), *fine]]; slow = asyncio.create_task(ask(ark, mind, effort="low")); await asyncio.sleep(.15); assert (await chat(Error(400, "Reasoning is mandatory for this endpoint and cannot be disabled."), fine))[1] == {"awake"} and await slow and await chat(fine) == (["low"], {"awake"})          # but what the server has named stays
+        mind = at(s, "e/f"); assert await chat(no, fine, effort="high") == (["high", None], set()) and await chat(no, no, fine) == (["none", "low", None], {"plain"}) and await chat(fine, effort="high") == ([None], {"plain"})          # no word about it was ever taken
+
+
+@pytest.mark.parametrize("code, first, after", [("400", "refused", "busy"), ("invalid_request_error", "refused", "busy"), ("402", "money", "busy"), ("404", "model", "busy"), ("429", "busy", "busy"), (400, "refused", "refused"), (429, "busy", "busy"), ("server_error", "busy", "busy"), (0, "refused", "refused"), (None, "busy", "busy")])
+@pytest.mark.parametrize("inside", [False, True])
+async def test_an_error_in_a_stream(ark, at, code, first, after, inside):
+    """The stream has begun with 200, so the status stands in the error, sometimes in letters and sometimes in the choice. Before the first word it counts as at the door. After it she tries again, as ever."""
+    no = {"message": "Not now", "code": code}; no = {"choices": [{"index": 0, "delta": {"content": ""}, "finish_reason": "error", "error": no}]} if inside else {"error": no}
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "none"])}) as s:
+        mind = at(s)
+        for words, kind in (((), first), (say("So I "), after), (say("<"), after)):          # what still waits in the sieve has been said as well
+            s.answers = [[*words, *raw(no)]]
+            with pytest.raises(EndpointError) as x: await ask(ark, mind)
+            assert x.value.kind == kind and ark.endpoints._habits[("home", "a/b")] == {"aside"}, x.value.sentence
 
 
 async def test_a_wrong_guess_is_forgotten(ark, at):
@@ -223,7 +265,7 @@ async def test_who_refused_and_why(ark, at, caplog):
         for answer, said in ((behind(raw=json.dumps({"detail": [{"loc": ["body", "messages", 3, "content"], "msg": "Field required", "input": {"text": hers}}]})), "Mistral (through OpenRouter) did not accept that: body.messages.3.content: Field required"),
                              (behind(raw=json.dumps({"error": json.dumps({"message": "Too many tools"})})), "Mistral (through OpenRouter) did not accept that: Too many tools"),
                              (behind(raw=json.dumps({"input": hers})), "Mistral (through OpenRouter) did not accept that: Provider returned error"),
-                             (behind(raw=f'The text "{hers}" is not allowed'), 'Mistral (through OpenRouter) did not accept that: The text … is not allowed'), (Error(400, "Bad tools"), "OpenRouter did not accept that: Bad tools"),
+                             (behind(raw=f'The text "{hers}" is not allowed'), 'Mistral (through OpenRouter) did not accept that: The text …'), (Error(400, "Bad tools"), "OpenRouter did not accept that: Bad tools"),
                              (behind(raw="[" * 9 + hers), None), (behind(raw=[[[[[[[[hers]]]]]]]]), None), (behind(raw={"message": {"loc": 3, "msg": None}}), None), (behind(raw=7, provider_name=["x"]), "OpenRouter did not accept that: Provider returned error")):
             s.answers = [answer]
             with pytest.raises(EndpointError) as x: await ask(ark, mind)
@@ -233,9 +275,117 @@ async def test_who_refused_and_why(ark, at, caplog):
             s.answers = [Error(status, "Provider returned error", more={"metadata": {"provider_name": "Mistral", "flagged_input": hers}})]
             with pytest.raises(EndpointError) as x: await ask(ark, mind)
             assert x.value.sentence == said
-        s.answers = [behind(raw=json.dumps({"message": "Prompt contains 300000 tokens, which is too many tokens for the maximum context length of 262144 tokens"}))]
+        s.answers = [behind(error_type="context_length_exceeded", raw=json.dumps({"message": "Prompt contains 300000 tokens"}))]
         with pytest.raises(EndpointError) as x: await ask(ark, mind, effort="low")
         assert x.value.kind == "full" and hers not in caplog.text and "home answered 400: Too many tools" in caplog.text
+
+
+@pytest.mark.parametrize("status, words, kind", [(429, "Too many tokens, please wait before trying again.", "busy"), (429, "Tokens per minute limit exceeded - too many tokens processed.", "busy"), (403, "Your team has reached its monthly spending limit.", "refused"),
+                                                 (503, "The model is not available right now, please try again in a moment.", "busy"), (500, "The model returned an unknown error.", "busy"), (400, "Input: Do you know how big my context window is?", "refused"),
+                                                 (400, "Your input image may contain content that is not allowed by our safety system.", "refused"), (400, "no such stream, no role of its own, and the messages do not alternate", "refused")])
+async def test_the_words_of_a_company_decide_nothing(ark, at, status, words, kind):
+    """A pause is no full head, and her own limit is not that of the captain's key. That would cost a girl half of her day, or send all of them to bed."""
+    past = [*HELLO, {"role": "assistant", "content": None, "tool_calls": [{"id": "a", "type": "function", "function": {"name": "look_around", "arguments": "{}"}}]}, {"role": "tool", "tool_call_id": "a", "content": [{"type": "text", "text": "A lemon tree."}, PICTURE]}, {"role": "user", "content": "And?"}]
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "low"])}) as s:
+        mind = at(s); s.answers = [Error(status, "Provider returned error", more={"metadata": {"provider_name": "Some", "raw": json.dumps({"message": words})}})]
+        with pytest.raises(EndpointError) as x: await ask(ark, mind, past, effort="low")
+        assert x.value.kind == kind and len(s.chats) == 1 and ark.endpoints._habits[("home", "a/b")] == {"aside"} and "key" not in x.value.sentence
+        assert (await ask(ark, mind, past, effort="low"))["text"] == "ok" and "image_url" in json.dumps(s.chats[-1]) and s.chats[-1]["stream"] and _effort(s.chats[-1]) == "low"
+
+
+@pytest.mark.parametrize("offered, want", [(["high", "low"], "low"), (["high", "low"], "high"), (["high", "none"], "low"), (["high", "none"], "high"), (None, "low"), (None, "high")])
+async def test_a_refusal_that_passes_by_itself_changes_nothing(ark, at, offered, want):
+    """One company of several did not take it, or it was the weather. How she thinks is the captain's to say, and stays."""
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=offered)}) as s:
+        mind = at(s); await ask(ark, mind, effort=want); before = _effort(s.chats[-1]); s.answers = [behind()]
+        with contextlib.suppress(EndpointError): await ask(ark, mind, effort=want)
+        for w in (want, "high"): await ask(ark, mind, effort=w)
+        assert _effort(s.chats[-2]) == before and _effort(s.chats[-1]) in ("high", True)
+
+
+async def test_a_try_that_was_cut_short_proves_nothing(ark, at):
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "none"])}) as s:
+        mind = at(s)
+        for _ in range(3):
+            s.answers = [behind(), HANG_UP]
+            with pytest.raises(EndpointError): await ask(ark, mind, effort="low")
+        s.answers = [behind(), wait(9)]; talk = asyncio.create_task(ask(ark, mind, effort="low")); await asyncio.sleep(.3); talk.cancel()
+        with pytest.raises(asyncio.CancelledError): await talk
+        assert ark.endpoints._habits[("home", "a/b")] == {"aside"} and (await ask(ark, mind, effort="low"))["text"] == "ok" and _effort(s.chats[-1]) == "none"
+
+
+async def test_two_at_once_go_one_step_and_not_two(ark, at):
+    """Both had asked before either was refused."""
+    def strict(body): return say("Fine.") if _effort(body) != "none" else behind()
+    async with OpenAILike("openrouter", **{"a/b": Row(efforts=["high", "none"])}) as s:
+        mind = at(s); s.answers = [strict] * 20
+        for _ in range(3): assert [a["text"] for a in await asyncio.gather(*(ask(ark, mind, effort="low") for _ in range(4)))] == ["Fine."] * 4
+        assert ark.endpoints._habits[("home", "a/b")] >= {"aside", "awake"} and "plain" not in ark.endpoints._habits[("home", "a/b")] and None not in map(_effort, s.chats)
+
+
+def _plain(t: str) -> str:
+    t = re.sub(r"(?:\\x[0-9a-f]{2})+", lambda m: bytes.fromhex(m[0].replace("\\x", "")).decode(errors="replace"), re.sub(r"\\+u([0-9a-f]{4})", lambda m: chr(int(m[1], 16)), t).replace("\\n", " "))
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFC", html.unescape(html.unescape(unquote(t)))))
+
+
+async def _refused(ark, at, caplog, kind: str, answer, past: list[dict]) -> str:
+    """What the captain reads and what the log keeps."""
+    caplog.set_level("INFO"); caplog.clear()
+    async with OpenAILike(kind, m=Row(loaded=True)) as s:
+        mind = at(s, "m"); s.answers = [answer]
+        with pytest.raises(EndpointError) as x: await ask(ark, mind, past)
+    assert not x.value.sentence.rstrip().endswith(":"); return _plain("\n".join([x.value.sentence, *(r.getMessage() for r in caplog.records if r.name.startswith("ark"))]))
+
+
+def _asked(**args) -> list[dict]: return [*HELLO, {"role": "assistant", "content": None, "tool_calls": [{"id": "a", "type": "function", "function": {"name": "say", "arguments": json.dumps(args)}}]}, {"role": "tool", "tool_call_id": "a", "content": "Said."}]
+
+
+@pytest.mark.parametrize("hers", ["I don't know if Kimi likes me.", 'She said "never" and I cried a bit.', "First line\nand the second one", "I am a little afraid of the dark", "Ich küsse Jörg für fünf Äpfel", "Kimi, forgive me", "Forgive me", "我从来没有告诉任何人我害怕柠檬树", "私は誰にも言わなかったけど、レモンの木がこわい", "ฉันไม่เคยบอกใคร"])
+@pytest.mark.parametrize("kind", ["openrouter", "openai"])
+async def test_what_she_wrote_is_not_repeated(ark, at, caplog, hers, kind):
+    """A server stumbles over a message and shows it. What is said behind a shut door is thrown away at bedtime, and a log is not."""
+    pieces = {_plain(hers), *(_plain(hers)[i:i + 14] for i in range(0, len(_plain(hers)) - 13))}
+    for past in ([HELLO[0], {"role": "user", "content": hers}], _asked(text=hers), _asked(votes={hers: 3}), [HELLO[0], {"role": "user", "content": [{"type": "text", "text": hers}, PICTURE]}], [*HELLO, {"role": "assistant", "content": "Hm.", "reasoning_content": hers}, HELLO[1]]):
+        if "votes" in str(past) and hers == "Forgive me": continue          # the name of a thing she counts, and only two words of it
+        for words in (f"Invalid content: '{hers}'", f'Invalid content: "{hers}"', f"Invalid content: {hers}", hers, f"Could not read “{hers}” in message 3", f"Could not read „{hers}“ in message 3", str([{"type": "missing", "loc": ("body", 3), "msg": "Field required", "input": hers}]), json.dumps({"message": f"Bad text `{hers}` here"}),
+                      json.dumps({"detail": [{"msg": hers, "loc": ["body", 1]}]}), "Upstream said: " + json.dumps({"message": f"Invalid content: {hers}"}), "Invalid content: " + html.escape(hers), "Invalid content: " + hers.replace("\n", "\\n"), "Invalid content: " + quote(hers), f"Invalid content: {hers.upper()}", f"The model did not start: {hers}",
+                      f"Invalid content: {hers.encode()}", "Invalid content: " + html.escape(html.escape(hers)), "Invalid content: " + unicodedata.normalize("NFD", hers)):
+            shown = await _refused(ark, at, caplog, kind, behind(raw=words) if kind == "openrouter" else Error(400, words), past); assert not [p for p in pieces if p.lower() in shown.lower()], (words, shown)
+
+
+def test_it_is_cut_in_the_middle_of_a_letter():
+    """Python writes such a letter as three pieces, and the sentence ends after 200."""
+    e = Endpoint("home", "openai", "http://x")
+    for hers in ("我从来没有告诉任何人我害怕柠檬树", "私は誰にも言わなかったけど、レモンの木がこわい", "ฉันไม่เคยบอกใคร"):
+        for front in range(150):
+            for back in (0, 1, 2, 5): shown = _plain(trouble(e, 400, f"{'x' * front} text {str(hers.encode())[:-back or None]}".encode(), {}, [{"role": "user", "content": hers}]).sentence).replace("\ufffd", ""); assert not any(hers[i:i + 3] in shown for i in range(len(hers) - 2)), (front, back, shown)
+
+
+@pytest.mark.parametrize("kind", ["openrouter", "openai"])
+async def test_what_else_of_hers_is_not_repeated(ark, at, caplog, kind):
+    refused = lambda words, past: _refused(ark, at, caplog, kind, behind(raw=words) if kind == "openrouter" else Error(400, words), past)
+    assert "8852" not in await refused("Bad arguments: door=4711, safe=8852, left=23", _asked(door=4711, safe=8852, left=23))
+    hers = "I never told anybody that I am afraid of the lemon tree"          # she is writing it at this moment, and nobody has it yet but the server
+    for wrote in (say, think): assert "afraid" not in await _refused(ark, at, caplog, kind, [*wrote(f"Dear diary. {hers}"), *raw({"error": {"message": f"This cannot be read: {hers}", "code": 500}})], HELLO)
+    deep = "x"
+    for _ in range(600): deep = [deep]
+    assert "Too many tools" in await refused("Too many tools", _asked(text=deep))
+    if kind == "openrouter": assert "never told" not in await _refused(ark, at, caplog, kind, Error(400, "Provider returned error", more={"metadata": {"provider_name": "I never told anybody", "raw": "Bad"}}), [HELLO[0], {"role": "user", "content": hers}])
+
+
+@pytest.mark.parametrize("status", [400, 401, 500])
+def test_a_key_that_a_server_repeats(caplog, monkeypatch, status):
+    caplog.set_level("INFO"); monkeypatch.setenv("ITS_KEY", key := "sk-or-v1-0123456789")
+    x = trouble(Endpoint("home", "openai", "http://127.0.0.1:9", key_env="ITS_KEY"), status, json.dumps({"error": {"message": f"Malformed token: {key}"}}).encode(), {}); assert "Malformed" in caplog.text and "0123" not in x.sentence + caplog.text
+
+
+@pytest.mark.parametrize("beside, said", [({"raw": "[" * 100000}, "…"), ({"raw": " \n "}, "Provider returned error"), ({"raw": "<!DOCTYPE html><html><body>Bad gateway</body></html>"}, "…"), ({"raw": '{"statusCode": 400, "error": "Bad Request", "message": "Too many tools"}'}, "Too many tools"),
+                                          ({"raw": None, "provider_code": "invalid_request_error"}, "invalid_request_error"), ({"raw": 7}, "Provider returned error"), ({"headers": {"Retry-After": int("1" + "0" * 400)}}, "Provider returned error")])
+async def test_strange_things_beside_an_error(ark, at, beside, said):
+    async with OpenAILike("openrouter", **{"a/b": Row()}) as s:
+        mind = at(s); s.answers = [behind(**beside)]
+        with pytest.raises(EndpointError) as x: await ask(ark, mind)
+        assert x.value.sentence == f"Mistral (through OpenRouter) did not accept that: {said}"
 
 
 def _effort(body: dict):

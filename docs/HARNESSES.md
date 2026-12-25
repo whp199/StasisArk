@@ -164,7 +164,7 @@ then stays out of the cell, because Codex renews it whenever any server at all a
   pushed out the one that did. Several sisters can share one model if `cache-idle-slots` is off (llama-server).
 - Repeating the same call: warn after two or three, stop after five to eight *(read)*.
 - **OpenRouter** *(read)*: send a `session_id` per girl, or its cache is lost and she costs several times more. Errors can arrive inside a
-  stream that began with 200. "Provider returned error" is not the reason: the words of the company behind it lie in `error.metadata` (`raw`, `provider_name`, `provider_code`), and sometimes nowhere. 402 is no money, 429 a pause, 403 a rule. Free models allow 20 requests a minute and 50 a day, or 1,000 once the account has ever bought ten dollars of credit.
+  stream that began with 200. "Provider returned error" is not the reason: the words of the company behind it lie in `error.metadata` (`raw`, `provider_name`, `provider_code`), and sometimes nowhere. Some companies repeat a piece of the conversation in there. 402 is no money, 429 a pause, 403 a rule. Free models allow 20 requests a minute and 50 a day, or 1,000 once the account has ever bought ten dollars of credit.
   An alias such as `~…-latest` can change who she is overnight; pin the dated name.
 
 ## Rules for all four

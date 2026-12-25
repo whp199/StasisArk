@@ -292,6 +292,12 @@ A folder of the captain's can be open to some of the girls, and each has one of 
   by itself later (`Compare.stirs`: hooks, package scripts, build files, `.envrc` …), takes away or empties twenty files or more, or has a commit in it that
   the captain has declined or undone before, or comes from a branch about which their last word was no (`Given.captains_word`): that waits for the captain.
   And of somebody else's she takes in only what she has looked at: the very commit, not what was pushed a moment ago.
+  Where a folder has a part in what the ship itself starts, `commit` counts as `propose` (`Given.runs`): its own folder and what its Python reads, the two
+  radio stations, whatever the start command of a server speaks of, the Python of the radio, a folder on the `PATH`, a program that is called by its name and
+  is a link into there, by way of other links too, and settings that are one. What changes there runs with the captain's rights and in no box, without anybody
+  having started it. What a script of the captain's starts in turn the ship cannot see. It looks at every start, every minute, and before a girl takes something in,
+  on a thread of its own: a disk may not answer, and then the captain takes things in until it does. The same is asked once more when files are about to
+  change, of the very folder in which they will: a repository can be checked out in several.
   If the captain's branch was turned back since the look, everybody looks once more, the captain too: the request may bring again what was undone there.
   What is large and came and went between its commits is spoken of as well (`Compare.passing`), because the history keeps it.
 - **Without git** everybody gets a copy to read, looked at again every minute as long as one of them is up, without hidden files, caches, and names that look like a secret.

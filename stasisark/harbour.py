@@ -900,8 +900,8 @@ class Harbour:
         """Has the captain deleted a branch that was laid there for them? If nobody answers in that folder, nobody knows."""
         return not await self._look(b, "-q", "--verify", f"refs/heads/{name}") and bool(await self._look(b, "--git-dir"))
 
-    async def take(self, b: Berth, tip: str, *, words: str, by: str, still: Callable[[], None] = lambda: None, seen: str = "") -> Taken:
-        """Into the captain's branch, and into their files where it is checked out. `words` is the message if it takes a merge commit, and `by` stands in git's own diary (git reflog). `still` is asked when it is really about to happen, and says NotNow if it may not any more: another one can take its time before it. `seen`: where the captain's branch stood when it was looked at."""
+    async def take(self, b: Berth, tip: str, *, words: str, by: str, still: Callable[[str], None] = lambda at: None, seen: str = "") -> Taken:
+        """Into the captain's branch, and into their files where it is checked out. `words` is the message if it takes a merge commit, and `by` stands in git's own diary (git reflog). `still` is asked when it is really about to happen, with the folder in which files will change, and says NotNow if it may not any more: another one can take its time before it. `seen`: where the captain's branch stood when it was looked at."""
         return await self._by_hand(self._take(b, tip, words, by, still, seen))
 
     async def as_branch(self, b: Berth, tip: str, name: str, seen: str = "") -> Taken:
@@ -921,7 +921,7 @@ class Harbour:
                 except OSError as e: log.warning("in the captain's project: %s", e); raise NotNow({errno.ENOSPC: FULL, errno.EDQUOT: FULL, errno.ENAMETOOLONG: LONG, errno.EACCES: SHUT, errno.EPERM: SHUT, errno.EROFS: SHUT}.get(e.errno, AWAY)) from None
         return await asyncio.shield(self._later(go()))
 
-    async def _take(self, b: Berth, tip: str, words: str, by: str, still: Callable[[], None], seen: str) -> Taken:
+    async def _take(self, b: Berth, tip: str, words: str, by: str, still: Callable[[str], None], seen: str) -> Taken:
         if not HEX.fullmatch(tip): raise NotNow("Only a whole commit id can be taken in.")
         git = await asyncio.to_thread(self._theirs, b)
         (was, at), name = await asyncio.to_thread(git.spot, b.branch), await asyncio.to_thread(git.who)
@@ -932,7 +932,7 @@ class Harbour:
             os.mkdir(f"{room}/out"); got = await self._think(b, "merge", {"was": was, "tip": tip, "words": words.strip() or "Take in a pull request", "name": name}, f"{room}/out", PATIENCE)
             if "collides" in got: raise NotNow(f"It does not fit any more{f': both sides have changed {_some(got["collides"])}' if got['collides'] else ''}. It helps to merge {_plain(b.branch)} into the other branch, settle it there and push that again.")
             if got.get("how") not in ("forward", "merge") or not HEX.fullmatch(str(got.get("commit"))): raise NotNow(NO["gone"])         # it goes on to the captain's git, so it has to be what it says
-            still(); await asyncio.to_thread(git.take, b.branch, was, at, got | {"tip": tip}, room, f"pull request taken in by {_plain(by)[:60]}")
+            still(at and await asyncio.to_thread(os.path.realpath, at)); await asyncio.to_thread(git.take, b.branch, was, at, got | {"tip": tip}, room, f"pull request taken in by {_plain(by)[:60]}")
         await self.fresh(b)
         return Taken(got["how"], got["commit"], was, b.branch, at if got["files"] else "")
 

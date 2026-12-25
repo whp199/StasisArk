@@ -8,6 +8,7 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parent
 WEB = PACKAGE.parent / "web"
+BROWSERS = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge")          # each of them can show the ship in a window of its own
 
 
 class Paths:

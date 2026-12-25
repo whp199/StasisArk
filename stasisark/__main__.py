@@ -26,7 +26,7 @@ from types import SimpleNamespace
 
 from . import __version__, memory, words
 from .config import Config
-from .paths import PACKAGE, Paths
+from .paths import BROWSERS, PACKAGE, Paths
 from .stasis import Moment, NoWay, Stasis, because, no_room
 
 THERE = 3                               # how `ark up` ends when a ship is running already
@@ -113,7 +113,7 @@ def show(address: str, how: str) -> None:
     if how == "app":
         # Chrome keeps the size of such a window under the name of the address, and never finds it again if there are dots in that name. "localhost" has none, and there the ship shows the way to the real address (web.py).
         name = address if taken_by_another(address) else address.replace("//127.0.0.1:", "//localhost:")
-        for browser in ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "brave-browser", "microsoft-edge"):
+        for browser in BROWSERS:
             if p := shutil.which(browser): subprocess.Popen([p, f"--app={name}"], **quiet); return
     if p := shutil.which("xdg-open") or shutil.which("open"): subprocess.Popen([p, address], **quiet)
     else: print(f"Open {address} in a browser.")

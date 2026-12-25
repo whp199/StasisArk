@@ -170,6 +170,14 @@ const tests = {
     const which = card.body.querySelector('div.found2').querySelector('select'); which.value = 'next'; which.onchange?.({ target: which }); await which.fire('change'); await soon(); assert.doesNotMatch(say(), /open to them already/); assert.ok(!held(go), 'another branch of it is another thing'); await card.body.querySelectorAll('form').at(-1).fire('submit'); await soon(); assert.deepEqual(app.signs, ['JungleKit is open to Qwen.'], 'by its name, and not by its address');
     const again = await offer(aboard()); await soon(); await again.body.querySelectorAll('button.folder').at(-1).fire('click'); await soon(); const there = button(again, 'Change who may do what'); assert.ok(there); await there.fire('click');
   },
+  async 'what the ship starts itself is taken in by nobody but the captain, and the page says so'() {
+    const at = { git: true, name: 'jungle-kit', commits: 4, files: 2, changed: 0, authors: 1, suspects: [], past: [], why_not: '', outside: [], branches: ['main'], branch: 'main', open: 0 }, says = /has a part in what the ship starts with your rights: JungleKit\. So nobody takes anything in there but you/;
+    for (const runs of ['JungleKit', '', undefined]) {
+      answer = async (verb, a) => (verb === 'folders' ? { at: '~/bin', up: '~', here: [{ name: 'JungleKit', git: true }] } : verb === 'survey' ? { ...at, path: a.path, top: a.path, runs } : {});
+      const card = await offer(aboard()); await soon(); await card.body.querySelectorAll('button.folder').at(-1).fire('click'); await soon(); const text = card.body.querySelector('div.found2').textContent; if (runs) assert.match(text, says); else assert.doesNotMatch(text, /has a part in/);
+      const app = aboard(); app.ship.S.given[0].runs = runs; const open = (await berth(app, 3)).body.textContent; if (runs) assert.match(open, says); else assert.doesNotMatch(open, /has a part in/);
+    }
+  },
   async 'who took it in is said, and a line that was said in another window is not said again'() {
     const y = yard(), app = aboard(), told = c => c.body.querySelector('div.strip').querySelector('p').textContent; y.p = { ...y.p, state: 'taken', by: 'astra', taken: { how: 'forward', commit: 'abcdef1234', into: 'main', at: '~/bin/x' } }; assert.match(told(await pull(app, 1)), /^Astra has taken it in\. It is in main now, as abcdef1\./);
     y.p = { ...y.p, by: 'captain' }; assert.match(told(await pull(app, 1)), /^It is in main now/);

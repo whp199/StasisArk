@@ -22,17 +22,21 @@ import re
 import shlex
 import shutil
 import stat
+import sys
 import tempfile
 import threading
 import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from . import words
 from .bus import HALF as BROKEN
 from .egress import Aboard
+from .endpoints import SERVERS
 from .harbour import GOOD, HIDDEN, HUGE, RIGHTS, SECRET as KNOWN, Berth, Harbour, NotNow, Taken, survey
+from .paths import BROWSERS, PACKAGE
+from .reactor import _env
 from .stasis import CACHES, REGROWS, _Walk, because, lay
 
 log = logging.getLogger("ark.given")
@@ -50,6 +54,44 @@ NO = {"declined": ("said no to something in it", "said no to this branch"), "und
 LESS = {"look": "only look at it now", "propose": "propose changes now, but not take them in yourself any more"}          # after there was more
 
 
+CALLED = ("claude", "codex", "agy", "ffmpeg", "ffprobe", "yt-dlp", "git", "bwrap", "nice", "sh", "node", "python3", "nvidia-smi", "lms", *BROWSERS, "xdg-open", "open")          # programs that this ship starts by their names alone
+
+
+def _ways(p: str | Path) -> tuple[str, ...]:
+    """Where it lies, and every place that a link on the way leads to. Whoever can change one of them can change what starts."""
+    at = os.path.abspath(p); ways, here, rest, links = {at: None}, "/", at.split("/")[::-1], 0
+    while rest:
+        if (n := rest.pop()) in ("", "."): continue
+        if n == "..": here = os.path.dirname(here); continue
+        try: to = os.readlink(at := os.path.join(here, n))
+        except (OSError, ValueError): here = at; continue                               # no link, or nothing there
+        if (links := links + 1) > 40: break                                         # in a circle
+        ways[at] = None; here = "/" if to.startswith("/") else here; rest += to.split("/")[::-1]
+    return *ways, here
+
+
+def _near(at: str) -> str:
+    """If it lies in a project, its folder and all that is in there. Anywhere else it says nothing about its neighbours."""
+    at, home = at if os.path.isdir(at) else os.path.dirname(at), str(Path.home())
+    return f"{at}/" if any(os.path.lexists(a / ".git") for a in (Path(at), *Path(at).parents) if str(a) != home) else f"{at}/\0"
+
+
+def _read(line: str) -> list[str]:
+    """A line as a shell reads it, one time."""
+    lex = shlex.shlex(line, posix=True, punctuation_chars=True); lex.whitespace_split = True; lex.commenters = ""
+    try: return list(lex)
+    except ValueError: return line.split()                                          # the reactor says it when something is wrong with it
+
+
+def _named(start: str) -> Iterable[str]:
+    """The places that a start command speaks of. A word can be a program that is called by its name, also behind `env` or `nice`, or lie in a folder that is spoken of as well, behind `cd`. What a script of the captain's starts in turn nobody can see from here."""
+    said, path = {start: None}, _env()["PATH"]
+    for _ in range(3): said |= dict.fromkeys(w for s in said for w in _read(s))             # for the reactor, a shell that it starts, and one in that
+    told = [w for x in dict.fromkeys(x for s in said for x in (s, *re.split(r"[\s=:,`]+", s))) if (w := os.path.expanduser(os.path.expandvars(x)))]
+    at = ["", *(w for w in told if w.startswith("/"))]; yield from at[1:]; yield from filter(None, (shutil.which(w, path=path) for w in told))
+    for _ in range(2): at = [p for f in at for w in told if not w.startswith("/") and (f or "/" in w or "." in w) and os.path.lexists(p := os.path.join(f, w))]; yield from at          # "": where the ship was started. A mere word like `server` is no place there
+
+
 class Given:
     MAY = MAY
 
@@ -58,7 +100,9 @@ class Given:
         self.folder = ark.paths.data / "harbour" / "open"
         self.aboard = Aboard(lambda: self.harbour.app(self._find, self._pushed, self._front, self._waits))
         self.away: dict[int, str] = {}                      # given → why the folder cannot be reached just now
-        self._asked: dict[int, asyncio.Future] = {}         # given → the question whether its folder is there, as long as no disk has answered it
+        self._starts: list[tuple[str, str]] = []            # where that lies what this ship starts, and what it is, see `runs`
+        self._leads: dict[str, tuple[str, ...]] = {}        # folder → where it lies by now, if a link stands in its place
+        self._asked: dict[Any, asyncio.Future] = {}         # what a disk was asked, as long as it has not answered
         self._looking: asyncio.Task | None = None
         self._marks: dict[tuple[int, str], str] = {}; self._looked = 0.0          # (given, girl) → how the folder looked when she got her copy
         self._laying: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)          # name → one copy after the other: two at once take each other's draft away, and half of the folder is all she would have
@@ -75,7 +119,7 @@ class Given:
         for who in self.ark.seats:
             (at := self.place(who)).mkdir(parents=True, exist_ok=True); hers = {g["slug"] for g in rows if g["kind"] == "folder" and who in g["to"]}
             for left in [p for p in at.iterdir() if p.name not in hers]: shutil.rmtree(_out(left, self.folder.parent), True)
-        self.ark.spawn(self._moor(half), "given")
+        self.ark.spawn(self._see(), "given"); self.ark.spawn(self._moor(half), "given")
 
     async def _moor(self, half: Iterable[str] = ()) -> None:
         """The copies of what is open are put right, and those of what was closed go, or was never quite open, if the ship went off before that."""
@@ -105,7 +149,49 @@ class Given:
     def _rows(self) -> list[dict[str, Any]]:
         rows, to = self.ark.store.rows("select * from given where gone is null order by updated desc"), {}
         for r in self.ark.store.rows("select * from given_to"): to.setdefault(r["given"], {})[r["who"]] = r["may"]
-        return [{**r, "to": {w: m for w, m in to.get(r["id"], {}).items() if w in self.ark.seats}} for r in rows]
+        return [{**r, "to": self._at_most(r["path"], {w: m for w, m in to.get(r["id"], {}).items() if w in self.ark.seats})} for r in rows]
+
+    def runs(self, top: str | Path) -> str:
+        """What this ship starts with the captain's rights and in no box, if that folder has a part in it: the ship itself, a station of the radio, a server for the minds at home, a program that is called by its name, or what the settings say. As it was found at the last look: no disk is asked here, because the page wants to know it all the time."""
+        tops = [os.path.join(x, "") for x in self._leads.get(str(top), (str(top),))]
+        there = list(dict.fromkeys(name for p, name in self._starts if any(p.startswith(t) or t.startswith(p) for t in tops))); return words.listed(there) if there else ""
+
+    async def _see(self) -> bool:
+        """Has a look at what this ship starts, and says whether every disk has answered."""
+        if (found := await self._ask("what it starts", self._starting)) is None: return False
+        if found != self._starts:
+            was = [(g, self.runs(g["path"])) for g in self._rows()]; self._starts = found
+            for g, before in was:
+                if self.runs(g["path"]) != before: self._emit("given", id=g["id"], name=g["name"], do="changed", live=True)          # nobody did anything, but an open page says it otherwise
+        return True
+
+    def _starting(self) -> list[tuple[str, str]]:
+        """Where all that lies, and what it is. It asks many a disk, so it is for a thread of its own."""
+        radio, kept, path = self.ark.config.get("radio", {}), self.ark.paths.config, f"{_env()['PATH']}:{Path.home()}/.local/bin"
+        whole = [(PACKAGE.parent, "the ship itself"), *((s.folder, s.name) for s in (list(self.ark.radio.stations.values()) if self.ark.radio else ()) if s.id != "musicbox")]
+        parts = [(p, "the ship itself") for p in filter(os.path.isabs, (sys.executable or "", *sys.path))]          # and all that its Python reads
+        parts += [(p, SERVERS[e.kind] if e.kind != "openai" else "a server for the minds at home") for e in list(self.ark.config.endpoints.values()) for p in _named(e.start)]
+        parts += [(shutil.which(x) or os.path.expanduser(x), "the Python of the radio") for x in [radio.get("python")] if isinstance(x, str) and x]
+        parts += [(f, "its settings") for f in (kept / "ark.toml", *(kept / "crew").glob("*.toml"))]
+        parts += [(p, "programs that it calls by their names") for p in (*filter(None, (shutil.which(n, path=path) for n in CALLED)), *(d for d in path.split(":") if d.startswith("/")))]
+        return list(dict.fromkeys([(os.path.join(x, ""), name) for p, name in whole for x in _ways(p)] + [(_near(x), name) for p, name in parts for x in _ways(p)]))
+
+    async def _ask(self, what: Any, question: Callable[[], Any]) -> Any:
+        """A disk that does not answer is asked once, on a thread of its own, and not again every minute: after a quarter of an hour nobody aboard would get a thread any more. Whoever asks the same in the meantime gets the same answer. None: there is none yet."""
+        if not (t := self._asked.get(what)) or t.done():
+            loop = asyncio.get_running_loop(); t = self._asked[what] = loop.create_future()
+            def ask() -> None:
+                try: said = question()
+                except Exception: said = None; log.exception("nobody could look: %s", what)
+                with contextlib.suppress(RuntimeError): loop.call_soon_threadsafe(lambda: t.done() or t.set_result(said))          # the ship has closed in the meantime
+            threading.Thread(target=ask, daemon=True, name=f"disk: {what}").start()
+        await asyncio.wait({t}, timeout=5)
+        if t.done() and self._asked.get(what) is t: del self._asked[what]
+        return t.result() if t.done() else None
+
+    def _at_most(self, top: str, to: dict[str, str]) -> dict[str, str]:
+        """Whoever could change what the ship starts, and nobody looked, would have left her computer. So nobody takes anything in there but the captain, and `commit` is `propose`."""
+        return {w: "propose" if m == "commit" else m for w, m in to.items()} if "commit" in to.values() and self.runs(top) else to
 
     def _still(self, id: int) -> dict[str, Any] | None: return next((g for g in self._rows() if g["id"] == id), None)
 
@@ -119,7 +205,7 @@ class Given:
     def rows(self) -> list[dict[str, Any]]:
         """For the captain's page."""
         waits = {r["given"]: r["n"] for r in self.ark.store.rows("select given, count(*) n from pulls where state='open' group by given")}
-        return [{k: g[k] for k in ("id", "name", "kind", "branch", "about", "to", "ts", "slug")} | {"path": _short(Path(g["path"])), "open": waits.get(g["id"], 0), "away": self.away.get(g["id"], "")} for g in self._rows()]
+        return [{k: g[k] for k in ("id", "name", "kind", "branch", "about", "to", "ts", "slug")} | {"path": _short(Path(g["path"])), "open": waits.get(g["id"], 0), "away": self.away.get(g["id"], ""), "runs": self.runs(g["path"]) if g["kind"] == "git" else ""} for g in self._rows()]
 
     def open_to(self, who: str) -> list[dict[str, Any]]:
         """For her: what is open to her, and what she may do there."""
@@ -159,8 +245,8 @@ class Given:
 
     async def survey(self, path: str, branch: str = "") -> dict[str, Any]:
         """What lies in a folder the captain thinks of opening. Nothing is changed by it."""
-        p = self.ark.paths; s = await survey(path, branch=branch, closed=(p.data, p.config)); s.branch = branch or s.branch if s.git else ""          # the page opens the branch that stands here, so it has to be the one that was asked for
-        out = {k: getattr(s, k) for k in s.__slots__} | {"outside": [x.name for x in self.ark.seats.values() if self._outside(x)], "open": next((g["id"] for g in self._rows() if (g["path"], g["branch"]) == (s.top or s.path, s.branch)), 0)}
+        p = self.ark.paths; s = await survey(path, branch=branch, closed=(p.data, p.config)); await self._see(); s.branch = branch or s.branch if s.git else ""          # the page opens the branch that stands here, so it has to be the one that was asked for
+        out = {k: getattr(s, k) for k in s.__slots__} | {"outside": [x.name for x in self.ark.seats.values() if self._outside(x)], "open": next((g["id"] for g in self._rows() if (g["path"], g["branch"]) == (s.top or s.path, s.branch)), 0), "runs": self.runs(s.top or s.path) if s.git else ""}
         if BROKEN.search(s.top or s.path): out["why_not"] = s.why_not or "There are letters in its name, or in that of a folder around it, that no program can read any more, so the ship cannot write it down. With another name it would do."
         elif not s.git and not s.why_not:
             files, size, left = await asyncio.to_thread(_weigh, Path(s.path)); out |= {"files": files, "bytes": size, "suspects": left[:200]}
@@ -179,6 +265,7 @@ class Given:
         if not to: raise NotNow("Say to whom.")
         s = await self.survey(path, branch)
         if s["why_not"]: raise NotNow(s["why_not"])
+        to = self._at_most(s["top"] or s["path"], to)
         top, kind, branch = s["top"] or s["path"], "git" if s["git"] else "folder", branch or s["branch"] if s["git"] else ""
         if s["git"] and not branch: raise NotNow("No branch is checked out in there. Say which one it should be.")
         if st.row(f"select 1 from given where path=? and branch=? and (gone is null or {HALF})", top, branch): raise NotNow("That one is open to them already. You can change who may do what.")
@@ -195,10 +282,11 @@ class Given:
         g = self._row(id); self._say_open(g, list(to)); self._emit("given", id=id, name=g["name"], do="opened"); return {"id": id}
 
     async def regive(self, id: int, to: dict[str, str] | None = None, about: str | None = None) -> None:
+        if to is not None: await self._see()
         g, st = self._row(id), self.ark.store
         if about is not None: st.update("given", id, about=words.line(about, 400), updated=time.time())
         if to is not None:
-            to = self._rights(to); self._entitle(id, to); new = [w for w in to if w not in g["to"]]; asked = self._asked_for(id)
+            to = self._at_most(g["path"], self._rights(to)); self._entitle(id, to); new = [w for w in to if w not in g["to"]]; asked = self._asked_for(id)
             for w in g["to"]:                                                       # first what somebody may not do any more, whatever becomes of the rest
                 if w not in to: self._closed(g, w, [p for p in asked if p["who"] == w], "The captain still has")
                 elif g["to"][w] != to[w]: self._tell(w, f"In the captain's project {g['name']} you can {LESS[to[w]] if RIGHTS.index(to[w]) < RIGHTS.index(g['to'][w]) else f'{MAY[to[w]]} now'}.")
@@ -262,13 +350,15 @@ class Given:
         if rows := self._rows(): self._looking = self.ark.spawn(self._look_again(rows), "given")
 
     async def _look_again(self, rows: list[dict]) -> None:
+        now = lambda g: (self.away.get(g["id"], ""), self.runs(g["path"]))
         for g in rows:
-            was = self.away.get(g["id"], "")
+            was = now(g)
             try: await self._look_at(g)
             except NotNow as e: self.away[g["id"]] = str(e)
             except Exception: log.exception("nobody could look at %s", g["slug"])     # and the others all the same
             if not self._still(g["id"]): self.away.pop(g["id"], None)                   # closed in the meantime
-            elif self.away.get(g["id"], "") != was: self._emit("given", id=g["id"], name=g["name"], do="changed")
+            elif now(g) != was: self._emit("given", id=g["id"], name=g["name"], do="changed")
+        await self._see()
 
     async def _look_at(self, g: dict) -> None:
         gone = f"{_short(Path(g['path']))} is not there just now."
@@ -292,16 +382,9 @@ class Given:
         if why := t.result(): raise why
 
     async def _there(self, g: dict) -> bool:
-        """Is the folder there? A disk that does not answer is asked once, on a thread of its own, and not again every minute: after a quarter of an hour nobody aboard would get a thread any more."""
-        if not (t := self._asked.get(g["id"])):
-            loop = asyncio.get_running_loop(); t = self._asked[g["id"]] = loop.create_future()
-            def ask() -> None:
-                there = os.path.isdir(g["path"])
-                with contextlib.suppress(RuntimeError): loop.call_soon_threadsafe(lambda: t.done() or t.set_result(there))          # the ship has closed in the meantime
-            threading.Thread(target=ask, daemon=True, name="is-it-there").start()
-        await asyncio.wait({t}, timeout=5)
-        if t.done(): del self._asked[g["id"]]
-        return t.done() and t.result()
+        """Is the folder there, and if so, where does it lie by now?"""
+        if ways := await self._ask(g["id"], lambda: _ways(g["path"]) if os.path.isdir(g["path"]) else ()): self._leads[g["path"]] = ways
+        return bool(ways)
 
     async def _follow(self, g: dict) -> None:
         """What the captain has taken in with their own git is taken in as well, also if it lay there as a branch before. And a push that was not written down, because the ship went off in that very moment, is found here."""
@@ -572,10 +655,11 @@ class Given:
             if text: self._write(p, who, text, quiet=True)
             if came: self.ark.spawn(self._went_out(g, who, came), "given")
             await self._newest(p); return
-        may = lambda: None
+        may = lambda at="": None
         if who != "captain":
-            def may() -> None:
-                if self._row(p["given"])["to"].get(who) != "commit": raise NotNow(f"Into {g['name']} the captain takes things in. What you think of it you can `say`.")
+            if not await self._see(): raise NotNow(f"A disk does not answer just now, so the ship cannot tell whether it starts something out of {g['name']} itself. Until it can, the captain takes things in there. What you think of it you can `say`.")
+            def may(at: str = "") -> None:                                          # `at`: the folder in which files would change. It can be another one than was opened, if the repository has several
+                if self._row(p["given"])["to"].get(who) != "commit" or at and self.runs(at): raise NotNow(f"Into {g['name']} the captain takes things in. What you think of it you can `say`.")
             may()
             if do == "branch": raise NotNow("That is for the captain to do.")
             self.has_looked(p, who, p["tip"]); base = self._seen.get((p["id"], who), ("", ""))[1]

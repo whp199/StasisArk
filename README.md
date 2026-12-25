@@ -58,7 +58,8 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
 - **Projects of your own** can be opened to them, on the board in the workshop: to one or to several, and each may
   look, propose changes, or take them in as well. What has git in it they clone from `http://git.ark`, a small
   place inside the ship, push a branch under their own name and ask you with a pull request. You see what changes
-  and take it in, or not. A folder without git they get as a copy to read, without hidden files and
+  and take it in, or not. Where the ship itself starts something from a folder, like its own, nobody takes
+  anything in but you. A folder without git they get as a copy to read, without hidden files and
   without those that are named like a secret.
   Your folder itself is never within their reach, and nothing goes to GitHub: that push is yours.
   They can ask each other in the same way.

@@ -1,5 +1,6 @@
 """The captain's own projects, open to the girls. Git itself is played here (test_harbour.py has the real one); a sister's project has real git on real computers."""
 
+import ast
 import asyncio
 import json
 import os
@@ -9,6 +10,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from aboard import ship as sail
@@ -22,7 +24,7 @@ BRANCH = {"gemma/typo": "a" * 40}
 
 class Quay:
     """Stands in for the harbour: it remembers what it was asked."""
-    def __init__(self, folder): self.folder, self.did, self.there, self.stirs, self.base = folder, [], dict(BRANCH), [], "m" * 40; self.own, self.since, self.many, self.out, self.why = set(), "", {}, set(), ""
+    def __init__(self, folder): self.folder, self.did, self.there, self.stirs, self.base = folder, [], dict(BRANCH), [], "m" * 40; self.own, self.since, self.many, self.out, self.why, self.at = set(), "", {}, set(), "", ""
     async def moor(self, b): self.did.append(("moor", b.slug, b.branch))
     async def cast_off(self, slug): self.did.append(("off", slug))
     async def fresh(self, b): return False
@@ -35,7 +37,7 @@ class Quay:
         self.since = since; return Compare(more=0, fits=True, collides=[], behind=0, in_already=self.there.get(tip, tip) in self.own, base=self.base, tip=self.there.get(tip, tip), commits=[{"id": "a" * 40, "who": "Gemma-chan", "when": 0, "title": "Fix it", "text": ""}], files=[{"path": "a.txt", "was": "", "plus": 1, "minus": 1, "kind": "text"}], plus=1, minus=1, diff="-teh\n+the", stirs=self.stirs, **self.many)
     async def _as_seen(self, b, seen):
         if seen in self.out: raise NotNow(f"{b.branch} was turned back since you looked, or written anew, so this may bring more than you have seen.")
-    async def take(self, b, tip, *, words, by, still=lambda: None, seen=""): await self._as_seen(b, seen); still(); self.did.append(("take", tip, words, by)); self.base = "n" * 40; self.out.discard(self.base); return Taken("merge", "n" * 40, "m" * 40, b.branch, str(b.top))
+    async def take(self, b, tip, *, words, by, still=lambda at: None, seen=""): await self._as_seen(b, seen); still(self.at); self.did.append(("take", tip, words, by)); self.base = "n" * 40; self.out.discard(self.base); return Taken("merge", "n" * 40, "m" * 40, b.branch, str(b.top))
     async def as_branch(self, b, tip, name, seen=""): await self._as_seen(b, seen); self.did.append(("branch", tip, name)); return Taken("branch", tip, "", name, "")
     async def undo(self, b, t): self.did.append(("undo", t.commit)); self.base = t.was; self.out.add(t.commit)
     def app(self, *a): from aiohttp import web; return web.Application()
@@ -138,6 +140,87 @@ async def test_whoever_has_commit_access(aboard):
     r = await ask(ark, "qwen", do="take", number=1); assert not r.ok and "something new since you looked" in r.text and not any(d[0] == "take" and "by Qwen" in d[2] for d in ark.given.harbour.did)
     ark.given.harbour.stirs = [{"path": "Makefile", "why": "runs"}]; assert "the captain looks at before" in (await ask(ark, "qwen", number=1)).text; ark.given.harbour.stirs = []; assert (await ask(ark, "qwen", do="take", number=1)).ok and (await do(ark, "pull_do", id=1, do="undo"))["state"] == "open"
     await do(ark, "change_folder", id=id, to={"gemma": "propose"}); assert not (await ask(ark, "gemma", do="take", number=1)).ok                                    # a right that is gone is gone
+
+
+async def test_what_the_ship_starts_itself(aboard, monkeypatch):
+    """The radio plays with a program out of a folder of the captain's, and the ship is such a folder too. What goes in there runs with the captain's rights and in no box, so only the captain takes it in."""
+    ark = aboard; g, kit = ark.given, (Path.home() / "bin/JungleKit").resolve(); start = ark.config.endpoints["basalt"].start; await settle(ark); assert g.runs(kit) == "" and g.runs(kit.parent) == "Basalt"          # a whole ~/bin has Basalt in it. It is known from the start on
+    async def now(): assert await g._see(); return g.runs(kit)
+    with monkeypatch.context() as m: m.setattr(ark.radio, "stations", {"junglekit": SimpleNamespace(id="junglekit", name="JungleKit", folder=kit), "musicbox": SimpleNamespace(id="musicbox", name="The music box", folder=kit)}); assert await now() == "JungleKit" == g.runs(kit / "junglekit") and g.runs(kit.parent / "notes") == ""
+    with monkeypatch.context() as m: m.setattr(given, "PACKAGE", kit / "stasisark"); assert await now() == "the ship itself" == g.runs(kit / "web")
+    with monkeypatch.context() as m: m.syspath_prepend(kit / "lib"); assert await now() == "the ship itself"          # what its Python reads
+    with monkeypatch.context() as m: m.setenv("PATH", f"{kit}/tools:/usr/bin"); (kit / "tools").mkdir(); assert await now() == "programs that it calls by their names" and g.runs(kit / "docs") == ""
+    monkeypatch.setattr(given, "PACKAGE", kit.parent / "Ark/stasisark")
+    for how in ("~/bin/JungleKit/go.sh --lazy", f"env X=1 '{kit}/go.sh'", "~/bin/go.sh", "lms server start"): ark.config.endpoints["basalt"].start = how; assert await now() == ("Basalt" if "JungleKit" in how else ""), how
+    # what was given before counts from now on as well, and nobody is told that she may
+    id = (await do(ark, "open_folder", path="~/bin/JungleKit", to={"gemma": "commit", "claude": "look"}))["id"]; assert ark.given.open_to("gemma")[0]["may"] == "commit"; heard = []; ark.bus.listen(lambda e: heard.append((e.type, e.data.get("do"), e.id)))
+    ark.config.endpoints["basalt"].start = "~/bin/JungleKit/go.sh"; assert await now() == "Basalt" and heard == [("given", "changed", None)] and web.state(ark)["given"][0]["runs"] == "Basalt" and web.state(ark)["given"][0]["to"] == {"gemma": "propose", "claude": "look"} and (await g.survey("~/bin/JungleKit"))["runs"] == "Basalt" and (await g.survey("~/bin/notes"))["runs"] == ""          # an open page hears of it, and the logbook does not
+    r = await ask(ark, "gemma", do="open", project="jungle-kit", branch="typo", title="The typo"); assert r.ok and "The captain decides" in r.text and "yourself" not in r.text + (await ask(ark, "gemma")).text and "take them in" not in g._front("gemma")
+    r = await ask(ark, "gemma", do="take", number=1); assert not r.ok and "the captain takes things in" in r.text and not any(d[0] == "take" for d in g.harbour.did)
+    ark.seats["qwen"].news.clear(); await do(ark, "change_folder", id=id, to={"gemma": "commit", "claude": "look", "qwen": "commit"}); assert "you can propose changes." in said(ark, "qwen") and "take" not in said(ark, "qwen") and {r["may"] for r in ark.store.rows("select may from given_to")} == {"propose", "look"}
+    assert (await do(ark, "pull_do", id=1, do="take")) and web.state(ark)["pulls"][0]["state"] == "taken"; ark.config.endpoints["basalt"].start = start
+
+
+@pytest.mark.parametrize("start, runs", [("'~/My Things/Llama/go.sh' --lazy", True), (r"~/My\ Things/Llama/go.sh", True), (r"sh -c 'cd ~/My\ Things/Llama && ./go.sh'", True), ("sh -c 'cd ~/bin/Llama; exec ./go.sh'", True), ("sh -c 'cd $HOME/bin/Llama && ./go.sh'", True), ("env PYTHONPATH={home}/bin/Llama python3 -m serve", True),
+                                         ("serve --run={home}/bin/Llama/go.sh", True), ("bin/Llama/go.sh", True), ("~/bin/Llama/.venv/bin/python -m serve", True), ("go-llama --lazy", True), ("~/bin/moved/go.sh", True), ("sh ~/bin/Llama/go.sh 'an open end", True),
+                                         ("env X=1 go-llama --lazy", True), ("nice -n 5 go-llama", True), ("nohup go-llama", True), ("sh -c 'exec go-llama'", True), ("sh -c 'cd ~/bin && exec ./Llama/go.sh'", True), ("env -C {home}/bin ./Llama/go.sh", True), ("sh -c 'cd ~; cd bin; sh Llama/go.sh'", True), ("""sh -c "sh -c 'cd ~/bin;./Llama/go.sh'" """, True), ("env PATH={home}/tools go", True),
+                                         ("~/bin/start.sh", False), ("serve --models-dir ~/bin", False), ("sh -c 'cd / && exec serve'", False), ("sh -c 'cd ~ && exec serve'", False), ("serve --at http://127.0.0.1:8080/v1", False), ("", False)])
+async def test_where_a_server_is_started_from(aboard, monkeypatch, start, runs):
+    """However the command is written, as long as the reactor or a shell in it understands it. What only lies beside it is nobody's business."""
+    g, home = aboard.given, Path.home(); at = home / ("My Things/Llama" if "My" in start else "bin/Llama"); (at / ".venv/bin").mkdir(parents=True); (at / ".git").mkdir(); (at / "go.sh").write_text("#!/bin/sh\n"); (at / "go.sh").chmod(0o755); (home / "tools").mkdir(); (home / "tools/go").symlink_to(at / "go.sh")
+    (at / ".venv/bin/python").symlink_to("/usr/bin/python3"); (home / "bin/moved").symlink_to(at); (home / ".local/bin").mkdir(parents=True); (home / ".local/bin/go-llama").symlink_to(at / "go.sh"); monkeypatch.setenv("PATH", f"{home}/.local/bin:/usr/bin:/bin"); monkeypatch.chdir(home)
+    await settle(aboard); aboard.config.endpoints["basalt"].start = start.format(home=home); assert await g._see() and g.runs(at) == ("Basalt" if runs else ""), g._starts
+
+
+async def test_what_else_has_a_part_in_it(aboard, monkeypatch):
+    ark = aboard; g, home = ark.given, Path.home(); kit = home / "bin/JungleKit"; program = kit / "go.sh"; program.write_text("#!/bin/sh\n"); program.chmod(0o755); (local := home / ".local/bin").mkdir(parents=True); called = "programs that it calls by their names"; await settle(ark)
+    async def now(top=kit): assert await g._see(); return g.runs(top.resolve())
+    station = lambda at: {"junglekit": SimpleNamespace(id="junglekit", name="JungleKit", folder=at)}; monkeypatch.setenv("PATH", f"{local}:/usr/bin:/bin"); assert await now() == ""
+    with monkeypatch.context() as m: m.setitem(ark.config.values, "radio", {"python": "~/bin/JungleKit/go.sh"}); assert await now() == "the Python of the radio"
+    for name in ("ffmpeg", "google-chrome-stable", "theirs"): (local / name).symlink_to(program); assert await now() == ("" if name == "theirs" else called); (local / name).unlink()          # that one the ship does not call
+    (dots := home / "dotfiles/bin").mkdir(parents=True); (home / "dotfiles/.git").mkdir(); (local / "ffmpeg").symlink_to(dots / "ffmpeg"); (dots / "ffmpeg").symlink_to("/usr/bin/true"); assert await now(home / "dotfiles") == called and await now() == ""; (local / "ffmpeg").unlink()          # whoever has the link in the middle can turn it round
+    for p in ("shop/.git", "shop/server", "server/.git"): (home / p).mkdir(parents=True)
+    for at in (home, home / "shop"):
+        with monkeypatch.context() as m: m.chdir(at); assert ark.config.endpoints["lmstudio"].start == "lms server start" and await now(home / "shop") == await now(home / "server") == ""          # wherever she was started, that is no place
+    (local / "round").symlink_to(local / "round"); assert given._ways(local / "round")[0] == str(local / "round")
+    mine = ark.paths.config / "crew/gemma.toml"; mine.parent.mkdir(parents=True, exist_ok=True); mine.symlink_to(kit / "gemma.toml"); assert await now() == "its settings"; mine.unlink()
+    kit.rename(home / "big"); kit.symlink_to(home / "big")          # it has moved, and left a link in its old place
+    for at in (kit, home / "big"):
+        with monkeypatch.context() as m: m.setattr(ark.radio, "stations", station(at)); assert await now(kit) == await now(home / "big") == "JungleKit"
+    # her branch is checked out in another folder of the same repository, and that is where the radio plays from
+    other = home / "radio"; other.mkdir(); monkeypatch.setattr(ark.radio, "stations", station(other)); assert await now() == ""; id = (await do(ark, "open_folder", path="~/big", to={"gemma": "commit"}))["id"]; assert g.open_to("gemma")[0]["may"] == "commit"
+    assert (await ask(ark, "gemma", do="open", project="big", branch="typo", title="The typo")).ok; g.harbour.at = str(other); r = await ask(ark, "gemma", do="take", number=1); assert not r.ok and "the captain takes things in" in r.text and not any(d[0] == "take" for d in g.harbour.did)
+    # a program that the captain has put there while the ship is up. She may look at the board before anybody knows, and still does not take it in
+    g.harbour.at = str(home / "big"); (local / "yt-dlp").symlink_to(home / "big/go.sh"); assert g.open_to("gemma")[0]["may"] == "commit"; r = await ask(ark, "gemma", do="take", number=1); assert not r.ok and g.open_to("gemma")[0]["may"] == "propose"
+    (local / "yt-dlp").unlink(); r = await ask(ark, "gemma", do="take", number=1); assert r.ok and any(d[0] == "take" for d in g.harbour.did), r.text
+    (home / "big").rename(home / "bigger"); (home / "big").symlink_to(home / "bigger"); monkeypatch.setattr(ark.radio, "stations", station(home / "bigger")); assert await now() and g.runs(home / "big") == ""; await g._look_again(g._rows()); assert g.runs(home / "big") == "JungleKit"          # it has moved since it was opened, and the next look finds out
+
+
+def test_every_program_that_it_calls_by_name():
+    """The list in given.py is as long as what stands in the source. (Her own computer calls others, and pdftotext is only looked for in /usr/bin.)"""
+    def first(n): return n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else first(n.elts[0]) if isinstance(n, (ast.List, ast.Tuple)) and n.elts else ""
+    files = [f for f in given.PACKAGE.rglob("*.py") if f.name not in ("box.py", "boxd.py", "hand.py", "terminal.py") and f.parent.name != "tools"]; calls = [n for f in files for n in ast.walk(ast.parse(f.read_text())) if isinstance(n, ast.Call) and n.args and (getattr(n.func, "attr", "") or getattr(n.func, "id", "")) in ("which", "have", "run", "Popen", "create_subprocess_exec")]
+    names = {name for n in calls if (name := first(n.args[0]))} - {"pdftotext"}; assert {"ffprobe", "xdg-open", "nice", "git"} <= names <= set(given.CALLED)
+
+
+async def test_a_disk_that_does_not_answer(aboard, monkeypatch):
+    """Nobody aboard waits for it: not the page, not the start, and not her. What she would take in waits for the captain, if the ship cannot tell what it starts from there."""
+    ark = aboard; g, kit = ark.given, (Path.home() / "bin/JungleKit").resolve(); far = Path.home() / "far"; far.mkdir(); await do(ark, "open_folder", path="~/bin/JungleKit", to={"gemma": "commit"}); await settle(ark); assert (await ask(ark, "gemma", do="open", project="jungle-kit", branch="typo", title="The typo")).ok
+    wake, silent, here = threading.Event(), [kit], threading.main_thread()
+    def slow(real):
+        def f(p, *a, **k):
+            if isinstance(p, (str, os.PathLike)) and any(os.fspath(p).startswith(str(s)) for s in silent): assert threading.current_thread() is not here, f"{p} is asked by the ship itself"; wake.wait(20)
+            return real(p, *a, **k)
+        return f
+    with monkeypatch.context() as m:
+        for n in ("lstat", "stat", "readlink", "scandir"): m.setattr(os, n, slow(getattr(os, n)))
+        for n in ("isdir", "exists", "lexists"): m.setattr(os.path, n, slow(getattr(os.path, n)))
+        wait = asyncio.wait; m.setattr(given.asyncio, "wait", lambda t, timeout=None, **k: wait(t, timeout=timeout and min(timeout, .3), **k))
+        web.state(ark); g.open_to("gemma"); g._front("gemma"); g.start(); await settle(ark); await g._look_again(g._rows()); assert "not there just now" in web.state(ark)["given"][0]["away"]; wake.set(); await asyncio.sleep(.05); await g._look_again(g._rows()); assert not web.state(ark)["given"][0]["away"]
+        assert (await g.survey(str(kit)))["git"]; g.harbour.at = str(kit); assert (await ask(ark, "gemma", do="take", number=1)).ok and (await do(ark, "pull_do", id=1, do="undo"))["state"] == "open"; ark.store.update("pulls", 1, word=None)          # and what asks it, does so on a thread
+        wake.clear(); silent[:] = [far]; ark.config.endpoints["basalt"].start = f"serve --models-dir {far}"; assert not await g._see() and web.state(ark)["given"][0]["to"] == {"gemma": "commit"}; r = await ask(ark, "gemma", do="take", number=1); assert not r.ok and "A disk does not answer just now" in r.text and "out of JungleKit itself" in r.text
+        for _ in range(5): assert not await g._see()
+        assert sum(t.name == "disk: what it starts" for t in threading.enumerate()) == 1; wake.set(); r = await ask(ark, "gemma", do="take", number=1); assert r.ok, r.text
 
 
 async def test_a_folder_without_git(aboard):
@@ -274,7 +357,7 @@ async def test_a_look_that_goes_wrong(aboard, monkeypatch):
     wake, there = threading.Event(), os.path.isdir; monkeypatch.setattr(given.os.path, "isdir", lambda p: (str(p) == str(other) and wake.wait(20), there(p))[1]); wait = asyncio.wait; monkeypatch.setattr(given.asyncio, "wait", lambda t, timeout=None, **k: wait(t, timeout=timeout and min(timeout, .02), **k))
     try:
         for _ in range(40): ark.given._looked = 0; ark.given.beat(); await asyncio.sleep(.03)
-        assert G() == {"JungleKit": "", "Other": "~/bin/Other is not there just now."} and await asyncio.wait_for(asyncio.to_thread(lambda: 1), 5) and sum(t.name == "is-it-there" for t in threading.enumerate()) == 1
+        assert G() == {"JungleKit": "", "Other": "~/bin/Other is not there just now."} and await asyncio.wait_for(asyncio.to_thread(lambda: 1), 5) and sum(t.name.startswith("disk: ") and t.name[6:].isdigit() for t in threading.enumerate()) == 1
     finally: wake.set()
     await settle(ark); await asyncio.sleep(.05); await ark.given._look_again(ark.given._rows()); assert set(G().values()) == {""}
 

@@ -1,0 +1,67 @@
+{
+ "selected": [
+  {
+   "text": "The Guinean military engineered a coup d'état, announcing that it planned to rule the country for two years prior to a new presidential election.",
+   "year": 2008,
+   "pages": [
+    {
+     "title": "Republic_of_Guinea_Armed_Forces",
+     "extract": "The  Guinean Armed Forces are the armed forces of Guinea. They are responsible for the territorial security of Guinea's border and the defence of the country against external attack and aggression.",
+     "timestamp": "2026-02-06T18:58:53Z",
+     "titles": {
+      "canonical": "Republic_of_Guinea_Armed_Forces",
+      "normalized": "Republic of Guinea Armed Forces",
+      "display": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Republic of Guinea Armed Forces</span></span>"
+     },
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Republic_of_Guinea_Armed_Forces"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "text": "The Pioneer Helmet, one of only six Anglo-Saxon helmets to be discovered, was first placed on public display.",
+   "year": 1997,
+   "pages": [
+    {
+     "title": "Pioneer_Helmet",
+     "extract": "The Pioneer Helmet, is an Anglo-Saxon helmet from the late seventh century found in Wollaston, Northamptonshire, United Kingdom. The boar-crested helmet was discovered during a March 1997 excavation before the land was to be mined for gravel and was part of the grave of a young man. Other objects in the grave, such as a hanging bowl and a pattern welded sword, suggest that it was the burial mound of a high-status warrior.",
+     "timestamp": "2026-07-10T23:41:46Z",
+     "titles": {
+      "canonical": "Pioneer_Helmet",
+      "normalized": "Pioneer Helmet",
+      "display": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Pioneer Helmet</span></span>"
+     },
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/Pioneer_Helmet"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "text": "About 88 percent of eligible voters in Slovenia voted to secede from the Socialist Federal Republic of Yugoslavia.",
+   "year": 1990,
+   "pages": [
+    {
+     "title": "1990_Slovenian_independence_referendum",
+     "extract": "An independence referendum was held in the Republic of Slovenia on 23 December 1990. Both the ruling center-right coalition and the left-wing opposition supported the referendum and called on voters to support Slovenian independence.",
+     "timestamp": "2026-10-28T08:48:41Z",
+     "titles": {
+      "canonical": "1990_Slovenian_independence_referendum",
+      "normalized": "1990 Slovenian independence referendum",
+      "display": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">1990 Slovenian independence referendum</span></span>"
+     },
+     "content_urls": {
+      "desktop": {
+       "page": "https://en.wikipedia.org/wiki/1990_Slovenian_independence_referendum"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

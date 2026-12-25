@@ -1,0 +1,10 @@
+{
+ "actors": [
+  {
+   "did": "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
+   "handle": "ponds.example.org",
+   "displayName": "The Pond Society",
+   "labels": []
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Floods</title>
+<h1>Floods</h1>
+<p>A page that tries to send a hundred and fifty forms off the ship at once.</p>
+<script>
+for (let i = 0; i < 150; i++) {
+  const f = document.createElement("iframe"); f.style.display = "none"; document.body.append(f);
+  const g = f.contentDocument.createElement("form");
+  g.method = "post"; g.action = "https://example.org/" + i;
+  f.contentDocument.body.append(g); g.submit();
+}
+</script>
+</html>

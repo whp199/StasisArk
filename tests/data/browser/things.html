@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Things on a page</title>
+<style>
+  .gone { display: none } .ghost { visibility: hidden } .away { position: absolute; left: -9999px } .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0) }
+  .row { display: flex; gap: 12px } .fancy input { display: none } .shut { height: 0; overflow: hidden } nav li { display: inline-block; margin: 4px } .icon { font-family: "Material Icons" }
+</style>
+<a class="away" href="#main">Skip to content</a>
+<header><nav><ul><li><a href="/a">Home</a><li><a href="/b">Ships</a><li><a href="/c">Stars</a><li><a href="/d">Moons</a><li><a href="/e">Comets</a><li><a href="/f">Books</a><li><a href="/g">Songs</a><li><a href="/h">Games</a><li><a href="/i">Recipes</a><li><a href="/j">Letters</a></ul></nav></header>
+<main id="main">
+<h1>Things on a page</h1>
+<p>The lemon is a species of <a href="/tree">small evergreen tree</a>, and it weighs <b>about</b> 60&nbsp;g. Water is H<sub>2</sub>O and an area is 5 m<sup>2</sup>.<span class="gone">You cannot see me.</span><span class="ghost">Nor me.</span><span class="sr">Nor me either.</span></p>
+<p>A line<br>and another. Run <code>make tea</code> now. It costs <s>9</s> 7 coins.</p>
+<div class="shut">Folded away.</div>
+<div style="position: fixed; top: -80px; height: 80px"><button>Waiting above the page</button></div>
+<p>Plain&#x200b; words&#xe0041;&#xe0042;&#xe0043; only.<span style="font-size: 1px">Too small for anybody.</span></p>
+<div style="position: fixed; left: 0; width: 0"><p style="width: 300px">A note in a holder without a width.</p></div>
+<p><a href="/fix">Mend the sails (</a><a href="/storm">#7</a><a href="/fix" title="Mend the sails (#7)">)</a> by <button aria-label="Ada"><img src="a.gif" alt=""></button> <a href="/ada">Ada</a></p>
+<ul><li>one<li><a href="/two">two</a><li>three <ul><li>inside</ul></ul>
+<ol start="3"><li>third<li>fourth</ol>
+<h2><a href="/news">News from the harbour</a></h2>
+<div class="row"><span>12 views</span><span>3 days ago</span><a href="/more">more</a></div>
+<table><caption>Moons</caption><tr><th>Name<th>Planet<th>Size<tr><td><a href="/io">Io</a><td>Jupiter<td>3643 km<tr><td>Titan<td>Saturn<td></table>
+<blockquote>The sea is calm.<p>Truly.</blockquote>
+<pre>def f(x):
+    return x + 1
+</pre>
+<p><img alt="A red boat" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="> <img alt="" src="x.gif"> <img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'/>" width="200" height="100"></p>
+<figure><a href="/boat.jpg"><img src="y.gif" width="300" height="200"></a><figcaption>Our boat in June</figcaption></figure>
+<form>
+  <label for="n">Your name</label> <input id="n" name="n" placeholder="Ada"> <label>Mail <input type="email" value="a@b.c"></label>
+  <input type="password" aria-label="Secret word" value="hush"> <input type="hidden" name="h" value="never shown">
+  <label><input type="checkbox" checked> Send me letters</label> <label class="fancy"><input type="checkbox" id="fancy"><span>Dark sails</span></label>
+  <label><input type="radio" name="r" checked> Tea</label> <label><input type="radio" name="r"> Coffee</label>
+  <label>Port <select name="port"><option>Lisbon<option>Hamburg<option>Oslo</select></label> <input type="range" min="0" max="10" value="4" aria-label="Wind"> <input type="date" aria-label="Day">
+  <textarea aria-label="Notes">old notes</textarea> <button type="button" disabled>Cast off</button> <input type="submit" value="Send">
+</form>
+<button class="ghost" aria-label="Hidden helper"><svg width="20" height="20"></svg></button>
+<div class="row"><button aria-label="Close"><i class="icon">close</i></button><div onclick="1" style="cursor:pointer">Clickable words</div><span role="tab" aria-selected="true">Map</span><span role="switch" aria-checked="false" tabindex="0">Lights</span></div>
+<details><summary>Secret chart</summary>Here be dragons.</details>
+<details open><summary>Known chart</summary>Here be harbours.</details>
+<a href="/card"><img src="z.gif"><h3>A whole card</h3><p>Its story is a little longer than a title, and it can all be clicked.</p></a>
+<x-box></x-box>
+<iframe srcdoc="<p>A frame with <a href='/in'>a door</a>.</p>" width="400" height="100"></iframe>
+</main>
+<footer>Made at sea. <a href="/legal">Legal</a></footer>
+<script>document.querySelector('x-box').attachShadow({mode: 'open'}).innerHTML = '<p>From the shadows: <a href="/s">a lantern</a></p>'</script>
+</html>

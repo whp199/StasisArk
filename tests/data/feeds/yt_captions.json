@@ -1,0 +1,368 @@
+{
+ "wireMagic": "pb3",
+ "pens": [],
+ "wsWinStyles": [],
+ "wpWinPositions": [],
+ "events": [
+  {
+   "tStartMs": 1334,
+   "dDurationMs": 1969,
+   "segs": [
+    {
+     "utf8": "[Derrol Nail]\nRS-25 engines lit."
+    }
+   ]
+  },
+  {
+   "tStartMs": 4404,
+   "dDurationMs": 834,
+   "segs": [
+    {
+     "utf8": "Four ..."
+    }
+   ]
+  },
+  {
+   "tStartMs": 5238,
+   "dDurationMs": 868,
+   "segs": [
+    {
+     "utf8": "Three ..."
+    }
+   ]
+  },
+  {
+   "tStartMs": 6106,
+   "dDurationMs": 901,
+   "segs": [
+    {
+     "utf8": "Two ..."
+    }
+   ]
+  },
+  {
+   "tStartMs": 7007,
+   "dDurationMs": 800,
+   "segs": [
+    {
+     "utf8": "One ..."
+    }
+   ]
+  },
+  {
+   "tStartMs": 7807,
+   "dDurationMs": 1702,
+   "segs": [
+    {
+     "utf8": "Booster ignition"
+    }
+   ]
+  },
+  {
+   "tStartMs": 9509,
+   "dDurationMs": 1201,
+   "segs": [
+    {
+     "utf8": "and lift off!"
+    }
+   ]
+  },
+  {
+   "tStartMs": 12779,
+   "dDurationMs": 1535,
+   "segs": [
+    {
+     "utf8": "The crew of Artemis II\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 14314,
+   "dDurationMs": 1501,
+   "segs": [
+    {
+     "utf8": "now bound for the Moon!\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 17784,
+   "dDurationMs": 1835,
+   "segs": [
+    {
+     "utf8": "[Victor Glover]\nWe just went Sci-Fi.\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 19619,
+   "dDurationMs": 1568,
+   "segs": [
+    {
+     "utf8": "It just looks unreal.\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 21755,
+   "dDurationMs": 1501,
+   "segs": [
+    {
+     "utf8": "[Houston]\nCopy. Moon joy."
+    }
+   ]
+  },
+  {
+   "tStartMs": 24190,
+   "dDurationMs": 1402,
+   "segs": [
+    {
+     "utf8": "[Rob Navias]\nSplashdown confirmed."
+    }
+   ]
+  },
+  {
+   "tStartMs": 25592,
+   "dDurationMs": 1768,
+   "segs": [
+    {
+     "utf8": "[Cheers]"
+    }
+   ]
+  },
+  {
+   "tStartMs": 27360,
+   "dDurationMs": 534,
+   "segs": [
+    {
+     "utf8": "Welcome home!"
+    }
+   ]
+  },
+  {
+   "tStartMs": 31765,
+   "dDurationMs": 1568,
+   "segs": [
+    {
+     "utf8": "[Jared Isaacman]\nYour Artemis III Prime crew!\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 33333,
+   "dDurationMs": 867,
+   "segs": [
+    {
+     "utf8": "You got the controls.\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 34501,
+   "dDurationMs": 800,
+   "segs": [
+    {
+     "utf8": "[applause]"
+    }
+   ]
+  },
+  {
+   "tStartMs": 35301,
+   "dDurationMs": 2136,
+   "segs": [
+    {
+     "utf8": "[Isaacman]\nThis is going to be an unbelievable show!\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 37437,
+   "dDurationMs": 867,
+   "segs": [
+    {
+     "utf8": "You’re gonna watch"
+    }
+   ]
+  },
+  {
+   "tStartMs": 38304,
+   "dDurationMs": 1869,
+   "segs": [
+    {
+     "utf8": "the three most powerful rockets"
+    }
+   ]
+  },
+  {
+   "tStartMs": 40173,
+   "dDurationMs": 1101,
+   "segs": [
+    {
+     "utf8": "in the world launch."
+    }
+   ]
+  },
+  {
+   "tStartMs": 42008,
+   "dDurationMs": 734,
+   "segs": [
+    {
+     "utf8": "[Isaacman]\nWe’re returning\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 42742,
+   "dDurationMs": 1101,
+   "segs": [
+    {
+     "utf8": "to the lunar surface.\n  "
+    }
+   ]
+  },
+  {
+   "tStartMs": 43843,
+   "dDurationMs": 1435,
+   "segs": [
+    {
+     "utf8": "We're building the Moon Base,\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 45278,
+   "dDurationMs": 801,
+   "segs": [
+    {
+     "utf8": "getting America\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 46079,
+   "dDurationMs": 801,
+   "segs": [
+    {
+     "utf8": "underway on nuclear\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 46880,
+   "dDurationMs": 834,
+   "segs": [
+    {
+     "utf8": "power in space,\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 48848,
+   "dDurationMs": 601,
+   "segs": [
+    {
+     "utf8": "[Elaine P. Ho]\nWe're driving\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 49449,
+   "dDurationMs": 1001,
+   "segs": [
+    {
+     "utf8": "American leadership\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 50450,
+   "dDurationMs": 1168,
+   "segs": [
+    {
+     "utf8": "on the lunar frontier\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 51618,
+   "dDurationMs": 1067,
+   "segs": [
+    {
+     "utf8": "through Artemis.\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 52852,
+   "dDurationMs": 868,
+   "segs": [
+    {
+     "utf8": "We're igniting\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 53720,
+   "dDurationMs": 1335,
+   "segs": [
+    {
+     "utf8": "an orbital economy\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 55055,
+   "dDurationMs": 1101,
+   "segs": [
+    {
+     "utf8": "in low Earth orbit ...\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 56156,
+   "dDurationMs": 1534,
+   "segs": [
+    {
+     "utf8": "[Amit Kshatriya]\nThis is the first time done a controlled"
+    }
+   ]
+  },
+  {
+   "tStartMs": 57690,
+   "dDurationMs": 1902,
+   "segs": [
+    {
+     "utf8": "medical evacuation from\nthe vehicle."
+    }
+   ]
+  },
+  {
+   "tStartMs": 59592,
+   "dDurationMs": 2169,
+   "segs": [
+    {
+     "utf8": "accelerating world-changing science\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 61761,
+   "dDurationMs": 1268,
+   "segs": [
+    {
+     "utf8": "on Earth and in space ...\n "
+    }
+   ]
+  },
+  {
+   "tStartMs": 63029,
+   "dDurationMs": 2169,
+   "segs": [
+    {
+     "utf8": "[Dana Weigel]\nWe partnered very closely with Boeing\n "
+    }
+   ]
+  }
+ ]
+}

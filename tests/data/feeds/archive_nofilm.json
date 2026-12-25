@@ -1,0 +1,20 @@
+{
+ "server": "dn600203.us.archive.org",
+ "dir": "/0/items/OnlySound",
+ "metadata": {
+  "identifier": "OnlySound",
+  "title": "A film without a copy",
+  "mediatype": "movies"
+ },
+ "files": [
+  {
+   "name": "OnlySound.mp4",
+   "source": "original",
+   "format": "MPEG4",
+   "size": "1000",
+   "length": "10",
+   "width": "320",
+   "height": "240"
+  }
+ ]
+}

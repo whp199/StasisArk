@@ -1,0 +1,79 @@
+{
+  "about": "Where an Easter egg can hide. x and y are the middle of the egg in the room's own units (the floor line is h - 62), a is how far it leans, in turns; k its size. `shows` is the part of it that peeks out: a box [x, y, w, h] in the room; leave it out and all of it shows. `name` is what somebody would say who looks there.",
+  "lounge": {
+    "radio": { "name": "on top of the radio", "x": 153, "y": 207, "a": 0.05, "k": 0.4, "shows": [131, 180, 44, 40.2] },
+    "plant": { "name": "in the pot of the big plant", "x": 76, "y": 283, "a": 0.07, "k": 0.4, "shows": [54, 255, 44, 37.2] },
+    "cushion": { "name": "in the corner of the sofa", "x": 292, "y": 277, "a": 0.05, "k": 0.42, "shows": [269, 250, 46, 33.7] },
+    "table": { "name": "behind the low table", "x": 398, "y": 341, "a": -0.05, "k": 0.42 },
+    "sill": { "name": "on the window sill", "x": 834, "y": 182, "a": 0.08, "k": 0.4, "shows": [810, 155, 48, 40.7] },
+    "globe": { "name": "next to the snow globe", "x": 911, "y": 222, "a": -0.05, "k": 0.38, "shows": [890, 198, 42, 35.7] }
+  },
+  "galley": {
+    "coffee": { "name": "behind the coffee machine", "x": 114, "y": 215, "a": -0.24, "k": 0.42, "shows": [112.4, 192, 30, 37.8] },
+    "jar": { "name": "in the blue jar", "x": 285, "y": 66, "a": 0.03, "k": 0.36, "shows": [264, 45, 42, 29.4] },
+    "mug": { "name": "in the white mug", "x": 300, "y": 17.5, "a": 0, "k": 0.28, "shows": [284, 3, 32, 23.4] },
+    "fridge": { "name": "on top of the fridge", "x": 430, "y": 112, "a": 0.23, "k": 0.42, "shows": [405, 90, 50, 33.7] },
+    "cakes": { "name": "among the cakes in the glass case", "x": 235, "y": 191.5, "a": 0.02, "k": 0.28 },
+    "lamp": { "name": "in the lamp by the round window", "x": 120, "y": 45, "a": 0.5, "k": 0.36, "shows": [98, 39.8, 44, 28] }
+  },
+  "garden": {
+    "lemon": { "name": "in the lemon tree", "x": 978, "y": 243, "a": 0.28, "k": 0.28 },
+    "pond": { "name": "in the pond, swimming", "x": 742, "y": 300, "a": 0.06, "k": 0.42, "shows": [718, 275, 48, 33] },
+    "bench": { "name": "under the bench", "x": 1352, "y": 307, "a": -0.24, "k": 0.38, "shows": [1328, 299.4, 48, 18.4] },
+    "trunk": { "name": "behind the tree by the water", "x": 843, "y": 299, "a": 0.04, "k": 0.42, "shows": [838.6, 272, 30, 46] },
+    "grass": { "name": "in the grass by the lantern", "x": 1094, "y": 305, "a": -0.1, "k": 0.42, "shows": [1070, 278, 48, 39.8] },
+    "leaves": { "name": "in the leaves over the bench", "x": 1437, "y": 248.5, "a": 0.47, "k": 0.42, "shows": [1415, 245.7, 44, 30] }
+  },
+  "library": {
+    "rack": { "name": "in the letter rack", "x": 241, "y": 448, "a": 0.05, "k": 0.28, "shows": [231.3, 436.8, 19.4, 21.4] },
+    "cushion": { "name": "behind the cushion of the green armchair", "x": 243, "y": 598, "a": 0.05, "k": 0.42, "shows": [220, 572, 39.4, 32] },
+    "lantern": { "name": "on top of the paper lantern", "x": 312, "y": 553, "a": -0.04, "k": 0.4, "shows": [288, 528, 48, 40] },
+    "ladder": { "name": "on a rung of the ladder", "x": 352, "y": 418, "a": 0.03, "k": 0.36, "shows": [336, 398, 32, 35.4] },
+    "railing": { "name": "on the balcony, behind the railing", "x": 209, "y": 302, "a": 0.06, "k": 0.42, "shows": [186, 278, 48, 40.8] },
+    "books": { "name": "between the books upstairs", "x": 77.5, "y": 48.5, "a": 0.04, "k": 0.38, "shows": [65.8, 27, 25.6, 38.2] }
+  },
+  "workshop": {
+    "tools": { "name": "between the tools on the wall", "x": 124.5, "y": 116.5, "a": 0.03, "k": 0.36, "shows": [118, 95, 30, 37.4] },
+    "board": { "name": "behind the project board", "x": 352, "y": 26, "a": -0.05, "k": 0.42, "shows": [330, 4, 44, 27.6] },
+    "books": { "name": "on top of the books", "x": 462, "y": 60, "a": 0.24, "k": 0.4, "shows": [436, 38, 52, 33.4] },
+    "crayons": { "name": "next to the crayons on the workbench", "x": 160, "y": 219, "a": 0.05, "k": 0.42, "shows": [138, 194, 44, 37.6] },
+    "leg": { "name": "behind the leg of the workbench", "x": 92, "y": 321, "a": -0.24, "k": 0.42, "shows": [90, 298, 30, 44] }
+  },
+  "bridge": {
+    "window": { "name": "in the corner of the big window", "x": 57, "y": 196, "a": -0.05, "k": 0.42, "shows": [37, 170, 48, 41] },
+    "chair": { "name": "behind the captain's chair", "x": 241, "y": 316, "a": -0.24, "k": 0.42, "shows": [237.9, 294, 30, 40] },
+    "console": { "name": "on top of the console", "x": 268, "y": 214, "a": 0.06, "k": 0.42, "shows": [244, 188, 48, 35.8] },
+    "screen": { "name": "behind the little screen", "x": 366, "y": 216, "a": -0.04, "k": 0.42, "shows": [344, 190, 42, 38.4] },
+    "foot": { "name": "by the foot of the big chair", "x": 142, "y": 346, "a": 0.24, "k": 0.42, "shows": [118, 328, 27.6, 40] }
+  },
+  "gallery": {
+    "tall": { "name": "behind the tall picture in the middle", "x": 172, "y": 26, "a": 0.04, "k": 0.42, "shows": [150, 4, 44, 25.8] },
+    "left": { "name": "behind the top left picture", "x": 24, "y": 84, "a": 0.24, "k": 0.42, "shows": [4.6, 60, 19.4, 48] },
+    "right": { "name": "behind the top right picture", "x": 370, "y": 92, "a": -0.24, "k": 0.42, "shows": [368.2, 68, 19.2, 48] },
+    "smallest": { "name": "behind the smallest picture", "x": 52, "y": 211, "a": 0.46, "k": 0.42, "shows": [30, 212.2, 44, 24] },
+    "bench": { "name": "behind the leg of the bench", "x": 236, "y": 291, "a": -0.24, "k": 0.42, "shows": [233, 268, 30, 46] }
+  },
+  "radio": {
+    "speaker": { "name": "on top of the left speaker", "x": 42, "y": 85, "a": 0.23, "k": 0.38, "shows": [18, 64, 50, 31.8] },
+    "sign": { "name": "behind the ON AIR sign", "x": 120, "y": 22, "a": -0.04, "k": 0.4, "shows": [100, 4.6, 42, 23.2] },
+    "dials": { "name": "behind the box with the dials", "x": 276, "y": 20, "a": 0.03, "k": 0.42, "shows": [254, 4.6, 44, 19.2] },
+    "record": { "name": "on the right record player", "x": 254, "y": 150, "a": 0.05, "k": 0.42 },
+    "left": { "name": "behind the left speaker", "x": 78, "y": 158, "a": -0.24, "k": 0.42, "shows": [76.2, 134, 30, 48] },
+    "desk": { "name": "on the floor behind the desk", "x": 96, "y": 222, "a": -0.05, "k": 0.42 }
+  },
+  "reactor": {
+    "pipe": { "name": "behind the left pipe", "x": 50, "y": 152, "a": -0.24, "k": 0.42, "shows": [48.6, 128, 30, 48] },
+    "high": { "name": "behind the right pipe, high up", "x": 346, "y": 42, "a": -0.24, "k": 0.42, "shows": [344.6, 18, 30, 48] },
+    "panel": { "name": "behind the panel with the three lamps", "x": 300, "y": 216, "a": 0.05, "k": 0.42, "shows": [278, 192, 44, 32] },
+    "foot": { "name": "on the foot of the reactor", "x": 270, "y": 282, "a": 0.05, "k": 0.42, "shows": [264.4, 256, 30, 39.6] },
+    "glass": { "name": "behind the glass of the reactor", "x": 226, "y": 274, "a": -0.05, "k": 0.42, "shows": [202, 248, 41.6, 38] },
+    "top": { "name": "on top of the reactor", "x": 196, "y": 24, "a": 0.04, "k": 0.42, "shows": [174, 4.6, 44, 24] }
+  },
+  "cinema": {
+    "left": { "name": "behind the red cloth left of the screen", "x": 44, "y": 284, "a": -0.24, "k": 0.42, "shows": [42.6, 260, 30, 48] },
+    "right": { "name": "under the red cloth right of the screen", "x": 484, "y": 331, "a": 0.03, "k": 0.42, "shows": [460, 315, 48, 40] },
+    "seats": { "name": "between two seats of the sofa", "x": 292, "y": 318, "a": -0.05, "k": 0.42 },
+    "screen": { "name": "under the big screen", "x": 116, "y": 253, "a": 0.47, "k": 0.42, "shows": [93, 252.2, 46, 24] },
+    "floor": { "name": "on the floor next to the sofa", "x": 23, "y": 356, "a": -0.05, "k": 0.42 }
+  }
+}

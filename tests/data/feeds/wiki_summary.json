@@ -1,0 +1,24 @@
+{
+ "type": "standard",
+ "title": "Paper lantern",
+ "pageid": 997969,
+ "lang": "en",
+ "extract": "A paper lantern is a lantern made of thin, brightly colored paper. Paper lanterns come in various shapes and sizes, as well as various methods of construction. In their simplest form, they are simply a paper bag with a candle placed inside, although more complicated lanterns consist of a collapsible bamboo or metal frame of hoops covered with tough paper.",
+ "description": "East Asian style of lantern made of thin, brightly colored paper",
+ "timestamp": "2026-11-10T12:58:43Z",
+ "titles": {
+  "canonical": "Paper_lantern",
+  "normalized": "Paper lantern",
+  "display": "<span lang=\"en\" dir=\"ltr\"><span class=\"mw-page-title-main\">Paper lantern</span></span>"
+ },
+ "thumbnail": {
+  "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/Red_paper_lanterns%2C_Shanghai%2C_2012.jpg/330px-Red_paper_lanterns%2C_Shanghai%2C_2012.jpg?utm_source=en.wikipedia.org&utm_campaign=api&utm_content=thumbnail",
+  "width": 330,
+  "height": 586
+ },
+ "content_urls": {
+  "desktop": {
+   "page": "https://en.wikipedia.org/wiki/Paper_lantern"
+  }
+ }
+}

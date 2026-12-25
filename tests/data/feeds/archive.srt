@@ -1,0 +1,12 @@
+1
+00:00:00,90 --> 00:00:07,76
+There was a turtle by the name of Bert,
+and the turtle was very alert.
+
+2
+00:00:08,000 --> 00:00:14,000
+<i>When danger threatened him</i>
+
+3
+01:02:03,500 --> 01:02:04,000
+The end.

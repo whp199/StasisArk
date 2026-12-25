@@ -1,0 +1,41 @@
+[1 Home] · [2 Ships] · [3 Stars] · [4 Moons] · [5 Comets] · [6 more] 5 more links
+
+# Things on a page
+The lemon is a species of [7 small evergreen tree], and it weighs about 60 g. Water is H2O and an area is 5 m^2.
+A line
+and another. Run `make tea` now. It costs ~~9~~ 7 coins.
+Plain words only.
+A note in a holder without a width.
+[8 Mend the sails (][9 #7]) by [10 Ada]
+- one
+- [11 link] two
+- three
+  - inside
+3. third
+4. fourth
+
+## [12 link] News from the harbour
+12 views · 3 days ago · [13 more]
+Moons
+Name | Planet | Size
+[14 Io] | Jupiter | 3643 km
+Titan | Saturn
+> The sea is calm.
+> Truly.
+```
+def f(x):
+    return x + 1
+```
+(picture: A red boat) (picture)
+[15 link] Our boat in June
+[16 box] Your name ("Ada") [17 box] Mail = "a@b.c" [18 box] Secret word (filled in) [19 tick] Send me letters (on) [20 tick] Dark sails (off) [21 choice] Tea (chosen) [22 choice] Coffee [23 choose] Port = "Lisbon" (choices: Lisbon, Hamburg, Oslo) [24 slider] Wind = 4 (0 to 10) [25 box] Day [26 box] Notes = "old notes" [27 button] Cast off (cannot be used now) [28 button] Send
+[29 button] Close · [30 button] Clickable words · [31 tab] Map (chosen) · [32 tick] Lights (off)
+[33 button] Secret chart (closed)
+[34 button] Known chart (open)
+Here be harbours.
+
+### [35 link] A whole card
+Its story is a little longer than a title, and it can all be clicked.
+From the shadows: [36 a lantern]
+A frame with [37 a door].
+Made at sea. [38 Legal]

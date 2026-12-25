@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:media="http://search.yahoo.com/mrss/" version="2.0">
+<channel><title>Fog &nbsp; & Horns</title><link>https://horns.example.org</link>
+<item><title>Episode 7: The café at the end of the pier</title><itunes:author>Harbour Radio</itunes:author><description><![CDATA[We talk to a <b>gull</b>.<script>alert(1)</script>]]></description>
+<enclosure url="https://horns.example.org/7.mp3" length="123" type="audio/mpeg"/><media:thumbnail url="https://horns.example.org/7.jpg"/><guid isPermaLink="false">7</guid><link>/episodes/7</link><pubDate>Mon, 21 Dec 2026 06:00:00 GMT</pubDate></item>
+</channel></rss>

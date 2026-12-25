@@ -1,0 +1,20 @@
+#!/bin/sh
+# Come aboard. `./ark` opens the ship; `./ark help` lists the rest.
+here=$(dirname "$(readlink -f "$0")")
+if [ "$1" = rescue ]; then          # the way back to an earlier program of the ship, in plain sh, because it has to work when nothing else does
+  kept="${ARK_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/stasisark}/stasis/program"; earlier="$kept/$2"
+  if [ -z "$2" ] || [ ! -f "$earlier/ark" ]; then
+    echo "These programs of the ship were kept, the latest first. './ark rescue NAME' puts one back. The one that is here now is moved to them, so nothing is lost."; ls -1r "$kept" 2>/dev/null; exit 1
+  fi
+  new="$here/.coming"; rm -rf "$new"; cp -a "$earlier" "$new" || { rm -rf "$new"; echo "The disk is full, or something else is wrong with it. Nothing has changed." >&2; exit 1; }          # all of it is here before the first piece of the other one goes
+  aside="$kept/$(date +%Y-%m-%d_%H-%M-%S)-set-aside"; mkdir "$aside" || { rm -rf "$new"; exit 1; }
+  for p in "$new"/*; do n=$(basename "$p"); [ ! -e "$here/$n" ] || mv "$here/$n" "$aside/$n" || exit 1; mv "$p" "$here/$n" || exit 1; done; rm -rf "$new"
+  echo "The ship's program is the one of $2 again. './ark down' and then './ark' starts it."; exit 0
+fi
+if command -v uv >/dev/null 2>&1; then PYTHONPATH="$here" exec uv run --quiet --project "$here" python -P -m stasisark "$@"; fi          # -P: a json.py in the folder one happens to stand in is not Python's
+# A .venv can be half made (no network the first time, no python3-venv), or belong to a python3 that has moved on since. What counts is whether aiohttp is in it.
+if ! "$here/.venv/bin/python" -P -c "import importlib.util, sys; sys.exit(not importlib.util.find_spec('aiohttp'))" 2>/dev/null; then
+  python3 -c "import sys; sys.exit(sys.version_info < (3, 12))" || { echo "The ship needs Python 3.12 or newer, and python3 is $(python3 -V 2>&1). With uv installed it finds one by itself." >&2; exit 1; }
+  python3 -P -m venv --clear "$here/.venv" && "$here/.venv/bin/pip" install -q "aiohttp>=3.11" || { echo "The ship could not fetch what it needs. The first time that takes the internet, and on Debian and Ubuntu the package python3-venv. Then try again." >&2; exit 1; }
+fi
+PYTHONPATH="$here" exec "$here/.venv/bin/python" -P -m stasisark "$@"

@@ -1,0 +1,58 @@
+// The gallery, the radio and what is on in the cinema.
+
+import { call } from './ship.js';
+import { h, icon, portrait, rich, when } from './kit.js';
+import { feeds, older } from './post.js';
+
+const relist = (card, app, build) => card.hear(ev => { if (ev.type === 'lists' && !card.body.contains(document.activeElement?.closest('form'))) app.cards.refresh(build); });
+const KIND = { page: 'something to open', picture: 'a picture', sound: 'something to hear', film: 'a film', text: 'something to read', program: 'a program', wrapped: 'still wrapped' };
+
+export function gallery(app, o) {
+  const { ship, cards } = app;
+  return cards.show('gallery', 'The gallery', function build(card) {
+    if (!card.set) { card.set = true; relist(card, app, build); } const W = ship.S.works, frame = w => h('li', null, h('button.frame', { type: 'button', onclick: () => work(app, w.id, { back: true }) }, w.thumb ? h('img', { src: `/thumb/${w.id}?${Math.round(w.ts)}`, alt: '', loading: 'lazy' }) : icon(w.wrapped ? 'letter' : 'frame', 70)), h('b', null, w.title), h('small', null, `${ship.name(w.who)}, ${when(w.ts)}${w.signed ? ` · ${w.signed} in the guestbook` : ''}`)), wall = h('ul.wall', null, W.map(frame));
+    return W.length ? [wall, older(app, 'works', W, 60, next => wall.append(...next.map(frame)))] : h('p.quiet', null, 'White walls and empty frames. When one of them finishes something, it hangs here.');
+  }, { wide: true, ...o });
+}
+export function work(app, id, o) {
+  const { ship, cards } = app;
+  return cards.show(`work:${id}`, 'In the gallery', async function build(card) {
+    const w = await call('work', { id }), said = n => card.body.querySelector(`form [name=${n}]`)?.value || ''; card.title(w.title);
+    if (!card.set) { card.set = true; card.hear(ev => {                                 // while the captain stands before it
+      if (ev.type !== 'work' || ev.data.id !== id) return;
+      if (ev.data.action === 'down') card.body.querySelector('form')?.replaceWith(h('p.quiet', { role: 'status' }, `${ship.name(w.who)} ${ship.they(w.who).s ? 'has' : 'have'} just taken it down. You can look at it until you put it away.`));
+      else if (ev.data.again || ev.data.action === 'opened') cards.refresh(build);
+    }); } const src = w.path && `${ship.S.gallery}${w.path}`, solid = ['page', 'picture', 'sound', 'film'].includes(w.kind);
+    const loved = h('textarea.hand', { name: 'loved', rows: 2, required: true, maxlength: 600, 'aria-label': 'What you loved', placeholder: 'What I loved…' }), change = h('input', { name: 'change', maxlength: 600, 'aria-label': 'One thing you would change', placeholder: 'One thing I would change (only if you like)' }); loved.value = said('loved'); change.value = said('change');          // what the captain had begun stays when a newer one is hung
+    return [w.wrapped ? h('p.wrapping', null, icon('letter', 90), h('span', null, `Still wrapped. It opens ${w.opens === 'together' ? 'when everybody in the project has hung theirs' : when(w.opens)}.`)) : solid ? h('iframe.work', { src, title: w.title, sandbox: 'allow-scripts allow-pointer-lock', allow: 'autoplay; fullscreen', referrerpolicy: 'no-referrer' }) : h('pre.work', null, w.text || ''),
+      h('p', null, h('b', null, ship.name(w.who)), h('small', null, ` · ${KIND[w.kind] || w.kind}, ${when(w.ts)} `), solid && !w.wrapped ? h('button.plain2', { type: 'button', onclick: () => card.el.querySelector('iframe').requestFullscreen?.() }, 'Fill the screen') : null), w.note ? h('blockquote', null, rich(w.note)) : null,
+      h('section', null, h('h3', null, 'Guestbook'), w.guests.length ? h('ul.replies', null, w.guests.map(g => h('li', null, portrait(ship.seat(g.who) || { id: 'captain', look: ship.S.captain.look, mood: 'calm' }, 34), h('div', null, h('b', null, ship.name(g.who)), g.ts < w.ts ? h('small', null, ' of the one that hung here before') : null, g.crossed ? h('p.crossed', null, h('s', null, g.crossed)) : null, rich(g.loved), g.change ? h('p.change', null, `One thing: ${g.change}`) : null)))) : h('p.quiet', null, 'Nobody has written in it yet.'),
+        w.wrapped ? null : h('form', { onsubmit: async e => { e.preventDefault(); try { await call('sign', { id, loved: loved.value, change: change.value || null }); loved.value = change.value = ''; await cards.refresh(build); app.toast(`${ship.name(w.who)} will find it there.`); } catch (x) { app.toast(x.message, 'warn'); } } }, loved, h('div.row', null, change, h('button', null, 'Sign'))))];
+  }, { wide: true, ...o });
+}
+
+// ---- the radio --------------------------------------------------------------------------------
+// A style is a word, or a tune with a name, a maker and a group. What fits today has a heading of its own, before all the others.
+const styleId = st => st.id || st, under = styles => [...styles.reduce((m, st) => { const k = st.today ? 'For today' : st.group; return m.set(k, [...(m.get(k) || []), st]); }, new Map())];
+export function radio(app, o) {
+  const { ship, cards, sound } = app, stations = async () => { try { ship.S.radio.stations = (await (await fetch('/api/state')).json()).radio.stations; } catch { /* the list from before will do */ } };
+  return cards.show('radio', 'The radio', async function build(card) {
+    if (!card.set) { card.set = true; card.hear(async ev => { if (ev.type !== 'radio') return; if (ev.data.wrote) await stations(); if (cards.open === card) cards.refresh(build); }); await stations(); } const R = ship.S.radio, now = R.now, dial = async a => { try { const r = await call('tune', a); ship.S.radio = r; if (cards.open === card) cards.refresh(build); app.changed('radio'); } catch (e) { app.toast(e.message, 'warn'); } };
+    const chips = (id, styles) => styles.map(st => h('button', { type: 'button', title: st.by || null, 'aria-pressed': String(now?.station === id && [now.style, String(now.style).split(' ')[0]].includes(styleId(st))), onclick: () => dial({ station: id, style: styleId(st) }) }, st.name || st));
+    const facts = now ? [now.by || now.title, now.key, now.bpm && `${Math.round(now.bpm)} bpm`, now.section].filter(Boolean).join(' · ') : '';
+    return [h('div.radio', null, icon('radio', 84), h('div', null, h('p.now', null, now ? `${now.name || R.stations[now.station]?.name}: ${now.by ? now.title : now.style}` : 'The radio is off.'), facts ? h('p.quiet', null, facts) : null, now?.about ? h('p.quiet', null, now.about) : null, h('div.row', null, now ? h('button', { type: 'button', onclick: () => dial({ next: true }) }, icon('next', 22), 'Something else') : null, now ? h('button', { type: 'button', onclick: () => dial({ station: null }) }, 'Off') : null, h('label.volume', null, icon('sound', 22), h('input', { type: 'range', min: 0, max: 1, step: .02, value: sound.volume, 'aria-label': 'How loud', oninput: e => sound.loud(+e.target.value) }))))),
+      Object.entries(R.stations).map(([id, s]) => h('section', null, h('h3', null, s.name), !s.ok ? h('p.quiet', null, s.why) : s.styles[0]?.group ? h('dl.days.plain', null, under(s.styles).flatMap(([group, list]) => [h('dt', null, group), h('dd.chips', null, chips(id, list))])) : h('div.chips', null, chips(id, s.styles))))];
+  }, o);
+}
+
+// ---- the cinema ---------------------------------------------------------------------------------
+export function cinema(app, o) {
+  const { ship, cards } = app, c = ship.S.cinema; if (!c) return feeds(app, { films: true }, o);
+  return cards.show('cinema', c.title, function build(card) {
+    if (!card.set) { card.set = true; card.hear(ev => { if (ev.type === 'lists' || ev.type === 'watch') ship.S.cinema ? cards.refresh(build) : cards.close(); }); } const f = ship.S.cinema; if (!f) return []; card.title(f.title);
+    const show = (action, n) => call('watch', { action, n }).then(c => { if (c) ship.S.cinema = c; cards.refresh(build); app.changed('film'); }, e => app.toast(e.message, 'warn'));
+    return [h('p.quiet', null, [f.by_line, f.by === 'captain' ? 'your choice' : `${ship.name(f.by)} chose it`].filter(Boolean).join(' · ')), h('p', null, f.perceived || ''), h('div.acts', null, h('button.act', { type: 'button', onclick: () => { cards.close(); app.go('cinema'); } }, icon('film', 26), 'Sit down'), h('button.act', { type: 'button', onclick: () => call('watch', { action: 'come' }).then(() => app.toast('Whoever is free and likes to is on the way.'), e => app.toast(e.message, 'warn')) }, icon('bell', 26), 'Call everybody'), h('button.act', { type: 'button', onclick: () => call('watch', { action: 'end' }).then(c => { ship.S.cinema = c; c ? cards.refresh(build) : cards.close(); app.changed('film'); }, e => app.toast(e.message, 'warn')) }, icon('close', 22), f.later?.length ? 'The next one' : 'Lights on')),
+      f.later?.length ? h('section', null, h('h3', null, 'After it'), h('ol.bill', null, f.later.map((x, n) => h('li', null, h('span', null, x.title, h('small', null, x.by === 'captain' ? ' your choice' : ` ${ship.name(x.by)}`)), h('button', { type: 'button', onclick: () => show('next', n) }, 'Now'), h('button.plain2', { type: 'button', 'aria-label': `Take “${x.title}” off the programme`, onclick: () => show('drop', n) }, icon('close', 18)))))) : null,
+      h('p', null, h('button', { type: 'button', onclick: () => feeds(app, { films: true }, { back: true }) }, 'Choose another film'))];
+  }, o);
+}

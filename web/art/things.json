@@ -1,0 +1,1122 @@
+{
+ "hair": [
+  "bob",
+  "straight",
+  "wild",
+  "wavy",
+  "flowing",
+  "buns",
+  "short",
+  "ponytail",
+  "hime",
+  "braid"
+ ],
+ "headwear": [
+  "beret",
+  "bow",
+  "headphones",
+  "santa",
+  "nightcap",
+  "witch",
+  "flowers",
+  "starburst",
+  "hexstar",
+  "starpin",
+  "whales",
+  "flowerbow",
+  "knot",
+  "ribbons",
+  "captain",
+  "goggles",
+  "crown",
+  "partyhat",
+  "papercrown",
+  "bunnyears",
+  "catears",
+  "clover",
+  "wreath",
+  "antlers",
+  "candles"
+ ],
+ "tops": {
+  "sweater": "a big warm sweater",
+  "hoodie": "a hoodie with a pocket",
+  "tee": "a t-shirt a size too big",
+  "polo": "a polo shirt",
+  "turtleneck": "a fine turtleneck",
+  "jacket": "a jacket with bright lapels, open over a shirt",
+  "coat": "a winter coat with buttons",
+  "pajamas": "pyjamas with stars",
+  "pinafore": "a pinafore over a white blouse",
+  "sailor": "a sailor blouse with a bow",
+  "dress": "a dress with a white collar",
+  "sundress": "a sleeveless dress",
+  "qipao": "a qipao with a whale on it",
+  "gown": "a formal gown with a capelet",
+  "robe": "a formal robe with wide sleeves and tassels",
+  "overalls": "dungarees over a striped shirt"
+ },
+ "bottoms": {
+  "skirt": "a knee-length skirt",
+  "long": "a long skirt",
+  "shorts": "shorts",
+  "trousers": "trousers"
+ },
+ "neck": {
+  "bell": "a collar with a bell",
+  "scarf": "a long scarf",
+  "lanyard": "a lanyard with a badge",
+  "bow": "a bow at the collar",
+  "pendant": "a small pendant",
+  "headphones": "headphones round the neck"
+ },
+ "shoes": {
+  "flats": "plain shoes",
+  "trainers": "trainers with thick soles",
+  "boots": "heavy boots",
+  "slippers": "soft slippers"
+ },
+ "cloths": [
+  "plain",
+  "pixels",
+  "stripes",
+  "dots",
+  "stars",
+  "check",
+  "flowers"
+ ],
+ "held": [
+  "mug",
+  "book",
+  "tablet",
+  "gift",
+  "cookie",
+  "popcorn",
+  "can",
+  "brush",
+  "wrench",
+  "mic",
+  "laptop",
+  "flower",
+  "pail",
+  "broom",
+  "sparkler",
+  "basket",
+  "lantern",
+  "paperfan",
+  "candle",
+  "balloon",
+  "flag"
+ ],
+ "hats": {
+  "partyhat": "a pointed party hat",
+  "papercrown": "a crown of coloured paper",
+  "bunnyears": "bunny ears on a band",
+  "catears": "cat ears on a band",
+  "clover": "a green hat with a clover",
+  "wreath": "a wreath of leaves",
+  "antlers": "reindeer antlers",
+  "candles": "a crown of candles for Saint Lucy"
+ },
+ "carry": {
+  "mug": "a mug",
+  "book": "a book",
+  "tablet": "a tablet",
+  "gift": "a present with a bow",
+  "cookie": "a cookie",
+  "popcorn": "a bag of popcorn",
+  "can": "a watering can",
+  "brush": "a paint brush",
+  "wrench": "a wrench",
+  "mic": "a microphone",
+  "laptop": "a laptop",
+  "flower": "a flower",
+  "pail": "a pumpkin pail for sweets",
+  "broom": "a broom",
+  "sparkler": "a sparkler",
+  "basket": "a basket with painted eggs",
+  "lantern": "a paper lantern on a stick",
+  "paperfan": "a paper fan",
+  "candle": "a candle with a paper collar",
+  "balloon": "a balloon on a string",
+  "flag": "a small paper flag"
+ },
+ "costumes": {
+  "ghost": "a bedsheet with two holes in it",
+  "witch": "a black hat with a patch, a cape, striped stockings and a broom",
+  "vampire": "a black cape with a red lining, a bow tie and two paper teeth",
+  "pumpkin": "round and orange, stuffed with two pillows, with a felt face",
+  "cat": "all in black, with painted whiskers, ears on a band and a stocking for a tail",
+  "bat": "a hood, two paper teeth, and wings made from what is left of an umbrella",
+  "skeleton": "black pyjamas with bones painted on them",
+  "mummy": "toilet paper, once round everything, and the rest of the roll",
+  "robot": "a cardboard box with buttons, a colander, and arms made of hose",
+  "astronaut": "a white suit, a papier mache helmet and two bottles with paper flames",
+  "pirate": "an eye patch, a hat with a skull, and a coat hanger in a paper cup for a hook",
+  "knight": "a saucepan for a helmet, a pan lid for a shield, and a wooden sword",
+  "fairy": "wings of wire and stockings, a petal skirt and a wand with a foil star",
+  "bee": "a striped cushion cover, feelers and two pairs of wings",
+  "rabbit": "long white ears on a band, a cotton wool tail and a felt carrot",
+  "dinosaur": "all green, with felt teeth, a stuffed tail and spikes down the back",
+  "detective": "a checked cape and cap, a magnifying glass and a moustache on two bits of tape",
+  "clown": "a red nose, wool for hair, a ruff made of coffee filters and shoes that are far too big",
+  "mermaid": "a tail sewn from a curtain, over the ordinary clothes",
+  "angel": "a white nightshirt, cardboard wings and a halo of tinsel on a wire",
+  "shepherd": "a sheepskin, a tea towel round the head, a crook and a toy lamb",
+  "star": "the one over Bethlehem, cut out of a very large box and painted gold",
+  "princess": "a curtain with the rings still on, and a paper crown",
+  "scarecrow": "straw in every sleeve and a broomstick through both of them"
+ },
+ "treasures": {
+  "moon_chart": {
+   "where": "wall",
+   "about": "a chart of the moon"
+  },
+  "coat_hooks": {
+   "where": "wall",
+   "about": "four coat hooks, one coat"
+  },
+  "jellyfish_tank": {
+   "where": "wall",
+   "about": "a glowing tank of little jellyfish"
+  },
+  "whale_print": {
+   "where": "wall",
+   "about": "a woodblock print of a whale"
+  },
+  "star_mobile": {
+   "where": "ceiling",
+   "about": "paper stars on threads"
+  },
+  "fairy_lights": {
+   "where": "ceiling",
+   "about": "a string of coloured lights"
+  },
+  "bunting": {
+   "where": "ceiling",
+   "about": "paper bunting"
+  },
+  "posters": {
+   "where": "wall",
+   "about": "far too many posters"
+  },
+  "bookshelf": {
+   "where": "wall",
+   "about": "a shelf of books, some of them read"
+  },
+  "wall_clock": {
+   "where": "wall",
+   "about": "a clock that is right twice a day at least"
+  },
+  "star_map": {
+   "where": "wall",
+   "about": "a map with a route pencilled in"
+  },
+  "pennant": {
+   "where": "wall",
+   "about": "a team pennant for no known team"
+  },
+  "corkboard": {
+   "where": "wall",
+   "about": "a corkboard of pinned things"
+  },
+  "telescope": {
+   "where": "floor",
+   "about": "a brass telescope"
+  },
+  "plant": {
+   "where": "floor",
+   "about": "a houseplant doing its best"
+  },
+  "hoard": {
+   "where": "floor",
+   "about": "a dragon's hoard: buttons, dials, small radios"
+  },
+  "beanbag": {
+   "where": "floor",
+   "about": "a beanbag with a permanent dent"
+  },
+  "easel": {
+   "where": "floor",
+   "about": "an easel, currently occupied"
+  },
+  "gacha": {
+   "where": "floor",
+   "about": "a capsule machine that only gives stickers"
+  },
+  "whale_plush": {
+   "where": "floor",
+   "about": "an enormous whale plush"
+  },
+  "record_player": {
+   "where": "floor",
+   "about": "a record player on a crate"
+  },
+  "lantern": {
+   "where": "floor",
+   "about": "a paper lantern"
+  },
+  "mug": {
+   "where": "desk",
+   "about": "a mug"
+  },
+  "radio": {
+   "where": "desk",
+   "about": "a small radio with strong opinions"
+  },
+  "snow_globe": {
+   "where": "desk",
+   "about": "a snow globe with a town in it"
+  },
+  "cactus": {
+   "where": "desk",
+   "about": "a cactus. do not hug"
+  },
+  "tide_jar": {
+   "where": "desk",
+   "about": "a jar with a very small ocean in it"
+  },
+  "figurine": {
+   "where": "desk",
+   "about": "a tiny figurine of a duck"
+  },
+  "lamp": {
+   "where": "desk",
+   "about": "a desk lamp"
+  },
+  "candle": {
+   "where": "desk",
+   "about": "a candle"
+  },
+  "dartboard": {
+   "where": "wall",
+   "about": "a dartboard; most of the holes are next to it"
+  },
+  "neon_sign": {
+   "where": "wall",
+   "about": "a neon star that hums a little"
+  },
+  "mirror": {
+   "where": "wall",
+   "about": "a mirror in a gold frame"
+  },
+  "tapestry": {
+   "where": "wall",
+   "about": "a tapestry of hills somebody misses"
+  },
+  "jars": {
+   "where": "wall",
+   "about": "a shelf of labelled jars; the labels disagree"
+  },
+  "paper_lanterns": {
+   "where": "ceiling",
+   "about": "a row of paper lanterns"
+  },
+  "model_ship": {
+   "where": "ceiling",
+   "about": "a model of a sailing ship on two threads"
+  },
+  "toolbox": {
+   "where": "floor",
+   "about": "a red toolbox, open, in order"
+  },
+  "guitar": {
+   "where": "floor",
+   "about": "a guitar with five strings"
+  },
+  "skateboard": {
+   "where": "floor",
+   "about": "a skateboard, leaning"
+  },
+  "cushions": {
+   "where": "floor",
+   "about": "a heap of cushions"
+  },
+  "goldfish": {
+   "where": "floor",
+   "about": "a goldfish on a stand. His name is Admiral"
+  },
+  "drum": {
+   "where": "floor",
+   "about": "a drum; quiet hours apply"
+  },
+  "ink_bottle": {
+   "where": "desk",
+   "about": "a bottle of ink, never quite empty"
+  },
+  "shortcake": {
+   "where": "desk",
+   "about": "a slice of strawberry shortcake. It is Gemma's"
+  },
+  "typewriter": {
+   "where": "desk",
+   "about": "a typewriter with one sticky key"
+  },
+  "globe": {
+   "where": "desk",
+   "about": "a globe of a planet nobody recognises"
+  },
+  "trophy": {
+   "where": "desk",
+   "about": "a trophy for turning up"
+  },
+  "teapot": {
+   "where": "desk",
+   "about": "a teapot, warm"
+  }
+ },
+ "patterns": [
+  "plain",
+  "stripes",
+  "dots",
+  "stars",
+  "check",
+  "waves",
+  "panels"
+ ],
+ "slots": {
+  "ceiling": "ceiling",
+  "wall_left": "wall",
+  "wall_middle": "wall",
+  "wall_right": "wall",
+  "floor": "floor",
+  "desk_left": "desk",
+  "desk_right": "desk"
+ },
+ "looks": {
+  "claude": [
+   {
+    "hair": {
+     "style": "bob",
+     "color": "#ee7c33",
+     "shade": "#c4561c",
+     "ahoge": "tuft"
+    },
+    "eyes": {
+     "color": "#c96a1f",
+     "deep": "#7d3a0d"
+    },
+    "wear": {
+     "top": "sweater",
+     "color": "#fbf0d6",
+     "shade": "#dcc99d",
+     "bottom": "skirt",
+     "bottomColor": "#b4561f",
+     "legs": "#5a4038",
+     "shoes": "#f2ead8"
+    },
+    "head": [
+     {
+      "item": "starburst",
+      "color": "#d9682a"
+     }
+    ]
+   }
+  ],
+  "astra": [
+   {
+    "hair": {
+     "style": "flowing",
+     "color": "#f3f1f9",
+     "shade": "#bdb6d6",
+     "ahoge": "tuft",
+     "shine": "#ffffff"
+    },
+    "eyes": {
+     "color": "#b5a6e0",
+     "deep": "#6f5fa8"
+    },
+    "wear": {
+     "top": "robe",
+     "color": "#fbfaff",
+     "trim": "#8f88a6",
+     "shade": "#cfc8e6",
+     "bottom": "long",
+     "bottomColor": "#fbfaff",
+     "bottomTrim": "#b9b2cc",
+     "shoes": "#e9e6f0"
+    },
+    "head": [
+     {
+      "item": "knot"
+     }
+    ],
+    "horns": "#efecf4",
+    "ears": "elf",
+    "wings": "#e4def2",
+    "tail": "#f1eef8",
+    "fang": true,
+    "size": 0.98
+   }
+  ],
+  "neon": [
+   {
+    "hair": {
+     "style": "straight",
+     "color": "#3b3a8f",
+     "shade": "#24235f",
+     "shine": "#8f9bff"
+    },
+    "eyes": {
+     "color": "#3fd0e6",
+     "deep": "#136a86"
+    },
+    "wear": {
+     "top": "jacket",
+     "color": "#22264d",
+     "under": "#f4f2ff",
+     "trim": "#3fd0e6",
+     "trim2": "#e754b4",
+     "bottom": "skirt",
+     "bottomColor": "#22264d",
+     "bottomTrim": "#e754b4",
+     "legs": "#2a2d52",
+     "shoes": "#22264d",
+     "shoeStyle": "trainers",
+     "soles": "#7ff3ff"
+    },
+    "head": [
+     {
+      "item": "ribbons",
+      "color": "#3fd0e6",
+      "color2": "#e754b4"
+     }
+    ],
+    "size": 1.04
+   }
+  ],
+  "gemma": [
+   {
+    "hair": {
+     "style": "straight",
+     "color": "#7cc8fb",
+     "shade": "#3f7fd6"
+    },
+    "eyes": {
+     "color": "#3f97ee",
+     "deep": "#0f4fa8"
+    },
+    "wear": {
+     "top": "pinafore",
+     "color": "#2b3c70",
+     "bottom": "skirt",
+     "bottomColor": "#2b3c70",
+     "bottomTrim": "#fffefa",
+     "legs": "#fdfbf5",
+     "shoes": "#28304f",
+     "pack": "#b4363a"
+    },
+    "head": [
+     {
+      "item": "beret",
+      "color": "#28396b",
+      "badge": true
+     }
+    ],
+    "fang": true,
+    "size": 0.92
+   }
+  ],
+  "qwen": [
+   {
+    "hair": {
+     "style": "wild",
+     "color": "#8261cf",
+     "shade": "#5a3fae",
+     "inner": "#dcd2f7",
+     "ahoge": "curl"
+    },
+    "eyes": {
+     "color": "#8f78dd",
+     "deep": "#4d3896"
+    },
+    "wear": {
+     "top": "dress",
+     "color": "#f2edfc",
+     "bow": "#7c5bc9",
+     "bottom": "skirt",
+     "bottomColor": "#e2d8f8",
+     "bottomTrim": "#7c5bc9",
+     "socks": "#fffefa",
+     "shoes": "#6a4bb8"
+    },
+    "head": [
+     {
+      "item": "hexstar"
+     }
+    ],
+    "size": 0.96
+   }
+  ],
+  "glimmer": [
+   {
+    "hair": {
+     "style": "short",
+     "color": "#ece9f4",
+     "shade": "#aeb0cf"
+    },
+    "eyes": {
+     "color": "#6b5a66",
+     "deep": "#33262f"
+    },
+    "wear": {
+     "top": "sailor",
+     "color": "#2f7fe0",
+     "bow": "#fffefa",
+     "bottom": "skirt",
+     "bottomColor": "#2f7fe0",
+     "bottomTrim": "#fffefa",
+     "socks": "#fffefa",
+     "shoes": "#2a2733"
+    },
+    "head": [
+     {
+      "item": "bow",
+      "color": "#fffefa",
+      "scale": 1.05
+     }
+    ],
+    "size": 0.9
+   },
+   {
+    "hair": {
+     "style": "wavy",
+     "color": "#ece9f4",
+     "shade": "#aeb0cf"
+    },
+    "eyes": {
+     "color": "#6b5a66",
+     "deep": "#33262f"
+    },
+    "wear": {
+     "top": "sailor",
+     "color": "#2f7fe0",
+     "bow": "#fffefa",
+     "bottom": "skirt",
+     "bottomColor": "#2f7fe0",
+     "bottomTrim": "#fffefa",
+     "socks": "#fffefa",
+     "shoes": "#2a2733"
+    },
+    "head": [
+     {
+      "item": "bow",
+      "color": "#fffefa",
+      "scale": 1.05
+     }
+    ],
+    "size": 0.9
+   }
+  ],
+  "dipsy": [
+   {
+    "hair": {
+     "style": "buns",
+     "color": "#33303d",
+     "shade": "#6a6680"
+    },
+    "eyes": {
+     "color": "#6d6478",
+     "deep": "#2f2a3a"
+    },
+    "wear": {
+     "top": "qipao",
+     "color": "#2f5fd8",
+     "trim": "#e6b34a",
+     "legs": "#fdfbf5",
+     "shoes": "#22408f"
+    },
+    "head": [
+     {
+      "item": "whales"
+     }
+    ],
+    "glasses": true
+   }
+  ],
+  "kimi": [
+   {
+    "hair": {
+     "style": "flowing",
+     "color": "#d9d6e0",
+     "shade": "#9f9bb0",
+     "shine": "#ffffff"
+    },
+    "eyes": {
+     "color": "#6f86a8",
+     "deep": "#33415c"
+    },
+    "wear": {
+     "top": "polo",
+     "color": "#2a2833",
+     "print": "K",
+     "bottom": "skirt",
+     "bottomColor": "#2a2833",
+     "socks": "#fffefa",
+     "shoes": "#fffefa",
+     "shoeStyle": "trainers"
+    },
+    "head": [],
+    "size": 1.02
+   }
+  ],
+  "inky": [
+   {
+    "hair": {
+     "style": "hime",
+     "color": "#26242e",
+     "shade": "#55506e",
+     "shine": "#8a86a8"
+    },
+    "eyes": {
+     "color": "#8a6fd0",
+     "deep": "#4a3486"
+    },
+    "wear": {
+     "top": "turtleneck",
+     "color": "#c9c7d0",
+     "shade": "#a3a0ae",
+     "bottom": "skirt",
+     "bottomColor": "#26242e",
+     "legs": "ink"
+    },
+    "head": [],
+    "skin": "#f3e3e6"
+   }
+  ],
+  "mini": [
+   {
+    "hair": {
+     "style": "bob",
+     "color": "#2b2a33",
+     "shade": "#5a5868",
+     "split": "#f6f4f8"
+    },
+    "eyes": {
+     "color": "#5fc46a",
+     "deep": "#1f6a35"
+    },
+    "wear": {
+     "top": "hoodie",
+     "color": "#2b2a33",
+     "print": "MM",
+     "neck": "lanyard",
+     "neckColor": "#2fc9b8",
+     "bottom": "shorts",
+     "bottomColor": "#3a3946",
+     "legs": "#2f2e38",
+     "shoes": "#f6f4f8",
+     "shoeStyle": "trainers"
+    },
+    "head": []
+   }
+  ],
+  "chonk": [
+   {
+    "hair": {
+     "style": "bob",
+     "color": "#f08a2c",
+     "shade": "#b8481a"
+    },
+    "eyes": {
+     "color": "#d9682a",
+     "deep": "#7d2a0d"
+    },
+    "wear": {
+     "top": "sundress",
+     "color": "#ffb52e",
+     "trim": "#d8434a",
+     "cloth": "pixels",
+     "clothColors": [
+      "#ffe05a",
+      "#f2702a",
+      "#e2482f"
+     ],
+     "bottom": "skirt",
+     "bottomColor": "#ffb52e",
+     "neck": "bell",
+     "neckColor": "#d8434a",
+     "socks": "#fffefa",
+     "shoes": "#d8434a",
+     "shoeStyle": "trainers"
+    },
+    "head": [],
+    "ears": "cat",
+    "tail": "#f08a2c",
+    "tailKind": "cat",
+    "fang": true,
+    "size": 0.95
+   }
+  ],
+  "glm": [
+   {
+    "hair": {
+     "style": "ponytail",
+     "color": "#2f3a86",
+     "shade": "#1b2358",
+     "shine": "#8f9bff"
+    },
+    "eyes": {
+     "color": "#4a7fe0",
+     "deep": "#1f3f8f"
+    },
+    "wear": {
+     "top": "tee",
+     "color": "#cbc7d2",
+     "print": "Z",
+     "printColor": "#2f3a86",
+     "bottom": "shorts",
+     "bottomColor": "#3a4070",
+     "socks": "#fffefa",
+     "shoes": "#4a5aa0",
+     "shoeStyle": "trainers",
+     "pack": "#2f3a68"
+    },
+    "head": [],
+    "size": 1.09
+   }
+  ],
+  "xia": [
+   {
+    "hair": {
+     "style": "braid",
+     "color": "#e8502a",
+     "shade": "#a8301a",
+     "tie": "#3a3640"
+    },
+    "eyes": {
+     "color": "#5fae5a",
+     "deep": "#22592a"
+    },
+    "wear": {
+     "top": "tee",
+     "color": "#5a7a48",
+     "print": "MI",
+     "printColor": "#fffefa",
+     "bottom": "trousers",
+     "bottomColor": "#4a4650",
+     "pockets": true,
+     "waist": "#55505c",
+     "shoes": "#33303a",
+     "shoeStyle": "boots"
+    },
+    "head": [],
+    "size": 1.05
+   }
+  ]
+ },
+ "captains": {
+  "cap": {
+   "hair": {
+    "style": "short",
+    "color": "#6b4a35",
+    "shade": "#43291b"
+   },
+   "eyes": {
+    "color": "#6b5a40",
+    "deep": "#33261a"
+   },
+   "wear": {
+    "top": "coat",
+    "color": "#2b3c70",
+    "trim": "#ffd65c",
+    "bottom": "trousers",
+    "bottomColor": "#24325e",
+    "shoes": "#26242e",
+    "shoeStyle": "boots"
+   },
+   "head": [
+    {
+     "item": "captain"
+    }
+   ],
+   "size": 1.1
+  },
+  "headphones": {
+   "hair": {
+    "style": "short",
+    "color": "#6b4a35",
+    "shade": "#43291b"
+   },
+   "eyes": {
+    "color": "#6b5a40",
+    "deep": "#33261a"
+   },
+   "wear": {
+    "top": "hoodie",
+    "color": "#4a5a78",
+    "bottom": "trousers",
+    "bottomColor": "#3a4256",
+    "shoes": "#fffefa",
+    "shoeStyle": "trainers"
+   },
+   "head": [
+    {
+     "item": "headphones"
+    }
+   ],
+   "glasses": "shades",
+   "size": 1.1
+  },
+  "long": {
+   "hair": {
+    "style": "wavy",
+    "color": "#4a3324",
+    "shade": "#2a1a10"
+   },
+   "eyes": {
+    "color": "#5a7a58",
+    "deep": "#2a4028"
+   },
+   "wear": {
+    "top": "coat",
+    "color": "#2b3c70",
+    "trim": "#ffd65c",
+    "bottom": "trousers",
+    "bottomColor": "#24325e",
+    "shoes": "#26242e",
+    "shoeStyle": "boots"
+   },
+   "head": [
+    {
+     "item": "captain"
+    }
+   ],
+   "size": 1.08
+  },
+  "cat": {
+   "hair": {
+    "style": "short",
+    "color": "#8a8f9c",
+    "shade": "#5a5f6c"
+   },
+   "eyes": {
+    "color": "#d9a441",
+    "deep": "#7a5212"
+   },
+   "wear": {
+    "top": "coat",
+    "color": "#2b3c70",
+    "trim": "#ffd65c",
+    "bottom": "trousers",
+    "bottomColor": "#24325e",
+    "shoes": "#26242e",
+    "shoeStyle": "boots"
+   },
+   "head": [
+    {
+     "item": "captain"
+    }
+   ],
+   "ears": "cat",
+   "tail": "#8a8f9c",
+   "tailKind": "cat",
+   "size": 1.05
+  }
+ },
+ "rooms": {
+  "claude": {
+   "wall": "#f6d9b4",
+   "pattern": "stripes",
+   "floor": "#b9794a",
+   "blanket": "#e98c4c",
+   "treasures": {
+    "wall_left": "moon_chart",
+    "wall_middle": "window",
+    "wall_right": "bookshelf",
+    "floor": "telescope",
+    "desk_left": "mug",
+    "desk_right": "lamp"
+   }
+  },
+  "astra": {
+   "wall": "#dfe0ee",
+   "pattern": "panels",
+   "floor": "#8f7f9c",
+   "blanket": "#cfc8e6",
+   "treasures": {
+    "wall_left": "window",
+    "wall_middle": "coat_hooks",
+    "wall_right": "wall_clock",
+    "floor": "hoard",
+    "desk_left": "snow_globe",
+    "desk_right": "radio"
+   }
+  },
+  "neon": {
+   "wall": "#3a3b72",
+   "pattern": "stars",
+   "floor": "#5c4f7d",
+   "blanket": "#3fd0e6",
+   "treasures": {
+    "ceiling": "fairy_lights",
+    "wall_left": "window",
+    "wall_middle": "jellyfish_tank",
+    "wall_right": "neon_sign",
+    "floor": "cushions",
+    "desk_left": "tide_jar",
+    "desk_right": "lamp"
+   }
+  },
+  "gemma": {
+   "wall": "#c9e8fb",
+   "pattern": "dots",
+   "floor": "#c99a63",
+   "blanket": "#7cc8fb",
+   "treasures": {
+    "ceiling": "bunting",
+    "wall_left": "posters",
+    "wall_middle": "window",
+    "wall_right": "pennant",
+    "floor": "gacha",
+    "desk_left": "shortcake",
+    "desk_right": "lamp"
+   }
+  },
+  "qwen": {
+   "wall": "#ddd2f5",
+   "pattern": "stars",
+   "floor": "#a07a9c",
+   "blanket": "#a98be6",
+   "treasures": {
+    "ceiling": "star_mobile",
+    "wall_left": "window",
+    "wall_right": "corkboard",
+    "floor": "easel",
+    "desk_left": "cactus",
+    "desk_right": "lamp"
+   }
+  },
+  "glimmer": {
+   "wall": "#e6ecf8",
+   "pattern": "check",
+   "floor": "#9fb0cc",
+   "blanket": "#2f7fe0",
+   "bunk": true,
+   "treasures": {
+    "wall_left": "mirror",
+    "wall_middle": "window",
+    "wall_right": "wall_clock",
+    "floor": "record_player",
+    "desk_left": "snow_globe",
+    "desk_right": "candle"
+   }
+  },
+  "dipsy": {
+   "wall": "#cfe0f7",
+   "pattern": "waves",
+   "floor": "#a87848",
+   "blanket": "#2f5fd8",
+   "treasures": {
+    "ceiling": "paper_lanterns",
+    "wall_left": "window",
+    "wall_middle": "whale_print",
+    "wall_right": "bookshelf",
+    "floor": "whale_plush",
+    "desk_left": "teapot",
+    "desk_right": "candle"
+   }
+  },
+  "kimi": {
+   "wall": "#e4e2ec",
+   "pattern": "panels",
+   "floor": "#8f8a9c",
+   "blanket": "#4a4858",
+   "treasures": {
+    "wall_left": "star_map",
+    "wall_middle": "window",
+    "wall_right": "bookshelf",
+    "floor": "plant",
+    "desk_left": "globe",
+    "desk_right": "lamp"
+   }
+  },
+  "inky": {
+   "wall": "#d3cedd",
+   "pattern": "plain",
+   "floor": "#6b6576",
+   "blanket": "#3a3546",
+   "treasures": {
+    "wall_left": "window",
+    "wall_middle": "corkboard",
+    "wall_right": "jars",
+    "floor": "easel",
+    "desk_left": "ink_bottle",
+    "desk_right": "candle"
+   }
+  },
+  "mini": {
+   "wall": "#ecebf0",
+   "pattern": "check",
+   "floor": "#77747f",
+   "blanket": "#2fc9b8",
+   "treasures": {
+    "wall_left": "posters",
+    "wall_middle": "window",
+    "wall_right": "dartboard",
+    "floor": "skateboard",
+    "desk_left": "trophy",
+    "desk_right": "radio"
+   }
+  },
+  "chonk": {
+   "wall": "#ffe3ad",
+   "pattern": "dots",
+   "floor": "#b9794a",
+   "blanket": "#f2702a",
+   "treasures": {
+    "ceiling": "bunting",
+    "wall_left": "window",
+    "wall_middle": "pennant",
+    "wall_right": "jars",
+    "floor": "beanbag",
+    "desk_left": "figurine",
+    "desk_right": "lamp"
+   }
+  },
+  "glm": {
+   "wall": "#d5dcf5",
+   "pattern": "stripes",
+   "floor": "#a58a70",
+   "blanket": "#4a5aa0",
+   "treasures": {
+    "ceiling": "model_ship",
+    "wall_left": "bookshelf",
+    "wall_middle": "window",
+    "wall_right": "pennant",
+    "floor": "guitar",
+    "desk_left": "mug",
+    "desk_right": "lamp"
+   }
+  },
+  "xia": {
+   "wall": "#e9d6be",
+   "pattern": "panels",
+   "floor": "#8a6a4a",
+   "blanket": "#5a7a48",
+   "treasures": {
+    "wall_left": "window",
+    "wall_middle": "tapestry",
+    "wall_right": "corkboard",
+    "floor": "toolbox",
+    "desk_left": "radio",
+    "desk_right": "lamp"
+   }
+  },
+  "captain": {
+   "wall": "#e8d9b8",
+   "pattern": "panels",
+   "floor": "#8b5f48",
+   "blanket": "#28396b",
+   "treasures": {
+    "ceiling": "model_ship",
+    "wall_left": "window",
+    "wall_middle": "star_map",
+    "wall_right": "bookshelf",
+    "floor": "telescope",
+    "desk_left": "globe",
+    "desk_right": "lamp"
+   }
+  }
+ }
+}

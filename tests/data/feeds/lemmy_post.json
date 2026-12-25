@@ -1,0 +1,28 @@
+{
+ "post_view": {
+  "post": {
+   "id": 501,
+   "name": "An owl on our mailbox",
+   "nsfw": false,
+   "published": "2026-12-22T18:13:07.052Z",
+   "ap_id": "https://lemmy.world/post/501",
+   "featured_local": false,
+   "url": "https://pics.example.org/owl.jpeg",
+   "thumbnail_url": "https://lemmy.world/pictrs/image/owl.webp",
+   "body": "It sat there for an **hour**. [More](https://example.org/more)",
+   "alt_text": "A small brown owl on a red mailbox in the snow"
+  },
+  "creator": {
+   "name": "heron"
+  },
+  "community": {
+   "name": "superbowl",
+   "title": "Superbowl",
+   "nsfw": false
+  },
+  "counts": {
+   "score": 16,
+   "comments": 4
+  }
+ }
+}

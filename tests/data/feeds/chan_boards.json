@@ -1,0 +1,36 @@
+{
+ "boards": [
+  {
+   "board": "po",
+   "title": "Papercraft & Origami",
+   "ws_board": 1,
+   "per_page": 15,
+   "pages": 10,
+   "meta_description": "&quot;/po/ - Papercraft &amp; Origami&quot; is 4chan's imageboard for posting papercraft and origami templates and instructions."
+  },
+  {
+   "board": "ck",
+   "title": "Food & Cooking",
+   "ws_board": 1,
+   "per_page": 15,
+   "pages": 10,
+   "meta_description": "&quot;/ck/ - Food &amp; Cooking&quot; is 4chan's imageboard for food pictures and cooking recipes."
+  },
+  {
+   "board": "an",
+   "title": "Animals & Nature",
+   "ws_board": 1,
+   "per_page": 15,
+   "pages": 10,
+   "meta_description": "&quot;/an/ - Animals &amp; Nature&quot; is 4chan's imageboard for posting pictures of animals, pets, and nature."
+  },
+  {
+   "board": "b",
+   "title": "Random",
+   "ws_board": 0,
+   "per_page": 15,
+   "pages": 10,
+   "meta_description": "&quot;/b/ - Random&quot; is the birthplace of Anonymous, and where people go to discuss random topics and create memes on 4chan."
+  }
+ ]
+}

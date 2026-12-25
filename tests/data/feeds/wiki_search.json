@@ -1,0 +1,32 @@
+{
+ "pages": [
+  {
+   "id": 997969,
+   "key": "Paper_lantern",
+   "title": "Paper lantern",
+   "excerpt": "A <span class=\"searchmatch\">paper</span> <span class=\"searchmatch\">lantern</span> is a <span class=\"searchmatch\">lantern</span> made of thin, brightly colored <span class=\"searchmatch\">paper</span>. <span class=\"searchmatch\">Paper</span> <span class=\"searchmatch\">lanterns</span> come in various shapes and sizes, as well as various methods of construction",
+   "description": "East Asian style of lantern made of thin, brightly colored paper",
+   "thumbnail": {
+    "mimetype": "image/jpeg",
+    "width": 60,
+    "height": 106,
+    "duration": null,
+    "url": "//thumb.wikimedia.org/wikipedia/commons/thumb/4/4c/Red_paper_lanterns%2C_Shanghai%2C_2012.jpg/60px-Red_paper_lanterns%2C_Shanghai%2C_2012.jpg?utm_source=en.wikipedia.org&utm_campaign=rest&utm_content=thumbnail"
+   }
+  },
+  {
+   "id": 237275,
+   "key": "Lantern",
+   "title": "Lantern",
+   "excerpt": "Look up <span class=\"searchmatch\">lantern</span> in Wiktionary, the free dictionary. A <span class=\"searchmatch\">lantern</span> is a source of lighting, often portable. It typically features a protective enclosure for",
+   "description": "Portable lighting device",
+   "thumbnail": {
+    "mimetype": "image/jpeg",
+    "width": 60,
+    "height": 100,
+    "duration": null,
+    "url": "//thumb.wikimedia.org/wikipedia/commons/thumb/6/68/CNW_brakeman%27s_kerosene_lantern.JPG/60px-CNW_brakeman%27s_kerosene_lantern.JPG?utm_source=en.wikipedia.org&utm_campaign=rest&utm_content=thumbnail"
+   }
+  }
+ ]
+}

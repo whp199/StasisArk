@@ -1,0 +1,79 @@
+{
+ "comments": [
+  {
+   "comment": {
+    "id": 12,
+    "content": "What a face.",
+    "removed": false,
+    "deleted": false,
+    "path": "0.12"
+   },
+   "creator": {
+    "name": "wren"
+   },
+   "counts": {
+    "score": 5
+   }
+  },
+  {
+   "comment": {
+    "id": 40,
+    "content": "Did it blink?",
+    "removed": false,
+    "deleted": false,
+    "path": "0.40"
+   },
+   "creator": {
+    "name": "robin"
+   },
+   "counts": {
+    "score": 5
+   }
+  },
+  {
+   "comment": {
+    "id": 34,
+    "content": "It did, twice.",
+    "removed": false,
+    "deleted": false,
+    "path": "0.12.34"
+   },
+   "creator": {
+    "name": "heron"
+   },
+   "counts": {
+    "score": 5
+   }
+  },
+  {
+   "comment": {
+    "id": 56,
+    "content": "Ha!",
+    "removed": false,
+    "deleted": false,
+    "path": "0.12.34.56"
+   },
+   "creator": {
+    "name": "wren"
+   },
+   "counts": {
+    "score": 5
+   }
+  },
+  {
+   "comment": {
+    "id": 41,
+    "content": "(gone)",
+    "removed": true,
+    "deleted": false,
+    "path": "0.41"
+   },
+   "creator": {
+    "name": "crow"
+   },
+   "counts": {
+    "score": 5
+   }
+  }
+ ]
+}

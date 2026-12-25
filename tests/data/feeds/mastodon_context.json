@@ -1,0 +1,47 @@
+{
+ "ancestors": [],
+ "descendants": [
+  {
+   "id": "117000000000000003",
+   "created_at": "2026-12-23T18:45:04.000Z",
+   "in_reply_to_id": "117000000000000001",
+   "sensitive": false,
+   "spoiler_text": "",
+   "language": "en",
+   "uri": "https://coast.example.org/p/117000000000000003",
+   "url": "https://coast.example.org/@beacon/117000000000000003",
+   "replies_count": 2,
+   "reblogs_count": 1,
+   "favourites_count": 9,
+   "content": "<p>How old is it?</p>",
+   "account": {
+    "id": "7",
+    "username": "tide",
+    "acct": "tide@sea.example.org",
+    "display_name": "Beacon"
+   },
+   "media_attachments": []
+  },
+  {
+   "id": "117000000000000004",
+   "created_at": "2026-12-23T18:45:04.000Z",
+   "in_reply_to_id": "117000000000000003",
+   "sensitive": false,
+   "spoiler_text": "",
+   "language": "en",
+   "uri": "https://coast.example.org/p/117000000000000004",
+   "url": "https://coast.example.org/@beacon/117000000000000004",
+   "replies_count": 2,
+   "reblogs_count": 1,
+   "favourites_count": 9,
+   "content": "<p>1891.</p>",
+   "account": {
+    "id": "7",
+    "username": "beacon",
+    "acct": "beacon@coast.example.org",
+    "display_name": "Beacon"
+   },
+   "media_attachments": []
+  }
+ ]
+}

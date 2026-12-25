@@ -1,0 +1,23 @@
+<!doctype html><meta charset=utf8><body style="margin:0;background:#888"><canvas id=c></canvas><script type=module>
+// The drawing bench: rooms the way the ship's darkroom draws them. Serve the project folder (python3 -m http.server 8912) and open /web/bench/feast.html?looks=christmas&rooms=lounge,galley&night=1&w=1500&h=1100&cols=1&people=1&eggs=1&season=winter&date=2026-12-23&o={"tree":{"star":true}}
+// Things made by hand that can be used in `o`: ornaments {"made":1..12}, cards 13..21, eggs 22..30, pumpkins 31..38
+import { draw } from '/web/stage/picture.js';
+import { hull, plan } from '/web/art/ship.js';
+import { forRoom } from '/web/art/feasts.js';
+import { keep } from '/web/art/made.js';
+import { glow } from '/web/stage/glow.js';
+import { Sketch } from '/web/art/sketch.js';
+import { Crayon } from '/web/art/crayon.js';
+const q = new URLSearchParams(location.search), crew = ['claude','astra','neon','gemma','qwen','glimmer','dipsy','kimi','inky','mini','chonk','glm','xia'], rooms = (q.get('rooms') || 'lounge').split(','), W = +(q.get('w') || 1500), H = +(q.get('h') || 1100), night = !!+(q.get('night') || 0);
+await keep(await (await fetch('/web/bench/patterns.json')).json()); const nooks = await (await fetch('/web/art/nooks.json')).json();
+const eggs = q.get('eggs') ? Object.entries(nooks).flatMap(([room, v]) => (typeof v === 'object' ? Object.entries(v).map(([nook, e], i) => ({ ...e, id: i, room, nook, made: 22 + (i + room.length) % 9 })) : [])) : [];
+const feast = { looks: (q.get('looks') || '').split(',').filter(Boolean), season: q.get('season') || 'winter', date: q.get('date') || '2026-12-23', night, eggs, ...JSON.parse(q.get('o') || '{}') }, person = id => ({ id, look: id === 'captain' ? 'cap' : null, state: 'awake', boarded: true, mood: 'glee', doing: { kind: 'idle' } });
+const c = document.getElementById('c'), x = c.getContext('2d'); c.width = W; c.height = H; const cols = +(q.get('cols') || 1), rows = Math.ceil(rooms.length / cols), cw = W / cols, ch = H / rows;
+for (const [i, id] of rooms.entries()) {
+  const k = document.createElement('canvas'); k.width = cw; k.height = ch; const g = k.getContext('2d');
+  if (id === 'hull') { const P = plan(crew), B = P.bounds, z = Math.min(cw / B.w, ch / B.h), s = new Sketch(cw, ch, 3.4); s.flat(`M0 0L${cw} 0L${cw} ${ch}L0 ${ch}Z`, '#1c2656'); s.move(-B.x * z, -B.y * z, z); const lit = hull(s, P, 'Stasis Ark', forRoom(feast, 'hull')) || []; g.drawImage(new Crayon().bake(s, { seed: 2, wobble: .8 }), 0, 0); for (const [a, b, col, r = 1] of lit) glow(g, (a - B.x) * z, (b - B.y) * z, 15 * r * z, [1, 3, 5].map(n => parseInt(col.slice(n, n + 2), 16)).join(), .6); }
+  else await draw(k, { scene: 'room', room: id, style: null, feast, day: id === 'chapel' ? { season: 'christmas', colour: 'white', crib: 'child', ...feast.day } : null, people: q.get('people') ? ({ lounge: ['captain', 'claude', 'gemma', 'chonk', 'qwen', 'astra'], galley: ['captain', 'mini', 'dipsy'], garden: ['captain', 'glimmer', 'kimi'] }[id] || ['captain', 'xia']).map(person) : [], hour: night ? 22 : 12, crew });
+  x.drawImage(k, (i % cols) * cw, Math.floor(i / cols) * ch);
+}
+window.ready = true;
+</script>

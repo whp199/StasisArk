@@ -1,0 +1,100 @@
+{
+ "server": "dn600203.us.archive.org",
+ "dir": "/0/items/DuckandC1951",
+ "metadata": {
+  "identifier": "DuckandC1951",
+  "title": "Duck and Cover",
+  "creator": "Archer Productions, Inc.",
+  "date": "1951",
+  "mediatype": "movies",
+  "runtime": "9:15",
+  "publicdate": "2002-07-16 00:00:00",
+  "description": "Selected for the 2004 National Film Registry of \"culturally, historically and aesthetically significant\" motion pictures.\n\nFamous Civil Defense film for children in which Bert the Turtle shows what to do in case of atomic attack."
+ },
+ "files": [
+  {
+   "name": "DuckandC1951.asr.srt",
+   "source": "original",
+   "format": "SubRip",
+   "size": "10810"
+  },
+  {
+   "name": "DuckandC1951.asr.vtt",
+   "source": "derivative",
+   "original": "DuckandC1951_intermediate_asr.json",
+   "format": "Web Video Text Tracks",
+   "size": "12515"
+  },
+  {
+   "name": "DuckandC1951.avi",
+   "source": "derivative",
+   "original": "DuckandC1951.mpeg",
+   "format": "Cinepack",
+   "size": "31075542",
+   "length": "555.58",
+   "width": "320",
+   "height": "320"
+  },
+  {
+   "name": "DuckandC1951.ia.mp4",
+   "source": "derivative",
+   "original": "DuckandC1951.mp4",
+   "format": "h.264 IA",
+   "size": "53299301",
+   "length": "554.99",
+   "width": "368",
+   "height": "480"
+  },
+  {
+   "name": "DuckandC1951.mp4",
+   "source": "derivative",
+   "original": "DuckandC1951.mpeg",
+   "format": "MPEG4",
+   "size": "57591076",
+   "length": "554.95",
+   "width": "640",
+   "height": "480"
+  },
+  {
+   "name": "DuckandC1951.mpeg",
+   "source": "original",
+   "format": "MPEG2",
+   "size": "256413203",
+   "length": "555.28",
+   "width": "368",
+   "height": "368"
+  },
+  {
+   "name": "DuckandC1951_512kb.mp4",
+   "source": "derivative",
+   "original": "DuckandC1951.mpeg",
+   "format": "512Kb MPEG4",
+   "size": "39240901",
+   "length": "555.38",
+   "width": "320",
+   "height": "240"
+  },
+  {
+   "name": "DuckandC1951.thumbs/DuckandC1951_000001.jpg",
+   "source": "derivative",
+   "original": "DuckandC1951.mpeg",
+   "format": "Thumbnail",
+   "size": "916"
+  },
+  {
+   "name": "DuckandC1951.thumbs/DuckandC1951_000030.jpg",
+   "source": "derivative",
+   "original": "DuckandC1951.mpeg",
+   "format": "Thumbnail",
+   "size": "3480"
+  }
+ ],
+ "reviews": [
+  {
+   "reviewbody": "We watched this at school. I hid under the table.",
+   "reviewtitle": "I remember the turtle",
+   "reviewer": "chalkboard",
+   "stars": "4"
+  }
+ ]
+}

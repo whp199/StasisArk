@@ -1,0 +1,45 @@
+{
+ "short_id": "aaa111",
+ "created_at": "2026-12-23T11:31:31.250-06:00",
+ "title": "Drawing with a 1983 terminal",
+ "url": "https://pens.example.org/terminal",
+ "score": 37,
+ "comment_count": 3,
+ "description": "",
+ "description_plain": "",
+ "submitter_user": "inkwell",
+ "tags": [
+  "art",
+  "retrocomputing"
+ ],
+ "comments_url": "https://lobste.rs/s/aaa111/drawing_with_1983_terminal",
+ "comments": [
+  {
+   "short_id": "c1",
+   "comment_plain": "Lovely. See [the manual](https://example.org/m).",
+   "depth": 0,
+   "commenting_user": "nib",
+   "is_deleted": false,
+   "score": 5,
+   "created_at": "2026-12-23T12:42:37.912-06:00"
+  },
+  {
+   "short_id": "c2",
+   "comment_plain": "Thank you!",
+   "depth": 1,
+   "commenting_user": "inkwell",
+   "is_deleted": false,
+   "score": 5,
+   "created_at": "2026-12-23T12:42:37.912-06:00"
+  },
+  {
+   "short_id": "c3",
+   "comment_plain": "I still have one of these.",
+   "depth": 0,
+   "commenting_user": "blot",
+   "is_deleted": false,
+   "score": 5,
+   "created_at": "2026-12-23T12:42:37.912-06:00"
+  }
+ ]
+}

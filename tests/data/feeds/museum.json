@@ -1,0 +1,53 @@
+{
+ "info": {
+  "total": 2
+ },
+ "data": [
+  {
+   "id": 134419,
+   "accession_number": "1956.86",
+   "title": "Miniature Metate",
+   "creation_date": "700–1000",
+   "tombstone": "Miniature Metate, 700–1000. Central Mexico,  Xochicalco?, Classic Period. Stone; overall: 17.5 x 13 x 3 cm (6 7/8 x 5 1/8 x 1 3/16 in.). The Cleveland Museum of Art, Gift of John Wise, 1956.86",
+   "type": "Stone",
+   "technique": "stone",
+   "culture": [
+    "Central Mexico,  Xochicalco?, Classic Period"
+   ],
+   "description": "This miniature grinding stone, decorated on the underside, was made during an era of extensive interregional contacts and artistic influences. The bar and four dots below the serpent represent the number nine, executed in the style of Xochicalco, in Morelos. The rattlesnake above resembles contemporary carvings from Veracruz, to the east. Possibly \"9 Rattlesnake\" was the name of an individual, or a date in the poorly understood Xochicalco calendar.",
+   "did_you_know": null,
+   "url": "https://clevelandart.org/art/1956.86",
+   "creators": [],
+   "images": {
+    "web": {
+     "url": "https://openaccess-cdn.clevelandart.org/1956.86/1956.86_web.jpg",
+     "width": "787",
+     "height": "893"
+    }
+   }
+  },
+  {
+   "id": 155522,
+   "accession_number": "1990.237",
+   "title": "Head with Animal Helmet",
+   "creation_date": "c. 600–1000",
+   "tombstone": "Head with Animal Helmet, c. 600–1000. Mexico, Gulf Coast, San Andrés Tuxtla(?). Earthenware, pigment; overall: 39.1 x 23.4 x 16.5 cm (15 3/8 x 9 3/16 x 6 1/2 in.). The Cleveland Museum of Art, Gift of Mr. and Mrs. James C. Gruener, 1990.237",
+   "type": "Sculpture",
+   "technique": "earthenware, pigment",
+   "culture": [
+    "Mexico, Gulf Coast, San Andrés Tuxtla(?)"
+   ],
+   "description": "The Gulf Coast of Mexico was an important center of ceramic sculpture production for more than 2,000 years. Nearly life-size hollow effigies, produced after about AD 600, are among the most spectacular works from this region. Although the faces were sometimes made with molds, this example appears to be hand-modeled. The mythical serpent helmet indicates that the figure may be a ritual performer.",
+   "did_you_know": null,
+   "url": "https://clevelandart.org/art/1990.237",
+   "creators": [],
+   "images": {
+    "web": {
+     "url": "https://openaccess-cdn.clevelandart.org/1990.237/1990.237_web.jpg",
+     "width": "668",
+     "height": "893"
+    }
+   }
+  }
+ ]
+}

@@ -1,0 +1,96 @@
+{
+ "author": "tinker_tess",
+ "created_at": "2026-10-02T13:45:49.000Z",
+ "created_at_i": 1790948749,
+ "id": 4101,
+ "points": 312,
+ "text": null,
+ "title": "A lighthouse keeper’s guide to small computers",
+ "type": "story",
+ "url": "https://keeper.example.org/guide",
+ "children": [
+  {
+   "author": "gull",
+   "created_at_i": 1791130755,
+   "id": 1,
+   "parent_id": 49933461,
+   "points": null,
+   "text": "I like the lamp part. &quot;Never let it go out&quot;.",
+   "type": "comment",
+   "children": [
+    {
+     "author": "tern",
+     "created_at_i": 1791130755,
+     "id": 2,
+     "parent_id": 49933461,
+     "points": null,
+     "text": "So do I.",
+     "type": "comment",
+     "children": [
+      {
+       "author": "gull",
+       "created_at_i": 1791130755,
+       "id": 3,
+       "parent_id": 49933461,
+       "points": null,
+       "text": "And the stairs?",
+       "type": "comment",
+       "children": []
+      }
+     ]
+    },
+    {
+     "author": "auk",
+     "created_at_i": 1791130755,
+     "id": 4,
+     "parent_id": 49933461,
+     "points": null,
+     "text": "One more answer.",
+     "type": "comment",
+     "children": []
+    },
+    {
+     "author": "skua",
+     "created_at_i": 1791130755,
+     "id": 5,
+     "parent_id": 49933461,
+     "points": null,
+     "text": "A fourth answer that nobody needs.",
+     "type": "comment",
+     "children": []
+    }
+   ]
+  },
+  {
+   "author": null,
+   "created_at_i": 1791130755,
+   "id": 6,
+   "parent_id": 49933461,
+   "points": null,
+   "text": null,
+   "type": "comment",
+   "children": [
+    {
+     "author": "puffin",
+     "created_at_i": 1791130755,
+     "id": 7,
+     "parent_id": 49933461,
+     "points": null,
+     "text": "I answered something that is gone.",
+     "type": "comment",
+     "children": []
+    }
+   ]
+  },
+  {
+   "author": "plover",
+   "created_at_i": 1791130755,
+   "id": 8,
+   "parent_id": 49933461,
+   "points": null,
+   "text": "<p>Two</p><p>paragraphs, and a <a href=\"https:&#x2F;&#x2F;example.org&#x2F;\">link</a>.</p>",
+   "type": "comment",
+   "children": []
+  }
+ ]
+}

@@ -1,0 +1,30 @@
+[
+ {
+  "stationuuid": "1",
+  "name": "Pictures only",
+  "url": "https://somafm.com/groovesalad.pls",
+  "url_resolved": "https://ice4.somafm.com/groovesalad-128-mp3",
+  "homepage": "https://somafm.com/groovesalad/",
+  "favicon": "https://somafm.com/img3/groovesalad-400.jpg",
+  "tags": "ambient,chillout,downtempo,groove,lounge,sleep",
+  "country": "The United States Of America",
+  "codec": "MP3",
+  "bitrate": 128,
+  "hls": 1,
+  "votes": 9
+ },
+ {
+  "stationuuid": "2",
+  "name": "Harbour Jazz",
+  "url": "http://harbour.example.org/live.pls",
+  "url_resolved": "https://harbour.example.org/live.mp3",
+  "homepage": "https://harbour.example.org/",
+  "favicon": "http://harbour.example.org/icon.png",
+  "tags": "jazz,night,quiet",
+  "country": "Norway",
+  "codec": "MP3",
+  "bitrate": 128,
+  "hls": 0,
+  "votes": 41
+ }
+]

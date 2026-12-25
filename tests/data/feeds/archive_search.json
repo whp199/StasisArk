@@ -1,0 +1,17 @@
+{
+ "response": {
+  "numFound": 1,
+  "start": 0,
+  "docs": [
+   {
+    "title": "Duck and Cover",
+    "creator": "Archer Productions, Inc.",
+    "identifier": "DuckandC1951",
+    "year": "1951",
+    "downloads": 120345,
+    "runtime": "9:15",
+    "description": "<div>A turtle called <b>Bert</b> hides in his shell.</div>"
+   }
+  ]
+ }
+}

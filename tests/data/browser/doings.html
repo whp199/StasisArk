@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Doings</title>
+<h1>Doings</h1>
+<p><button onclick="note('A new line')">Add a line</button> <button onclick="alert('Hello there'); note('after the hello')">Say hello</button> <button onclick="note(confirm('Really?') ? 'yes' : 'no')">Ask me</button>
+<button onclick="setTimeout(() => note('Slow news'), 250)">Slow</button> <button onclick="throw new Error('It broke')">Break</button> <button onclick="print(); note('printed')">Print</button> <button>Nothing</button></p>
+<p><button onclick="window.open('things.html')">Pop up</button> <a href="things.html" target="_blank">New window</a> <button onclick="location.href = 'things.html'">Go by script</button> <a href="file.zip" download>Take the file</a> <a href="nowhere.html">Nowhere</a> <a href="#far">Jump down</a></p>
+<form action="https://example.org/post" method="post"><input name="a" aria-label="Words"> <input type="submit" value="Post it"></form>
+<form action="things.html"><input name="q" aria-label="Find"> <input type="submit" value="Look"></form>
+<p><input aria-label="Echo" oninput="echo.textContent = 'You typed: ' + this.value" onkeydown="if (event.key === 'Enter') note('Entered: ' + this.value)"> <span id="echo"></span>
+<select aria-label="Colour" onchange="note('Colour: ' + this.value)"><option value="r">Red<option value="g">Green<option value="b">Deep blue</select>
+<label><input type="checkbox" onchange="note('Ticked: ' + this.checked)"> Agree</label> <input type="date" aria-label="Day" onchange="note('Day: ' + this.value)"> <input type="file" aria-label="Picture">
+<span contenteditable aria-label="Letter" oninput="note('Letter: ' + this.textContent)">Dear</span></p>
+<p><button onclick="box.showModal()">Open the dialog</button></p>
+<dialog id="box"><p>Do you like biscuits?</p><button onclick="box.close()">No, thanks</button></dialog>
+<div style="position: relative; width: 200px"><button onclick="note('Reached')">Covered</button><div style="position: absolute; inset: 0; background: #eee"></div></div>
+<div id="log"></div>
+<div style="height: 3000px"></div>
+<h2 id="far">Far below</h2><p>The deep sea is quiet.</p>
+<script>const note = t => { const p = document.createElement('p'); p.textContent = t; log.append(p) }</script>
+</html>

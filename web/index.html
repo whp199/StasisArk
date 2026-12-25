@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="ark" content="{{token}}">
+<title>Stasis Ark</title>
+<link rel="icon" href="/web/icon.svg">
+<link rel="stylesheet" href="/web/ark.css">
+<script src="/web/ui/first.js" defer></script>
+<script type="module" src="/web/ui/main.js"></script>
+</head>
+<body>
+<svg class="filters" aria-hidden="true"><filter id="crayon" x="-3%" y="-6%" width="106%" height="112%"><feTurbulence type="fractalNoise" baseFrequency=".03 .035" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="4.5" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+<main id="stage"><canvas aria-hidden="true"></canvas><div class="hot"></div><div class="film" hidden></div><div class="words" aria-hidden="true"></div></main>
+<button id="mark" class="carry" type="button" title="The whole ship" aria-label="The whole ship"></button>
+<nav id="pocket" aria-label="What you carry"></nav>
+<div id="side"></div>
+<div id="bar"></div>
+<div id="cards"></div>
+<div id="signs" role="status" aria-atomic="false"></div>
+<p id="adrift" role="alert">The ship does not answer. Waiting for it…</p>
+<div id="sorry" class="paper" hidden><h1>The window stays dark</h1></div>
+<noscript><p>The ship is drawn by a script, so this page needs JavaScript.</p></noscript>
+</body>
+</html>

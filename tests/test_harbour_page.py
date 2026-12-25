@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-NODE, HERE = shutil.which("node"), Path(__file__).with_name("harbour.mjs")
+NODE = shutil.which("node")
 
 
-def node(name: str): return subprocess.run([NODE, str(HERE), name], capture_output=True, text=True, timeout=60)
+def node(name: str, page: str = "harbour.mjs"): return subprocess.run([NODE, str(Path(__file__).with_name(page)), name], capture_output=True, text=True, timeout=60)
 NAMES = node("--list").stdout.splitlines() if NODE else ["(needs node)"]
 
 

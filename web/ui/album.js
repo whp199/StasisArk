@@ -1,7 +1,7 @@
 // The photo album: the box with every photograph taken aboard, and the albums made of them.
 
 import { call } from './ship.js';
-import { crayon, h, icon, listed, rich, when } from './kit.js';
+import { crayon, h, icon, listed, once, rich, when } from './kit.js';
 import { draw, shape } from '../stage/picture.js';
 import { older } from './post.js';
 
@@ -12,8 +12,6 @@ const cap = s => s[0].toUpperCase() + s.slice(1), pictures = n => (n === 1 ? 'on
 let queue = Promise.resolve(); const done = new Map(), gone = new Set(), here = p => !gone.has(p.id); document.addEventListener('crayon', () => done.clear());
 // One that has been thrown away: not here any more either, whatever card lies open.
 export const forget = id => { gone.add(id); for (const k of [...done.keys()]) if (k.startsWith(`${id}:`)) done.delete(k); document.querySelectorAll(`:is(.album, .shot) canvas[data-id="${id}"]`).forEach(c => c.closest('li').remove()); };
-// The second half of a double click: by then something else may lie under the mouse.
-const once = fn => e => { if (e.detail > 1) e.preventDefault(); else return fn?.(e); };
 export const develop = (canvas, id) => {
   const key = `${id}:${canvas.width}`, lay = () => { canvas.getContext('2d').drawImage(done.get(key), 0, 0); canvas.classList.add('ready'); }; if (done.has(key)) { lay(); return queue; }
   queue = queue.then(async () => { if (done.has(key)) return lay(); if (!canvas.isConnected) return; const c = Object.assign(document.createElement('canvas'), { width: canvas.width, height: canvas.height }); await draw(c, await call('album', { id }), crayon()); done.set(key, c); while ([...done.values()].reduce((n, c) => n + c.width * c.height, 0) > 24e6 && done.size > 1) done.delete(done.keys().next().value); lay(); }).catch(e => { if (e.away && canvas.isConnected) setTimeout(() => develop(canvas, id), 2500); else canvas.classList.add('ready'); }); return queue;

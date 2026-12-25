@@ -85,4 +85,6 @@ export function when(t) {
 // Until when, for somebody who waits: the hour if it is today, or the day.
 export const till = t => day(t) === day(Date.now() / 1000) ? `about ${clock(t)}` : when(t);
 export const minutes = s => `${Math.floor(s / 60)}:${two(Math.floor(s % 60))}`;
+// The second half of a double click: by then something else may lie under the mouse.
+export const once = fn => e => { if (e.detail > 1) e.preventDefault(); else return fn?.(e); };
 export const listed = a => (a.length < 2 ? a[0] || '' : `${a.slice(0, -1).join(', ')} and ${a.at(-1)}`);

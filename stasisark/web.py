@@ -33,6 +33,7 @@ from .bus import HALF
 from .cinema import Already
 from .config import OPEN
 from .feasts import spell
+from .feeds import FeedError
 from .harness import Image, missing
 from .paths import WEB
 from .stasis import NoWay, because
@@ -352,9 +353,11 @@ async def sign(ark, id: int, loved: str, change: str | None = None): ark.works.s
 
 @verb
 async def item(ark, id: int):
-    i = await ark.finds.open(id) if ark.finds.for_captain(id) else None
+    i, less = ark.finds.get(id) if ark.finds.for_captain(id) else None, ""
     if not i: raise No("That has been cleared away.")
-    return {"id": id, "source": i.source, "title": i.title, "url": i.url, "by": i.by, "text": i.text[:20000], "image": bool(i.image), "veiled": bool(i.extra.get("veiled")), "video": i.video, "score": i.score, "when": i.when, "replies": i.replies[:60]}
+    try: i = await ark.finds.open(id)
+    except FeedError as e: less = str(e)                # its site says no more about it just now, but it is still the same thing
+    return {"id": id, "less": less, "source": i.source, "title": i.title, "url": i.url, "by": i.by, "text": i.text[:20000], "image": bool(i.image), "veiled": bool(i.extra.get("veiled")), "video": i.video, "score": i.score, "when": i.when, "replies": i.replies[:60]}
 
 
 @verb
@@ -478,14 +481,14 @@ async def watch(ark, action: str, url: str = "", number: int | None = None, n: i
     c = ark.cinema
     if action == "invite":
         if number and (i := ark.finds.for_captain(number)): url = i.url
-        try:
-            if c.now and c.now["playing"]: planned = (await c.plan(url, "captain"))[0].title; return {**cinema(ark), "planned": planned}      # nobody is thrown out in the middle of a film
-            await c.invite(url, "captain", aside=True)
+        try: waits = await c.wish(url)
         except Already as e: raise No(str(e)) from None
         except Exception as e: raise No(f"That film cannot be shown: {e}") from None
+        if waits and (now := cinema(ark)): return {**now, "planned": waits}
         await go(ark, "cinema")
-    elif action == "next" and n < len(c.later): await c.next(n)
-    elif action == "drop" and n < len(c.later): c.drop(n, "captain")
+    elif action in ("next", "drop") and url and (n := next((i for i, x in enumerate(c.later) if x["url"] == url), -1)) < 0: raise No("It is not on the programme any more.")       # a page may be a little behind, so it says which film it means
+    elif action == "next" and 0 <= n < len(c.later): await c.next(n, "captain")
+    elif action == "drop" and 0 <= n < len(c.later): c.drop(n, "captain")
     elif action == "end": await c.end()
     elif action == "come":                                                    # whoever is free and likes to
         for s in ark.seats.values():
@@ -589,11 +592,11 @@ async def calendar(ark, add: str = "", date: str = "", about: str = "", whom: st
 
 
 @verb
-async def tick(ark, t: float, playing: bool, over: bool = False): await ark.cinema.tick(t, playing, over)
+async def tick(ark, t: float, playing: bool, over: bool = False, reel: int = 0): await ark.cinema.tick(t, playing, over, reel)
 
 
 @verb
-async def stuck(ark, code: int = 0): ark.cinema.stuck(code)
+async def stuck(ark, code: int = 0, reel: int = 0): ark.cinema.stuck(code, reel)
 
 
 @verb

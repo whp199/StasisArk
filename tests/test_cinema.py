@@ -12,7 +12,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from stasisark import cinema
+from aboard import ship
+from stasisark import cinema, web
 from stasisark.cinema import Cinema, lines
 from stasisark.feeds import Closed, FeedError, Feeds, archive, youtube
 from stasisark.feeds.pictures import look
@@ -161,11 +162,12 @@ def titles(c: Cinema) -> list[str]: return [x["title"] for x in c.later]
 async def reels(ark, monkeypatch):
     """Films that need no network: "https://films.example/3" is film 3, ten seconds long. Number 9 has been lost."""
     async def resolve(url):
-        n = url.rsplit("/", 1)[1]
+        n, _, t = url.rsplit("/", 1)[1].partition("?t=")
+        if n not in ark.known: await asyncio.sleep(ark.slow.get(n, 0))              # once it has been found, the ship remembers it
         if n == "9" and ark.lost: raise FeedError("It has been taken down.")
-        return SimpleNamespace(source="page", id=n, url=url, title=f"Film {n}", video=url, by="", extra={"seconds": 10.0})
+        ark.known.add(n); return SimpleNamespace(source="page", id=n, url=f"https://films.example/{n}", title=f"Film {n}", video=url, by="", extra={"seconds": 10.0, **({"at": int(t)} if t else {})})
     async def nothing(self, f): f.ready = True
-    ark.lost = False
+    ark.lost, ark.slow, ark.known = False, {}, set()
     monkeypatch.setattr(ark.feeds, "resolve", resolve); monkeypatch.setattr(Cinema, "_prepare", nothing)
     return lambda n: f"https://films.example/{n}"
 
@@ -208,6 +210,226 @@ async def test_the_captain_chooses_something_else(ark, screen, monkeypatch):
     await screen.close(); assert titles(screen) == ["Film 6"]; await screen.next()                          # even what stood on the projector, if nobody had begun it
     await screen.tick(1, True); assert await screen.never_mind("claude") == "" and screen.now["by"] == "claude"
     assert "\"Film 9\" cannot be shown now: It has been taken down." in [e.data["text"] for e in ark.store.events(types=["ship"])]
+
+
+def waits(c: Cinema) -> list[tuple]: return [(x["title"], x["by"], x.get("at")) for x in c.later]
+
+
+class Evening:
+    """The screen as somebody in the cinema has it, with films that need no network."""
+
+    def __init__(self, ark, screen: Cinema, film): self.ark, self.screen, self.film = ark, screen, film
+
+    @property
+    def on(self): return self.screen.film.item.title.removeprefix("Film ") if self.screen.film else None
+
+    @property
+    def later(self) -> list[str]: return [f"{x['title'].removeprefix('Film ')} {x['by']}{'@' + str(x['at']) if 'at' in x else ''}{' aside' if x.get('aside') else ''}" for x in self.screen.later]
+
+    @property
+    def last(self) -> list[tuple]: return [(e.who, e.data["action"], e.data["title"].removeprefix("Film "), e.data.get("later", False)) for e in self.ark.store.events(types=["watch"])]
+
+    async def mine(self, n): await self.screen.invite(self.film(n), "captain", aside=True)
+
+    async def seen(self, t: float, old: bool = False, seconds: float = 600):
+        """It ran up to `t` and stands there. `old`: it was put on more than a minute ago."""
+        self.screen.film.seconds = seconds; await self.screen.tick(0, True); await self.screen.tick(t, False)
+        if old: self.screen.film.put -= cinema.SLIP
+
+
+@pytest.fixture
+async def evening(ark, screen, monkeypatch):
+    yield Evening(ark, screen, await reels(ark, monkeypatch))
+    screen._keep([])                                                               # nobody has to look these up when the screen goes dark
+
+
+async def test_what_was_on_is_not_lost(evening, screen):
+    """25 December 2026: Qwen's film stood paused at eight seconds, and the captain had another one."""
+    e = evening; await screen.plan(e.film(1), "qwen"); await screen.plan(e.film(2), "qwen"); await e.seen(8.4)
+    await e.mine(3); assert e.on == "3" and screen.now["by"] == "captain" and e.later == ["1 qwen@8 aside", "2 qwen"] and e.last[-2:] == [("captain", "end", "1", True), ("captain", "invite", "3", False)]
+    await e.seen(61, old=True); await e.mine(4); assert e.later == ["3 captain@61 aside", "1 qwen@8 aside", "2 qwen"]
+    await e.seen(20, old=True); await e.mine(5); assert e.later[0] == "4 captain@20 aside", "wound back, but that was no slip"
+    await screen.next(2, "captain"); assert e.on == "1" and screen.now["at"] == 8 and screen.now["by"] == "qwen" and e.later == ["4 captain@20 aside", "3 captain@61 aside", "2 qwen"], "hers goes on from where it was"
+    await screen.next(2, "captain"); assert e.on == "2" and e.later[0] == "1 qwen@8 aside", "nobody has begun it again, and its place is kept"
+    for t, seconds, kept in ((575, 600, False), (575, 0, True), (5, 20, True), (15, 20, False)): await screen.invite(e.film(6), "qwen"); await e.seen(t, seconds=seconds); await e.mine(7); assert e.last[-2][3] is kept, f"{t} of {seconds} seconds"
+    await screen.invite(e.film(6), "qwen"); await screen.tick(0, True); await screen.tick(3, False, over=True); had = e.later; await e.mine(7); assert e.later == had and e.last[-2] == (None, "end", "6", False), "what is over is over"
+
+
+async def test_the_captains_wrong_film_does_not_come_back(evening, screen):
+    """The first one, or one that was planned and put on now: gone within a minute, it was a slip. Not so one that came up by itself."""
+    e = evening; await e.mine("3?t=300"); await e.seen(302); await e.mine(4); assert e.later == [] and e.last[-2] == ("captain", "end", "3", False), "it ran for two seconds, wherever its clock stands"
+    await screen.plan(e.film(5), "captain"); await screen.next(0, "captain"); assert e.on == "5" and e.later == []; await e.seen(3); await e.mine(6); assert e.later == [], "put on now, and it was the wrong one"
+    await screen.plan(e.film(7), "captain"); await screen.end(); assert e.on == "7"; await e.seen(3); await e.mine(8); assert e.later == ["7 captain@3 aside"], "it had been promised, and came by itself"
+    await screen.next(0, "captain"); assert e.on == "7"; await e.seen(5); await e.mine(9); assert e.later == ["7 captain@5 aside"], "nor one that had been running before"
+
+
+async def test_the_link_of_a_film_that_was_laid_aside(evening, screen):
+    """It goes on from its place, whichever way the captain asks for it, unless the link has a time of its own."""
+    e = evening
+    for link, at in ((1, 402), ("1?t=90", 90)): await screen.invite(e.film(1), "qwen"); await e.seen(402); await e.mine(2); assert e.later == ["1 qwen@402 aside"]; await e.mine(link); assert (e.on, screen.now["at"], screen.now["by"], e.later) == ("1", at, "captain", [])
+    await e.seen(95); await e.mine(3); assert e.later == ["1 captain@95 aside"], "and it is no slip, even now"
+
+
+async def test_there_is_room_for_a_promise(evening, screen):
+    """What the captain lays aside takes no place from a girl, and if it gets too much, it goes first."""
+    e = evening; full = "The programme is full"
+    for n in range(1, 9): await screen.plan(e.film(n), "qwen")
+    for n in range(20, 24): await e.mine(n); await e.seen(70, old=True)
+    assert len(e.later) == 11; await screen.plan(e.film(9), "gemma"); assert e.later[-1] == "9 gemma"
+    with pytest.raises(FeedError, match=full): await screen.plan(e.film(10), "gemma")
+    await screen.plan(e.film(11), "captain"); assert e.later[-1] == "11 captain", "there is still room for the captain's own"
+    for n in range(24, 34): await e.mine(n); await e.seen(70, old=True)
+    assert len(e.later) == 2 * cinema.MOST and [x for x in e.later if "aside" not in x] == [*(f"{n} qwen" for n in range(2, 9)), "9 gemma", "11 captain"] and "1 qwen aside" in e.later and e.later[0] == "32 captain@70 aside"
+    with pytest.raises(FeedError, match=full): await screen.plan(e.film(12), "captain")
+    await e.mine(34); had = e.later; await screen.close(); assert len(had) == 16 and e.later[0] == "34 captain" and [x for x in had if "captain@" not in x] == [x for x in e.later[1:] if "captain@" not in x], "and nothing promised is gone tomorrow"
+
+
+async def test_whoever_is_faster_is_on(evening, screen, ark, monkeypatch):
+    """To find a film takes a moment. What comes by itself meanwhile pushes nothing off that somebody has put on."""
+    e = evening; monkeypatch.setattr(cinema, "LIGHTS", .01); monkeypatch.setattr(cinema, "DARK", .01); promised = lambda: [x for x in e.later if "claude" in x]
+    async def promise(n):
+        while screen.film: await screen.end()
+        await screen.plan(e.film("q"), "qwen"); await screen.tick(0, True); await screen.plan(e.film(n), "claude"); ark.slow[str(n)] = .06; ark.known.discard(str(n)); assert promised() == [f"{n} claude"]
+    await promise(1); going = asyncio.create_task(screen.end()); await asyncio.sleep(.02); assert screen.film is None and promised() == ["1 claude"], "it is on the programme until it is on the screen"
+    await e.mine(2); await e.seen(3); await going; assert e.on == "2" and promised() == ["1 claude"] and e.last[-1][:3] == ("captain", "pause", "2")
+    await promise(3); await screen.tick(5, False, over=True); await asyncio.sleep(.03); await screen.tick(2, True); await asyncio.sleep(.06); assert e.on == "q" and promised() == ["3 claude"], "wound back while the next one was being found"
+    await promise(9); ark.lost = True; await screen.tick(5, False, over=True); await asyncio.sleep(.03); await e.mine(4); await asyncio.sleep(.06); assert e.on == "4" and promised() == [], "the next one is gone, and the lights leave the captain's alone"
+    ark.lost = False; await promise(5); going = asyncio.create_task(screen.end()); await asyncio.sleep(.02); assert await screen.never_mind("claude") == "Film 5"; await going; assert e.on is None and promised() == [], "taken back in that very moment"
+    await promise(6); going = asyncio.create_task(screen.end()); await asyncio.sleep(.02); going.cancel(); await screen.close(); assert promised() == ["6 claude"], "the ship goes to sleep in that very moment"
+
+
+async def test_while_the_film_before_is_put_away(evening, screen, monkeypatch):
+    """That takes a moment, and the new one is on already. A girl is polite even then, and if the ship goes to sleep, the film is there tomorrow."""
+    e = evening; await screen.invite(e.film(1), "captain"); await screen.tick(3, False, over=True); real = asyncio.to_thread
+    async def slowly(work, *a, **k): await asyncio.sleep(.03); return await real(work, *a, **k)
+    monkeypatch.setattr(cinema.asyncio, "to_thread", slowly); mine = asyncio.create_task(e.mine(2)); await asyncio.sleep(.01); assert e.on == "2" and not mine.done()
+    with pytest.raises(cinema.Already): await screen.plan(e.film(2), "gemma")
+    item, before = await screen.plan(e.film(3), "gemma"); await mine; assert e.on == "2" and before == 1 and e.later == ["3 gemma"]
+    mine = asyncio.create_task(e.mine(4)); await asyncio.sleep(.01); mine.cancel(); await screen.close(); assert e.on is None and e.later == ["4 captain", "3 gemma"]
+
+
+async def test_an_older_click_takes_nothing_away(evening, screen, ark):
+    """The captain says "now", nothing seems to happen, and the captain says it of another one. The first still comes, but the second was no slip."""
+    e = evening; await screen.plan(e.film(1), "qwen"); await e.seen(8); await screen.plan(e.film(2), "claude"); await screen.plan(e.film(3), "captain"); ark.slow["2"] = .05; ark.known.discard("2")
+    first = asyncio.create_task(screen.next(0, "captain")); await asyncio.sleep(.01); await screen.next(1, "captain"); assert e.on == "3"; await e.seen(2); await first
+    assert e.on == "2" and e.later == ["3 captain@2 aside", "1 qwen@8 aside"]
+    ark.slow["4"] = .05; first = asyncio.create_task(screen.wish(e.film(4))); await asyncio.sleep(.01); await screen.wish(e.film(5)); await e.seen(2); await first; assert e.on == "4" and e.later[0] == "5 captain@2 aside"
+
+
+async def test_what_is_gone_is_said_once(evening, screen, ark):
+    """Two look for the same film, and it has been taken down. And if it is crossed off meanwhile, nobody has to know."""
+    e = evening; said = lambda: sum("cannot be shown now" in x.data["text"] for x in ark.store.events(types=["ship"]))
+    for cross, times in ((False, 1), (True, 1)):
+        ark.lost = False; await screen.plan(e.film(1), "qwen"); await screen.plan(e.film(9), "claude"); ark.lost = True; ark.slow["9"] = .05; ark.known.discard("9"); both = []
+        for _ in range(2): both.append(asyncio.create_task(screen.end())); await asyncio.sleep(.01)
+        if cross: screen.drop(0, "captain")
+        await asyncio.gather(*both); assert e.on is None and e.later == [] and said() == times
+
+
+async def test_nothing_is_on_after_all(tmp_path, monkeypatch):
+    """Gemma chooses a film while an older one is being looked for, and the captain crosses both off."""
+    async with ship(tmp_path, monkeypatch, only=("claude", "gemma")) as ark:
+        ark.feeds = Feeds(ark); c = ark.cinema = Cinema(ark); film = await reels(ark, monkeypatch); c._keep([{"url": film(1), "title": "Film 1", "by": "claude"}]); ark.slow["1"] = .1
+        for s in ark.seats.values(): s.free_at = time.time() + 1e6
+        try:
+            asked = asyncio.create_task(ark.tools.call(ark.seats["gemma"], "watch_film", {"what": film(2)})); await until(lambda: len(c.later) == 2)
+            for _ in range(2): c.drop(0, "captain")
+            assert (await asked).text.startswith('"Film 2" has been taken off the programme again meanwhile.') and c.now is None
+        finally: c._keep([]); await c.close(); await ark.feeds.close()
+
+
+async def test_two_links_and_one_is_slow(evening, screen, ark):
+    """An old film at the archive takes a while, and the captain pastes another one: both are kept, and what runs, runs."""
+    e = evening
+    for slow, quick, on, waits in ((1, 2, "2", "1"), (3, 4, "4", "3")):
+        ark.slow[str(slow)] = .05; asked = asyncio.create_task(screen.wish(e.film(slow))); await asyncio.sleep(.01); assert await screen.wish(e.film(quick)) == ""; await screen.tick(1, True); assert await asked == f"Film {waits}" and e.on == on and e.later == [f"{waits} captain"]
+        await screen.end(); await screen.end(); assert e.later == [] and e.on is None
+
+
+async def test_two_links_in_the_very_same_moment(evening, screen):
+    """Both have been found, and neither is on yet."""
+    e = evening; await screen.plan(e.film(1), "qwen"); await e.seen(8)
+    assert sorted(await asyncio.gather(screen.wish(e.film(2)), screen.wish(e.film(3)))) == ["", "Film 3"] and e.on == "2" and e.later == ["1 qwen@8 aside", "3 captain"]
+    await screen.end(); going = asyncio.create_task(screen.wish(e.film(4))); await asyncio.sleep(0); await screen.close(); await going; await screen.close(); assert "4 captain" in e.later and "1 qwen@8" in " ".join(e.later), "and the ship goes to sleep"
+
+
+async def test_what_counts_as_running(evening, screen):
+    """Only then does the captain's link have to wait."""
+    e = evening; await screen.plan(e.film(1), "gemma"); assert await screen.wish(e.film(2)) == "" and e.on == "2" and e.later == ["1 gemma aside"], "hers is on, and nobody has pressed play"
+    assert await screen.wish(e.film(3)) == "Film 3" and e.on == "2", "the captain's own has only just been put on, and begins by itself"
+    await screen.tick(1, True); await screen.tick(2, False); assert await screen.wish(e.film(4)) == "" and e.on == "4", "it has begun, and stands"
+    screen.stuck(150); assert await screen.wish(e.film(5)) == "" and e.on == "5", "its owner says no"
+    screen.film.put -= cinema.LOADS; assert await screen.wish(e.film(6)) == "" and e.on == "6", "it never began"
+    await screen.tick(1, True); assert await screen.wish(e.film(7)) == "Film 7" and await screen.wish(e.film(7)) == "Film 7" and e.on == "6"
+    with pytest.raises(cinema.Already, match="is on the projector already, chosen by you"): await screen.wish(e.film(6))
+
+
+async def test_the_same_film_again(evening, screen):
+    """A link pasted twice changes nothing, unless the film has run out or its player never got it."""
+    e = evening; await screen.plan(e.film(1), "qwen"); await e.seen(4); f, n = screen.film, len(e.last)
+    await e.mine(1); assert screen.film is f and f.t == 4 and f.by == "qwen" and len(e.last) == n and e.later == []
+    screen.stuck(5); await e.mine(1); assert screen.film is f, "it goes on in the captain's own browser, and so does its clock"
+    await screen.tick(4, False, over=True); await e.mine(1); assert screen.film is not f and screen.now["by"] == "captain" and not screen.film.begun
+    f = screen.film; screen.stuck(0); await e.mine(1); assert screen.film is not f and not screen.film.why, "once more, for it may have been the network"
+    for at in (0, 402):          # hers never got to her player either: once more, from its place, and not a second time afterwards
+        await screen.invite(e.film(2), "qwen"); await e.seen(at) if at else None; await e.mine(3)
+        await screen.next(0, "captain"); assert e.on == "2" and not screen.film.begun; screen.stuck(5); await e.mine(2); assert (e.on, screen.now["at"], e.later) == ("2", at, [])
+
+
+async def test_a_film_in_one_file_that_goes_on_from_the_middle(ark, screen, monkeypatch):
+    """Its first stills are the ones that will be on, and not those of the beginning."""
+    cut = []
+    async def noted(self, f, source, n): cut.append(n)
+    async def run(*a, **k): return SimpleNamespace(out="600.0")
+    async def get(*a, **k): return SimpleNamespace(data=b"\x1a\x45\xdf\xa3" + bytes(20))
+    monkeypatch.setattr(Cinema, "_cut", noted); monkeypatch.setattr(cinema, "run", run); monkeypatch.setattr(screen.net, "get", get)
+    f = cinema.Film("page:1", SimpleNamespace(source="page", video="https://films.example/1.webm", extra={"at": 300}), "captain", ark.paths.cache); ark.paths.cache.mkdir(parents=True, exist_ok=True)
+    await screen._from_file(f); assert cut == [300 // cinema.EVERY]; f.t = 420.0; await screen._from_file(f); assert cut[1:] == [420 // cinema.EVERY]
+
+
+async def test_only_its_own_player_tells_the_time(ark, screen, monkeypatch):
+    """The captain's film was running when Qwen's went on again. Its last tick was still on the way, and so hers began, at two seconds, with nobody near the button."""
+    film = await reels(ark, monkeypatch); tick = lambda *a, **k: web.VERBS["tick"](SimpleNamespace(cinema=screen), *a, **k); await screen.invite(film(1), "captain"); old = screen.now["reel"]; await tick(t=2, playing=True, reel=old); assert screen.now["t"] == 2
+    await screen.invite(film(2), "qwen"); f, reel = screen.film, screen.now["reel"]; assert reel != old and reel < 2 ** 53, "a page can hold it"
+    await tick(t=3, playing=True, reel=old); await web.VERBS["stuck"](SimpleNamespace(cinema=screen), code=150, reel=old); assert (f.t, f.begun, f.why, f.item.extra.get("embed", True)) == (0, False, "", True)
+    await tick(t=5, playing=True, reel=reel); assert f.begun and f.t == 5; await tick(t=6, playing=True); assert f.t == 6, "a page from before that says no number"
+    await web.VERBS["stuck"](SimpleNamespace(cinema=screen), code=150, reel=reel); assert f.why and f.item.extra["embed"] is False
+
+
+async def test_the_captain_pastes_a_link(tmp_path, monkeypatch):
+    """On the screen at once. Only a film that is running is not interrupted, and then the page can still say: now."""
+    async with ship(tmp_path, monkeypatch, only=("claude", "gemma")) as ark:
+        ark.feeds = Feeds(ark); c = ark.cinema = Cinema(ark); film = await reels(ark, monkeypatch); watch = lambda *a, **k: web.VERBS["watch"](ark, *a, **k); g = ark.seats["gemma"]
+        for s in ark.seats.values(): s.free_at = time.time() + 1e6          # nobody has a moment of her own, in which she might read the real news
+        try:
+            g.go("cinema"); g.set_state("awake"); await c.plan(film(1), "gemma"); c.film.seconds = 600; await c.tick(0, True); await c.tick(8, False); g.catch_up()
+            now = await watch("invite", url=film(2)); assert now["title"] == "Film 2" and "planned" not in now and ark.captain.room == "cinema" and waits(c) == [("Film 1", "gemma", 8)]
+            heard = g.catch_up(); assert 'lays "Film 1" aside for now. It goes on after the next one.' in heard and 'suggests watching "Film 2". It is on the projector.' in heard and "ends" not in heard
+            c.film.seconds = 600; await c.tick(0, True)
+            for _ in range(2): now = await watch("invite", url=film(3)); assert now["title"] == "Film 2" and now["planned"] == "Film 3" and waits(c) == [("Film 1", "gemma", 8), ("Film 3", "captain", None)]       # asked again because nothing seemed to happen
+            assert (await watch("invite", url=film(1)))["planned"] == "Film 1"
+            with pytest.raises(web.No, match="is on the projector already"): await watch("invite", url=film(2))
+            now = await watch("next", n=0, url=film(3)); assert now["title"] == "Film 3" and waits(c) == [("Film 1", "gemma", 8)], "the page was a little behind, and said which one it meant"
+            now = await watch("invite", url=film(9)); assert now["planned"] == "Film 9"; ark.lost = True; ark.known.clear()
+            with pytest.raises(FeedError, match="taken down"): await watch("next", n=1)
+            assert waits(c) == [("Film 1", "gemma", 8), ("Film 9", "captain", None)] and c.now["item"].title == "Film 3", "wanted now, and no other for it"
+            for do in ("next", "drop"):
+                for wrong in ({"n": -1}, {"n": 9}, {"n": 0, "url": film(4)}):
+                    with pytest.raises(web.No): await watch(do, **wrong)
+            assert (await watch("drop", n=0, url=film(9)))["title"] == "Film 3" and waits(c) == [("Film 1", "gemma", 8)]
+            with pytest.raises(web.No, match="cannot be shown: It has been taken down"): await watch("invite", url=film(9))
+            assert (await watch("end"))["title"] == "Film 1" and await watch("end") is None
+        finally: c._keep([]); await c.close(); await ark.feeds.close()
+
+
+async def test_a_card_opens_when_its_site_says_no_more(tmp_path, monkeypatch):
+    """YouTube wanted to see a person, and the card was one sentence, without the film and without a way to watch it."""
+    async with ship(tmp_path, monkeypatch, only=("claude",)) as ark:
+        async def no(item): raise Closed("YouTube wants to see a person.")
+        ark.feeds.expand = no; await ark.finds.share("captain", "lounge", n := ark.finds.number(youtube._item("blvm-NcYuoA", "Launch", "NASA")))
+        it = await web.VERBS["item"](ark, n); assert (it["title"], it["source"], it["less"]) == ("Launch", "youtube", "YouTube wants to see a person.")
+        async def yes(item): return youtube._item(item.id, "Launch", "NASA", text="At last.")
+        ark.feeds.expand = yes; it = await web.VERBS["item"](ark, n); assert it["text"] == "At last." and not it["less"]
 
 
 async def test_a_film_in_one_file(ark, screen, reel, monkeypatch):

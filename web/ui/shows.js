@@ -1,7 +1,7 @@
 // The gallery, the radio and what is on in the cinema.
 
 import { call } from './ship.js';
-import { h, icon, portrait, rich, when } from './kit.js';
+import { h, icon, once, portrait, rich, when } from './kit.js';
 import { feeds, older } from './post.js';
 
 const relist = (card, app, build) => card.hear(ev => { if (ev.type === 'lists' && !card.body.contains(document.activeElement?.closest('form'))) app.cards.refresh(build); });
@@ -46,13 +46,31 @@ export function radio(app, o) {
 }
 
 // ---- the cinema ---------------------------------------------------------------------------------
+// What the talk says about it. The end of a film is only told as the captain's: a ship from before puts it down to whoever chose the next one.
+const BILL = { invite: 'puts * on the projector.', plan: 'puts * on the programme.', drop: 'takes * off the programme.', end: 'puts * away.', aside: 'lays * aside. It goes on after the next one.' };
+export const bill = ({ who, data: d }) => (who && (d.action !== 'end' || who === 'captain') && BILL[d.later ? 'aside' : d.action] || '').replace('*', () => `“${d.title}”`);
+// One that waits on the programme goes on now, and it runs, whoever chose it. That is said to the film first, for the news may be here before the answer.
+async function now(film, n, url) { film.wish(url); let c; try { c = await call('watch', { action: 'next', n, url }); } finally { if (c?.url !== url) film.wish(null); } return c; }
+// The captain's film goes on the screen at once, or after the one that is running. If it is on already, it runs. What goes wrong is for whoever asked.
+export async function projector(app, url, words = '') {
+  const { ship, film } = app; app.toast('The projector is warming up…');
+  const c = ship.S.cinema = await call('watch', { action: 'invite', url }); if (c && !c.planned) film.wish(c.url); else film.sync();
+  if (c?.planned) {
+    const mine = c.later.findLast(x => x.title === c.planned)?.url, place = () => (ship.S.cinema?.later || []).findIndex(x => x.url === mine), before = place();
+    app.toast(before > 0 ? `“${c.planned}” is on the programme. ${before === 1 ? 'One film comes' : `${before} films come`} before it.` : `“${c.planned}” comes after this one.`, 'info', 'Put it on now',
+      () => { const n = place(); if (n < 0) app.toast('It is not on the programme any more.', 'warn'); else now(film, n, mine).catch(e => app.toast(e.message, 'warn')); });
+  }
+  if (words) await call('say', { text: words });
+}
 export function cinema(app, o) {
   const { ship, cards } = app, c = ship.S.cinema; if (!c) return feeds(app, { films: true }, o);
   return cards.show('cinema', c.title, function build(card) {
-    if (!card.set) { card.set = true; card.hear(ev => { if (ev.type === 'lists' || ev.type === 'watch') ship.S.cinema ? cards.refresh(build) : cards.close(); }); } const f = ship.S.cinema; if (!f) return []; card.title(f.title);
-    const show = (action, n) => call('watch', { action, n }).then(c => { if (c) ship.S.cinema = c; cards.refresh(build); app.changed('film'); }, e => app.toast(e.message, 'warn'));
-    return [h('p.quiet', null, [f.by_line, f.by === 'captain' ? 'your choice' : `${ship.name(f.by)} chose it`].filter(Boolean).join(' · ')), h('p', null, f.perceived || ''), h('div.acts', null, h('button.act', { type: 'button', onclick: () => { cards.close(); app.go('cinema'); } }, icon('film', 26), 'Sit down'), h('button.act', { type: 'button', onclick: () => call('watch', { action: 'come' }).then(() => app.toast('Whoever is free and likes to is on the way.'), e => app.toast(e.message, 'warn')) }, icon('bell', 26), 'Call everybody'), h('button.act', { type: 'button', onclick: () => call('watch', { action: 'end' }).then(c => { ship.S.cinema = c; c ? cards.refresh(build) : cards.close(); app.changed('film'); }, e => app.toast(e.message, 'warn')) }, icon('close', 22), f.later?.length ? 'The next one' : 'Lights on')),
-      f.later?.length ? h('section', null, h('h3', null, 'After it'), h('ol.bill', null, f.later.map((x, n) => h('li', null, h('span', null, x.title, h('small', null, x.by === 'captain' ? ' your choice' : ` ${ship.name(x.by)}`)), h('button', { type: 'button', onclick: () => show('next', n) }, 'Now'), h('button.plain2', { type: 'button', 'aria-label': `Take “${x.title}” off the programme`, onclick: () => show('drop', n) }, icon('close', 18)))))) : null,
-      h('p', null, h('button', { type: 'button', onclick: () => feeds(app, { films: true }, { back: true }) }, 'Choose another film'))];
+    if (!card.set) { card.set = true; card.hear(ev => { if (ev.type !== 'lists' && ev.type !== 'watch') return; if (ship.S.cinema) cards.refresh(build); else setTimeout(() => { if (cards.open === card && !ship.S.cinema) cards.close(); }, 3000); }); }          // when one ends, the next may take a moment to be found
+    const f = ship.S.cinema; if (!f) return null; card.title(f.title);
+    // One press, one film: the list moves up under the mouse, and a second press would be for the next one.
+    const ask = what => once(() => { if (card.asked) return; card.asked = true; what().then(c => { ship.S.cinema = c; if (c) cards.refresh(build); else if (cards.open === card) cards.close(); app.changed('film'); }, e => app.toast(e.message, 'warn')).finally(() => setTimeout(() => { card.asked = false; }, 500)); });
+    return [h('p.quiet', null, [f.by_line, f.by === 'captain' ? 'your choice' : `${ship.name(f.by)} chose it`].filter(Boolean).join(' · ')), h('p', null, (f.perceived || '').replace(/^You get/, 'The girls get')), h('div.acts', null, h('button.act', { type: 'button', onclick: () => { cards.close(); app.go('cinema'); } }, icon('film', 26), 'Sit down'), h('button.act', { type: 'button', onclick: () => call('watch', { action: 'come' }).then(() => app.toast('Whoever is free and likes to is on the way.'), e => app.toast(e.message, 'warn')) }, icon('bell', 26), 'Call everybody'), h('button.act', { type: 'button', onclick: ask(() => call('watch', { action: 'end' })) }, icon('close', 22), f.later?.length ? 'The next one' : 'Lights on')),
+      f.later?.length ? h('section', null, h('h3', null, 'After it'), h('ol.bill', null, f.later.map((x, n) => h('li', null, h('span', null, x.title, h('small', null, x.by === 'captain' ? ' your choice' : ` ${ship.name(x.by)}`)), h('button', { type: 'button', onclick: ask(() => now(app.film, n, x.url)) }, 'Now'), h('button.plain2', { type: 'button', 'aria-label': `Take “${x.title}” off the programme`, onclick: ask(() => call('watch', { action: 'drop', n, url: x.url })) }, icon('close', 18)))))) : null,
+      h('p', null, h('button', { type: 'button', onclick: once(() => feeds(app, { films: true }, { back: true })) }, 'Choose another film'))];
   }, o);
 }

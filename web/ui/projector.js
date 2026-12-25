@@ -19,6 +19,6 @@ window.onYouTubeIframeAPIReady = () => {
 };
 addEventListener('message', e => {
   if (e.origin !== ship || e.source !== parent) return; const m = e.data || {};
-  if (m.cmd === 'open') open(m); else if (!ready) return; else if (m.cmd === 'play') player.playVideo(); else if (m.cmd === 'pause') player.pauseVideo(); else if (m.cmd === 'seek') player.seekTo(Number(m.t) || 0, true);
+  if (m.cmd === 'open') open(m); else if (!ready) { if (wanted && m.cmd === 'play') wanted.wait = false; } else if (m.cmd === 'play') player.playVideo(); else if (m.cmd === 'pause') player.pauseVideo(); else if (m.cmd === 'seek') player.seekTo(Number(m.t) || 0, true);
 });
 const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => tell({ ev: 'stuck', code: 0 }); document.head.append(s);

@@ -20,7 +20,7 @@ from .made import KINDS
 
 log = logging.getLogger("ark.seat")
 QUIET = {"", ".", "..", "...", "…", "nothing", "(nothing)", "(stays quiet)", "(silence)", "no reply", "pass"}
-FILM = {"invite": "{who} suggests watching {film}. It is on the projector.", "plan": "{who} puts {film} on the programme, for later.", "drop": "{who} takes {film} off the programme.", "start": "{who} starts {film}.", "over": "{film} is over. The lights go up.", "end": "{who} ends {film}."}         # when a film has run out, nobody ends it
+FILM = {"invite": "{who} suggests watching {film}. It is on the projector.", "plan": "{who} puts {film} on the programme, for later.", "drop": "{who} takes {film} off the programme.", "start": "{who} starts {film}.", "over": "{film} is over. The lights go up.", "end": "{who} ends {film}.", "aside": "{who} lays {film} aside for now. It goes on after the next one."}         # when a film has run out, nobody ends it
 def silent(text: str) -> bool: return text.strip().lower() in QUIET or not re.sub(r"[\s.…()\[\]*_`\x22'“”-]", "", text)          # "….", "(…)" and "*…*" as well
 MOOD = re.compile(r"^\s*[\(\[]([a-z]+(?: [a-z]+)?)[\)\]]\s*", re.I)
 LEAD = re.compile(r"^(?:…|\.{3})\s*(?=[(\[][a-z]+(?: [a-z]+)?[)\]])", re.I)          # "… (calm) Twenty minutes of nothing."
@@ -336,7 +336,7 @@ class Seat:
         elif ev.type == "candle" and (near or self.id in d.get("to", ())): line = f"({who} lights a candle" + ("" if near else " in the chapel") + (f" for {d['text']}" if d.get("text") else "") + ".)"
         elif ev.type == "rosary" and near: line = f"({self.ark.captain.Called} {'begins the rosary. You can pray along, or just sit there quietly' if d['on'] else 'has finished the rosary' if d.get('finished') else 'gets up again'}.)"
         elif ev.type == "bell" and (near or d.get("text")): line = f"({d.get('text') or 'The bell rings the Angelus.'})"
-        elif ev.type == "watch" and near and (does := FILM.get(d.get("action", ""))) and (ev.who or d["action"] == "over"): line = "(" + does.format(who=who, film=f"\"{words.quoted(d.get('title', 'the film'))}\"") + ")"
+        elif ev.type == "watch" and near and (does := FILM.get("aside" if d.get("later") else d.get("action", ""))) and (ev.who or d["action"] == "over"): line = "(" + does.format(who=who, film=f"\"{words.quoted(d.get('title', 'the film'))}\"") + ")"
         if not line: return
         self.news = [*self.news[-59:], f"{words.clock(ev.ts)} {' / '.join(line.splitlines()) if theirs else line}"]
         if d.get("behind") and ev.type in ("say", "act", "share"): self.hushed.add(self.news[-1])

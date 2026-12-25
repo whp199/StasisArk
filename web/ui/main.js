@@ -5,11 +5,11 @@ import { Cards } from './cards.js';
 import { Film } from './film.js';
 import { Sound } from './sound.js';
 import { Talk } from './talk.js';
-import { h, icon, lend, voices } from './kit.js';
+import { h, icon, lend, once, voices } from './kit.js';
 import { door, girl, mine, shoulder } from './people.js';
 import { feeds, fridge, ideas, item, letters, project, projects, read, sketch, slips, table, write } from './post.js';
 import { berth, offer, pull, tell, waiting } from './harbour.js';
-import { cinema, gallery, radio, work } from './shows.js';
+import { bill, cinema, gallery, projector, radio, work } from './shows.js';
 import { album, forget, photo, photobook } from './album.js';
 import { away, bridge, hello, reactorCard } from './bridge.js';
 import { logbook } from './logbook.js';
@@ -25,12 +25,12 @@ const NARROW = 900, wide = () => innerWidth >= NARROW, side = () => document.bod
 
 // ---- small signs that come and go --------------------------------------------------
 const signs = $('#signs'), answered = who => { for (const e of [...signs.children]) if (who ? e.dataset.knock === who : e.dataset.knock) e.remove(); };
-app.toast = (text, level = 'info', label, fn, stay) => { const e = h(`div.sign.paper.${level}`, { onclick: x => { if (!x.target.closest('button')) e.remove(); } }, h('span', null, text), label ? h('button', { type: 'button', onclick: () => { e.remove(); fn(); } }, label) : null); signs.append(e); while (signs.children.length > 4) ([...signs.children].find(x => !x.dataset.knock) || signs.firstChild).remove(); setTimeout(() => { e.classList.add('gone'); setTimeout(() => e.remove(), 300); }, stay || Math.max(4200, text.length * 75) + (label ? 4000 : 0)); return e; };
+app.toast = (text, level = 'info', label, fn, stay) => { const e = h(`div.sign.paper.${level}`, { onclick: x => { if (!x.target.closest('button')) e.remove(); } }, h('span', null, text), label ? h('button', { type: 'button', onclick: once(() => { e.remove(); fn(); }) }, label) : null); signs.append(e); while (signs.children.length > 4) ([...signs.children].find(x => !x.dataset.knock) || signs.firstChild).remove(); setTimeout(() => { e.classList.add('gone'); setTimeout(() => e.remove(), 300); }, stay || Math.max(4200, text.length * 75) + (label ? 4000 : 0)); return e; };
 
 // ---- what the captain does ------------------------------------------------------------
 app.go = async room => { if (ship.S.captain.room === room) { arrive(room); return; } if (ship.behind(room) && !ship.S.doors[room].let) { door(app, room.slice(6)); return; } try { await call('go', { room }); } catch (e) { app.toast(e.message, 'warn'); } };
 app.open = (kind, arg, o) => (arg === null || arg === undefined ? OPEN[kind](app, o) : OPEN[kind](app, arg, o));
-app.projector = async (url, words) => { app.toast('The projector is warming up…'); try { const c = ship.S.cinema = await call('watch', { action: 'invite', url }); film.sync(); if (c.planned) app.toast(`“${c.planned}” comes after this one.`, 'info', 'Put it on now', () => call('watch', { action: 'next', n: c.later.length - 1 }).catch(e => app.toast(e.message, 'warn'))); if (words) await call('say', { text: words }); } catch (e) { app.toast(e.message, 'warn'); } };
+app.projector = (url, words) => projector(app, url, words);
 app.snap = async () => { try { await call('photo'); } catch (e) { app.toast(e.message, 'warn'); } };
 app.changed = what => { if (what === 'film') sound.duck(film.playing); else { sound.sync(); pocket(); } };
 // For half a minute the ship wears what it will wear on another day.
@@ -65,7 +65,6 @@ function pocket() {
 }
 
 // ---- what happens aboard ------------------------------------------------------------------------
-const BILL = { invite: 'puts * on the projector.', plan: 'puts * on the programme.', drop: 'takes * off the programme.' };
 const seen = room => !document.hidden && (!stage.focus || stage.focus === room), about = who => [`door:${who}`, `screen:${who}`].includes(cards.open?.key);          // that card tells it by itself
 let news = [];          // pull requests that somebody has moved: they are told as soon as the list says for whom they are
 function happen(ev, s) {
@@ -101,7 +100,8 @@ function happen(ev, s) {
     case 'bell': if (fresh) { stage.ring(sound.bell(d.why)); if (d.text) app.toast(d.text); } break;
     case 'radio': sound.sync(); pocket(); break;
     case 'lists': pocket(); film.sync(); stage.dress('gallery'); stage.dress('library'); stage.dress('workshop'); news = news.filter(e => !tell(app, e)); break;
-    case 'watch': film.sync(); pocket(); if (d.action === 'over') talk.line({ ...ev, type: 'ship', data: { text: `“${d.title}” is over.` } }); else if (who && BILL[d.action]) talk.line({ ...ev, type: 'act', data: { text: BILL[d.action].replace('*', () => `“${d.title}”`) } }); break;
+    case 'watch': film.sync(); pocket(); if (d.action === 'over') talk.line({ ...ev, type: 'ship', data: { text: `“${d.title}” is over.` } }); else if (bill(ev)) talk.line({ ...ev, type: 'act', data: { text: bill(ev) } }); break;
+    case 'cinema': if (d.embed === false) film.sync(); break;          // the player has found out that it may not show this one
     case 'link': document.body.classList.toggle('adrift', !d.on); break;
   }
 }
@@ -117,7 +117,7 @@ addEventListener('keydown', e => {
 // A field that is full cuts off the rest of what is pasted, and says nothing. So the page says it.
 addEventListener('paste', e => { const t = e.target, most = t.maxLength, more = e.clipboardData?.getData('text').replace(/\r\n/g, '\n').trimEnd().length; if (most > 0 && more && t.value.length - (t.selectionEnd - t.selectionStart) + more > most) app.toast(`Only ${most} letters fit in there, so the end is missing.`, 'warn'); });
 addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files].find(x => x.type.startsWith('image/')), url = e.dataTransfer.getData('text/uri-list'); if (f) talk.picture(f); else if (url) call('share', { url: url.split('\n')[0] }).catch(x => app.toast(x.message, 'warn')); else if (e.dataTransfer.files.length) write(app, { files: [...e.dataTransfer.files] }); });
+addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files].find(x => x.type.startsWith('image/')), url = e.dataTransfer.getData('text/uri-list'); if (f) talk.picture(f); else if (url) talk.link(url.split(/\r?\n/)[0]); else if (e.dataTransfer.files.length) write(app, { files: [...e.dataTransfer.files] }); });
 addEventListener('resize', () => edges()); matchMedia(`(min-width: ${NARROW}px)`).addEventListener('change', () => { side(); edges(); });
 
 // ---- aboard ------------------------------------------------------------------------------------------

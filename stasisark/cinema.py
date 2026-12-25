@@ -34,6 +34,8 @@ LEAD, STRETCH = 120, 240                # seconds of film: cut the next STRETCH 
 GONE = 10                               # no tick for this long: the window is closed, nobody is watching
 LIGHTS, DARK = 50, 150                  # seconds after a film: time to talk about it before the next one goes on, or before the screen goes dark
 MOST = 8                                # films on the programme
+SLIP, NEARLY = 60, 30                   # seconds: one that the captain leaves so soon was the wrong film, and with so little to go it counts as seen
+LOADS = 15                              # seconds until the captain's film has begun by itself, or does not
 WHOLE = 64 << 20                        # bytes; a film that is not from the archive is fetched whole to look into it, if it is no bigger
 KINDS = {b"ftyp": "mov", b"moov": "mov", b"mdat": "mov", b"\x1aE\xdf\xa3": "matroska", b"OggS": "ogg"}
 REFUSED = {2: "YouTube does not know this film.", 100: "YouTube says this film is gone, or private.", 101: "Its owner does not let it play outside YouTube.", 150: "Its owner does not let it play outside YouTube."}
@@ -55,6 +57,8 @@ class Film:
     item: Item
     by: str
     folder: Path
+    picked: bool = False                                        # the captain has just picked it, and it has not been running before
+    reel: int = field(default_factory=lambda: time.time_ns() // 1000)          # which showing this is: only its own player's clock counts
     t: float = 0.0
     playing: bool = False
     begun: bool = False
@@ -68,11 +72,17 @@ class Film:
     ready: bool = False
     trouble: str = ""                                           # why there is less than there could be
     why: str = ""                                               # why the page cannot play it
+    put: float = field(default_factory=time.monotonic)          # when it was put on
     moved: asyncio.Event = field(default_factory=asyncio.Event)
     task: asyncio.Task | None = None
 
     @property
     def on(self) -> bool: return self.playing and time.monotonic() - self.heard < GONE
+
+    @property
+    def runs(self) -> bool:
+        """It plays, or is just about to: the captain's own begins by itself as soon as the player has loaded it."""
+        return self.on or self.by == "captain" and not self.begun and not self.why and time.monotonic() - self.put < LOADS
 
     @property
     def has(self) -> str:
@@ -95,7 +105,11 @@ class Film:
 
 
 class Already(FeedError):
-    """Somebody else had the same idea."""
+    """Somebody else had the same idea. `waits`: its title, if it is on the programme and not on the projector."""
+
+    def __init__(self, sentence: str, waits: str = ""):
+        super().__init__(sentence)
+        self.waits = waits
 
 
 class Cinema:
@@ -105,6 +119,7 @@ class Cinema:
         self.folder = ark.paths.cache / "films"
         self._door = asyncio.Lock()                             # two invitations at once: one after the other
         self._desk = asyncio.Lock()                             # and two wishes at once
+        self._hand = asyncio.Lock()                             # and two links from the captain
         shutil.rmtree(self.folder, ignore_errors=True)          # what a ship that sank left behind
         ark.bus.listen(self._heard)
 
@@ -112,31 +127,46 @@ class Cinema:
     def now(self) -> dict[str, Any] | None:
         """What is on, as it is this moment. None when the screen is dark."""
         if not (f := self.film): return None
-        return {"id": f.id, "item": f.item, "t": f.t, "playing": f.on, "by": f.by, "audience": [s.id for s in self.ark.seats.values() if s.room == "cinema" and getattr(s, "up", True)],
+        return {"id": f.id, "item": f.item, "t": f.t, "playing": f.on, "reel": f.reel, "by": f.by, "audience": [s.id for s in self.ark.seats.values() if s.room == "cinema" and getattr(s, "up", True)],
                 "over": f.over, "seconds": f.seconds, "at": f.item.extra.get("at", 0), "shape": f.item.extra.get("shape"), "ready": f.ready, "has": f.has, "perceived": f.perceived, "why": f.why}
 
     # ---- the programme ---------------------------------------------------------
     @property
-    def later(self) -> list[dict[str, str]]:
-        """The films that wait for their turn: url, title, by. It is kept, so that a promised film is still there tomorrow."""
+    def later(self) -> list[dict[str, Any]]:
+        """The films that wait for their turn: url, title, by, `at` if it does not start at the beginning, `aside` if it was on already and made room for another. It is kept, so that a promised film is still there tomorrow."""
         return list(self.ark.store.get("programme") or [])
 
     def _heard(self, ev) -> None:
         """The captain comes into the cinema, and somebody has promised a film."""
         if ev.type == "captain" and ev.data.get("action") in ("move", "board") and ev.room == "cinema" and not self.film and self.later: self.ark.spawn(self.next(), "programme")
 
-    def _keep(self, films: list[dict[str, str]]) -> None: self.ark.store.set("programme", films)
+    def _keep(self, films: list[dict[str, Any]]) -> None:
+        while len(films) > 2 * MOST: aside = [x for x in films if x.get("aside")]; films.remove(([x for x in aside if x["by"] == "captain"] or aside or films)[-1])          # too many: first what the captain has laid aside longest, and a promise last of all
+        self.ark.store.set("programme", films)
+
+    async def wish(self, url: str) -> str:
+        """The captain wants to see this one: at once, but nobody is thrown out in the middle of a film. Then it waits, and the answer is its title."""
+        asked = time.monotonic(); await self._find(url)                            # first, because something else may be running by the time it is found
+        async with self._hand:
+            if not (f := self.film) or not f.runs: await self.invite(url, "captain", aside=True, asked=asked); return ""
+        try: item, before = await self.plan(url, "captain"); return item.title if before else ""
+        except Already as e:
+            if e.waits: return e.waits
+            raise
 
     async def plan(self, url: str, by: str) -> tuple[Item, int]:
         """The polite way: on the projector if that is free, otherwise on the programme. Answers how many films come first."""
         item = await self._find(url)
         async with self._desk:
             f = self.film
-            if f and not f.over and f.item.url == item.url: raise Already(f"\"{item.title}\" is on the projector already, chosen by {self.ark.name_of(f.by)}.")
-            if had := next((x for x in self.later if x["url"] == item.url), None): raise Already(f"\"{item.title}\" is on the programme already, chosen by {self.ark.name_of(had['by'])}.")
-            if (f is None or f.over) and not self.later: await self.invite(url, by); return item, 0
-            if len(self.later) >= MOST: raise FeedError("The programme is full. It will take a few evenings to see all that.")
-            self._keep([*self.later, {"url": item.url, "title": item.title, "by": by}])
+            if f and not f.over and f.item.url == item.url: raise Already(f"\"{item.title}\" is on the projector already, chosen by {'you' if f.by == by == 'captain' else self.ark.name_of(f.by)}.")
+            if had := next((x for x in self.later if x["url"] == item.url), None): raise Already(f"\"{item.title}\" is on the programme already, chosen by {self.ark.name_of(had['by'])}.", had["title"])
+            if (f is None or f.over) and not self.later:
+                await self.invite(url, by, free=True)
+                if self.film and self.film.item.url == item.url: return item, 0
+            full = len(self.later) >= 2 * MOST if by == "captain" else sum(not x.get("aside") for x in self.later) >= MOST
+            if full: raise FeedError("The programme is full. It will take a few evenings to see all that.")
+            self._keep([*self.later, _entry(item, by, item.extra.get("at", 0))])
             self.ark.bus.emit("watch", by, "cinema", action="plan", url=item.url, title=item.title)
             if f is None: await self.next()                                         # something was promised for tonight, and the projector stands idle
             return item, len(self.later)
@@ -155,12 +185,19 @@ class Cinema:
         await self._shut(by); await self.next()
         return f.item.title
 
-    async def next(self, n: int = 0) -> dict[str, Any] | None:
-        """What comes next goes on the projector, or number `n` now. A film that cannot be shown any more is passed over, and the ship says so."""
+    async def next(self, n: int = 0, who: str | None = None) -> dict[str, Any] | None:
+        """What comes next goes on the projector, or number `n` now, if `who` wants it so. A film that cannot be shown any more is passed over, and the ship says so.
+        But whoever wanted that one gets no other for it: it stays where it was, and the FeedError says why."""
         while len(films := self.later) > n:
-            x = films.pop(n); self._keep(films)
-            try: return await self.invite(x["url"], x["by"], aside=True)
-            except FeedError as e: self.ark.bus.emit("ship", "ark", "cinema", text=f"\"{x['title']}\" cannot be shown now: {e}", level="info")
+            x = films[n]                                                           # it stays there until it is on
+            try: now = await self.invite(x["url"], x["by"], aside=True, waited=x, who=who, free=not who)
+            except FeedError as e:
+                if who: raise
+                if x not in self.later: continue                                   # somebody has taken it off meanwhile, or said so already
+                self._keep([y for y in self.later if y["url"] != x["url"]])
+                self.ark.bus.emit("ship", "ark", "cinema", text=f"\"{x['title']}\" cannot be shown now: {e}", level="info")
+            else:
+                if now or who: return now
         return None
 
     def bill(self, me: str | None = None) -> str:
@@ -177,23 +214,31 @@ class Cinema:
         return item
 
     # ---- the projector ---------------------------------------------------------
-    async def invite(self, url: str, by: str, aside: bool = False) -> dict[str, Any]:
-        """Put a film on. It can start at once; captions and stills follow in the background.
-        `aside`: a film that has not begun yet goes back on the programme and does not get lost."""
-        item = await self._find(url)
+    async def invite(self, url: str, by: str, aside: bool = False, waited: dict[str, Any] | None = None, who: str | None = None, free: bool = False, asked: float = 0.0) -> dict[str, Any] | None:
+        """Put a film on. It can start at once; captions and stills follow in the background. `waited`: its entry on the programme. `who` did it, if that is not `by`.
+        `aside`: the film before it does not get lost and comes after it, and the one that is on already stays as it is. `free`: only if nothing else is on when it has been found.
+        `asked`: when it was wanted, if that is a while ago. Answers what is on then."""
+        asked = asked or time.monotonic(); item = await self._find(url)
         async with self._door:
-            if aside and (f := self.film) and not f.begun: self._keep([{"url": f.item.url, "title": f.item.title, "by": f.by}, *self.later][:MOST])
-            await self._stop(by)
-            self.folder.mkdir(parents=True, exist_ok=True)
-            f = self.film = Film(f"{item.source}:{item.id}", item, by, Path(tempfile.mkdtemp(dir=self.folder)), seconds=item.extra.get("seconds") or 0.0)
+            f, had = self.film, waited or next((x for x in self.later if x["url"] == item.url), {})
+            if free and f and not f.over or waited and waited not in self.later: return self.now                    # something else was faster, or somebody has taken it off meanwhile
+            if aside and f and not f.over and (f.begun or not f.why) and f.item.url == item.url: return self.now
+            left = self._left(asked) if aside else None
+            if left and left["url"] == item.url: had, left = left, None                                             # once more, because its player never got it
+            if had.get("at") and not item.extra.get("at"): item.extra = {**item.extra, "at": had["at"]}
+            self.folder.mkdir(parents=True, exist_ok=True); place = Path(tempfile.mkdtemp(dir=self.folder))
+            self._keep([*([left] if left else []), *(x for x in self.later if x["url"] not in (item.url, had.get("url"), left and left["url"]))])         # its turn is now, and then that of the one before
+            gone = self._off(who or by, bool(left))
+            f = self.film = Film(f"{item.source}:{item.id}", item, by, place, by == "captain" and not free and not had.get("aside"), seconds=item.extra.get("seconds") or 0.0)
             if item.extra.get("embed") is False: f.why = REFUSED[101]
             self._say("invite", by, url=item.url)
             f.task = asyncio.create_task(self._prepare(f), name="cinema")
+            await self._clear(gone)                                                # only now: at every moment a film is on the programme or on the screen
         return self.now
 
-    async def tick(self, t: float, playing: bool, over: bool = False) -> None:
-        """The page's clock. Everything here follows it. `over`: the player says that it has run out."""
-        if not (f := self.film): return
+    async def tick(self, t: float, playing: bool, over: bool = False, reel: int = 0) -> None:
+        """The page's clock. Everything here follows it. `over`: the player says that it has run out. `reel`: which showing it means, for the one before may still be on its way out."""
+        if not (f := self.film) or reel and reel != f.reel: return
         was, before, since = f.on, f.t, time.monotonic() - f.heard
         f.t, f.playing, f.heard = max(0.0, float(t)), bool(playing), time.monotonic()
         if not f.begun:
@@ -213,11 +258,11 @@ class Cinema:
         """The film is over. The lights go up, people talk about it, and after a while the next one goes on."""
         await asyncio.sleep(LIGHTS if self.later else DARK)
         f.lights = None                                                             # from here on it puts the film away, so nobody must stop it for that
-        if not await self.next(): await self._shut(None)
+        if not await self.next() and self.film is f and f.over: await self._shut(None)
 
-    def stuck(self, code: int = 0) -> None:
+    def stuck(self, code: int = 0, reel: int = 0) -> None:
         """The player in the page could not show it, and only the player really knows. The page can then offer the captain's own browser."""
-        if not (f := self.film): return
+        if not (f := self.film) or reel and reel != f.reel: return
         f.item.extra["embed"], f.why = False, REFUSED.get(code, "The player could not show it here.")
         self._tell(f)
 
@@ -228,18 +273,32 @@ class Cinema:
 
     async def close(self) -> None:
         """The ship goes to sleep. A film that nobody has begun is still there tomorrow."""
-        if (f := self.film) and not f.begun: self._keep([{"url": f.item.url, "title": f.item.title, "by": f.by}, *self.later][:MOST])
-        await self._shut(None)
+        async with self._door:
+            if (f := self.film) and not f.begun: self._keep([_entry(f.item, f.by, f.item.extra.get("at", 0)), *self.later])
+            await self._clear(self._off(None))
+
+    def _left(self, asked: float) -> dict[str, Any] | None:
+        """What is on, as it is laid aside: it comes next, and goes on from where it stopped. Nothing if it is all but over, or if the captain has only just picked it, for that was the wrong film.
+        But only if it was on already when the captain asked for this one."""
+        if not (f := self.film) or f.over: return None
+        if f.picked and f.put <= asked and time.monotonic() - f.put < SLIP or f.begun and f.seconds and f.t > max(f.seconds - NEARLY, f.seconds / 2): return None
+        return _entry(f.item, f.by, f.t if f.begun else f.item.extra.get("at", 0), aside=True)
 
     async def _shut(self, who: str | None) -> None:
-        async with self._door: await self._stop(who)
+        async with self._door: await self._clear(self._off(who))
 
-    async def _stop(self, who: str | None) -> None:
-        if not (f := self.film): return
-        self._say("end", None if f.over else who, t=round(f.t, 1))
+    def _off(self, who: str | None, later: bool = False) -> Film | None:
+        """The film leaves the projector. What it leaves behind is for `_clear`, which takes a moment."""
+        if not (f := self.film): return None
+        self._say("end", None if f.over else who, t=round(f.t, 1), **({"later": True} if later else {}))
         self.film = None
         if f.lights: f.lights.cancel()
-        if f.task: f.task.cancel(); await asyncio.gather(f.task, return_exceptions=True)
+        if f.task: f.task.cancel()
+        return f
+
+    async def _clear(self, f: Film | None) -> None:
+        if not f: return
+        if f.task: await asyncio.gather(f.task, return_exceptions=True)
         await asyncio.to_thread(shutil.rmtree, f.folder, True)
 
     def _say(self, action: str, who: str | None = "captain", **more: Any) -> None:
@@ -309,7 +368,7 @@ class Cinema:
             cut = ("-protocol_whitelist", "file", "-f", kind, "-i", film)
             long = await run("ffprobe", "-v", "error", *cut[:-2], "-show_entries", "format=duration", "-of", "csv=p=0", film)
             f.seconds = float(long.out or 0) if long.out.strip()[:1].isdigit() else 0.0
-        await asyncio.gather(_spare(self._captions, f, x.get("captions", ""), x.get("writer", "")), _spare(self._cut, f, cut, int(f.t // EVERY)))
+        await asyncio.gather(_spare(self._captions, f, x.get("captions", ""), x.get("writer", "")), _spare(self._cut, f, cut, int((f.t or x.get("at", 0)) // EVERY)))
         return cut
 
     async def _cut(self, f: Film, source: tuple[Any, ...], n: int) -> None:
@@ -329,6 +388,11 @@ class Cinema:
                 tries[n] = tries.get(n, 0) + 1
                 await _spare(self._cut, f, source, n)
             else: f.moved.clear(); await f.moved.wait()
+
+
+def _entry(item: Item, by: str, at: float, aside: bool = False) -> dict[str, Any]:
+    """How a film stands on the programme."""
+    return {"url": item.url, "title": item.title, "by": by, **({"at": int(at)} if at >= 1 else {}), **({"aside": True} if aside else {})}
 
 
 async def _spare(work: Callable[..., Awaitable[None]], *args: Any) -> None:

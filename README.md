@@ -72,8 +72,9 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
   an order of your own, with words underneath, alone or together, for everybody or only for a few.
   What is taken in a cabin is only for those who were there, for whoever lives there and for you, and
   behind a shut door not for you either, unless whoever lives there shows it.
-- **The cinema** plays YouTube and old films from the Internet Archive. They see stills and read the
-  captions, and the ship tells you what reached them.
+- **The cinema** plays YouTube and old films from the Internet Archive. Sit down in it, paste a link,
+  and the film goes on the screen. If one is running, yours comes after it, or at once if you say so.
+  They see stills and read the captions, and the ship tells you what reached them.
 - **The radio** plays StasisKit and JungleKit if they live next door (`[radio]` in the settings says where), and a music box with old tunes.
   The girls can write new ones for it.
 - **The logbook** tells you what happened while you were away, and can keep a day as one page.

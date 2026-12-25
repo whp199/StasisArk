@@ -1,9 +1,10 @@
 // The talk of the room: a log at the side and the bar where the captain writes.
 
 import { call } from './ship.js';
+import { FILM } from './film.js';
 import { clock, emote, flow, h, icon, listed, portrait, rich, voices } from './kit.js';
 
-const EMOTES = { heart: 'love it', laugh: 'laugh', wow: 'wow', huh: 'huh?', sparkle: 'pretty', sob: 'oh no', nod: 'yes' }, ONLY_LINK = /^(?:(.*?)\s*)?(https?:\/\/\S+)(?:\s+(.*))?$/s, KEEP = 160;
+const EMOTES = { heart: 'love it', laugh: 'laugh', wow: 'wow', huh: 'huh?', sparkle: 'pretty', sob: 'oh no', nod: 'yes' }, ONLY_LINK = /^(.*?)(https?:\/\/\S+)(?:\s+(.*))?$/s, KEEP = 160;
 
 // One line after another, the way a play is printed: who, when, what.
 export class Lines {
@@ -45,11 +46,18 @@ export class Talk {
   #typing() { const t = this.text; t.style.height = 'auto'; t.style.height = `${Math.min(150, t.scrollHeight)}px`; if (t.value.trim() && Date.now() - this.typed > 2200) { this.typed = Date.now(); call('typing').catch(() => {}); } }
   async send() {
     const text = this.text.value.trim(); if (!text) return; this.text.value = ''; this.text.style.height = 'auto'; const m = text.match(ONLY_LINK), act = text.match(/^\*([^*]+)\*$/) || text.match(/^\/me\s+(.+)/s);
+    const back = (e, label, fn) => { this.text.value = [text, this.text.value].filter(Boolean).join('\n'); this.#typing(); this.host.toast(e.message, 'warn', label, () => { if (this.text.value === text) { this.text.value = ''; this.#typing(); } fn(); }); };          // what did not get out lies in the field again, before anything written since
     try {
       if (act) await call('act', { text: act[1] });
-      else if (m && text.length - m[2].length < 300) { const words = [m[1], m[3]].filter(Boolean).join(' '); if (this.ship.S.captain.room === 'cinema' && !this.ship.S.cinema && /youtu\.?be|archive\.org|\.(mp4|webm|ogv)\b/i.test(m[2])) await this.host.projector(m[2], words); else await call('share', { url: m[2], comment: words }); }
+      else if (m && text.length - m[2].length < 300) await this.link(m[2], [m[1].trim(), m[3]].filter(Boolean).join(' '), back);
       else await call('say', { text });
-    } catch (e) { this.text.value = text; this.#typing(); this.host.toast(e.message, 'warn'); }
+    } catch (e) { back(e); }
+  }
+  // On the table with it, for everybody in the room. In the cinema a film goes on the screen instead, whatever is on there; one that cannot may still lie on the table.
+  link(url, words = '', sorry = (e, ...more) => this.host.toast(e.message, 'warn', ...more)) {
+    const share = () => call('share', { url, comment: words }).then(() => true, e => sorry(e)); if (this.ship.S.captain.room !== 'cinema') return share();
+    if (!FILM.test(url)) return share().then(lies => { if (!lies || this.hinted) return; this.hinted = true; this.host.toast('That lies on the table now, for everybody. The screen shows YouTube, the Internet Archive and video files.'); });          // once is enough
+    return this.host.projector(url, words).catch(e => sorry(e, 'Show it as a link', share));
   }
   async picture(file) {
     // Drawn anew, so that where and when a photo was taken stays with the captain, and so does the name of the file.

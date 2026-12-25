@@ -72,6 +72,7 @@ async def watch_film(ctx, what):
     except Exception as e: raise Oops(f"That film cannot be shown: {e}") from None
     seat.go("cinema")
     if before: return f"\"{item.title}\" is on the programme and goes on the projector when its turn comes. {c.bill(seat.id)}"
+    if not c.now: return f"\"{item.title}\" has been taken off the programme again meanwhile."
     return f"\"{item.title}\" is ready in the cinema. {c.now['perceived']} " + ("It starts when the captain presses play." if ark.captain.aboard else "The captain is not aboard, so nobody can work the projector yet. It stays ready.")
 
 

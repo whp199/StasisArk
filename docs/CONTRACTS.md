@@ -411,13 +411,15 @@ class Feeds:
 @dataclass Moment:  t0, t1, captions: str, frames: list[Image], times: list[float], note: str
 
 class Cinema:
-    now: dict | None                                 # {"id", "item": Item, "t", "playing", "by", "audience": [ids], "seconds", "at", "shape", "ready", "has", "perceived", "why"}
-    later: list[dict]                                # the programme: {"url", "title", "by"}, eight at most, kept when the ship stops
-    async def plan(self, url, by) -> (Item, int)     # the polite way: on the projector if that is free, otherwise on the programme. How many films come first
-    async def invite(self, url, by, aside=False) -> dict     # puts it on now; captions and stills follow in the background. FeedError if it is no film. aside: a film nobody has begun goes back on the programme
-    async def next(self, n=0) -> dict | None;  def drop(self, n, by) -> str;  async def never_mind(self, by) -> str;  def bill(self, me=None) -> str
-    async def tick(self, t: float, playing: bool, over=False) -> None    # from the page: every second or two while it plays, and at once when it stops
-    def stuck(self, code: int = 0) -> None           # from the page: the player could not show it (YouTube's error number, 0 if there is none)
+    now: dict | None                                 # {"id", "item": Item, "t", "playing", "reel", "by", "audience": [ids], "seconds", "at", "shape", "ready", "has", "perceived", "why"}
+    later: list[dict]                                # the programme: {"url", "title", "by"}, "at" if it goes on from there, "aside" if it was on already and made room. Kept when the ship stops
+    async def plan(self, url, by) -> (Item, int)     # the polite way: on the projector if that is free, otherwise on the programme. How many films come first. Already if it is on, or waits there (then .waits is its title)
+    async def wish(self, url) -> str                 # the captain's way: at once, or after a film that is running. Then the answer is its title. Already if it is the one that is on
+    async def invite(self, url, by, aside=False, waited=None, who=None, free=False, asked=0.0) -> dict | None     # puts it on now; captions and stills follow in the background. FeedError if it is no film. aside: what is on is laid aside, and the same film stays as it is.
+                                                     # waited: its entry on the programme. who: did it, if not `by`. free: only if nothing else is on when it has been found. asked: when it was wanted. Answers what is on then
+    async def next(self, n=0, who=None) -> dict | None;  def drop(self, n, by) -> str;  async def never_mind(self, by) -> str;  def bill(self, me=None) -> str
+    async def tick(self, t: float, playing: bool, over=False, reel=0) -> None    # from the page: every second or two while it plays, and at once when it stops
+    def stuck(self, code: int = 0, reel=0) -> None   # from the page: the player could not show it (YouTube's error number, 0 if there is none)
     async def end(self) -> None
     def moment(self, t0, t1) -> Moment               # what there was to see and hear. Holds everything up for 30 to 100 ms
 ```
@@ -442,7 +444,13 @@ The cinema shows YouTube, archive.org and links that go straight to a video file
   false while captions and stills are still coming. `why` says why the page cannot play it; then `item.extra["embed"]` is false and the page offers the captain's own browser.
 - `Moment.captions` is never empty: lines like `[1:12] words`, or one line in brackets that says why there are none. `frames` is one JPEG with up to three stills, at most 320 wide, the
   earliest on top, from the seconds in `times` (the stills one by one if ffmpeg could not join them); `note` says so in words for whoever is shown it. The page's clock leads, so `t1` may lie a little ahead of it.
-- Events: `watch` with `action` plan, drop, invite, start, play, pause, seek, over or end, `id`, `title`, and `t` (`url` for invite and plan). Live `cinema`: `id t playing over title ready has perceived embed why`.
+- Events: `watch` with `action` plan, drop, invite, start, play, pause, seek, over or end, `id`, `title`, and `t` (`url` for invite and plan; `later` true for an end that only lays it aside). Live `cinema`: `id t playing over title ready has perceived embed why`.
 - No tick for ten seconds means the window is closed: `playing` turns false. When a film is over the lights come on for a while; then the next on the programme goes on the projector.
-- A sister never pushes a film off the projector: hers goes on the programme. The captain may put one on now.
+- A sister never pushes a film off the projector: hers goes on the programme. The captain may put one on now. What was on is laid aside then: it comes next and goes on from where it stopped,
+  unless it was all but over, or the captain had picked it less than a minute ago, for then it was the wrong one. If a film on the programme is put on by a link, it goes on from its place too.
+- Eight films can be planned, and what is laid aside comes on top. The programme holds sixteen in all: the captain can fill them, and if it gets too much, what the captain laid aside longest goes first.
+- To find a film can take seconds. It stays on the programme until it is on the screen, and what comes by itself never pushes off what somebody has put on meanwhile.
+- Every showing has a number, `reel`, and its player says it with every tick. The film before may still be on its way out, and its clock is not for this one. A page that knows no number may leave it out.
+- A link to a film that the captain pastes or drops in the cinema goes on the screen (`FILM` in `web/ui/film.js` says which links those are); in every other room it is shared. If one is running it
+  goes on the programme, and the captain can still say: now. One that cannot be shown comes back into the field, and can be shared from there if the ship can find it at all.
 - The Internet Archive is searched only in the collections people look after. Without words it offers cartoons, silent films and NASA; propaganda films are left out of every list.

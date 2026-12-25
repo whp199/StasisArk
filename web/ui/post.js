@@ -2,6 +2,7 @@
 
 import { call } from './ship.js';
 import { clock, face, h, icon, link, listed, madeThing, rich, when } from './kit.js';
+import { FILM } from './film.js';
 import { theirs, yours } from './harbour.js';
 import { Pad } from './pad.js';
 
@@ -129,7 +130,7 @@ export function fridge(app, o) {
 }
 
 // ---- things found ----------------------------------------------------------------------------
-const thing = (app, i, small) => h('li', null, h('button.found', { type: 'button', onclick: () => item(app, i.id, { back: true }) }, i.image && !i.veiled ? h('img', { src: `/pic/${i.id}`, alt: '', loading: 'lazy' }) : icon(i.video || i.kind === 'video' ? 'film' : 'board', 40), h('span', null, h('b', null, i.title || i.text?.slice(0, 80) || 'untitled'), h('small', null, small))));
+const thing = (app, i, small, more) => h(more ? 'li.pair' : 'li', null, h('button.found', { type: 'button', onclick: () => item(app, i.id, { back: true }) }, i.image && !i.veiled ? h('img', { src: `/pic/${i.id}`, alt: '', loading: 'lazy' }) : icon(i.video || i.kind === 'video' ? 'film' : 'board', 40), h('span', null, h('b', null, i.title || i.text?.slice(0, 80) || 'untitled'), h('small', null, small))), more);
 export function table(app, o) {
   const { ship, cards } = app;
   return cards.show('table', 'On the low table', function build(card) {
@@ -141,17 +142,19 @@ export function item(app, id, o) {
   const { cards, ship } = app;
   return cards.show(`item:${id}`, 'Something found', async card => {
     const i = await call('item', { id }); card.title(i.title || 'Something found'); const pic = i.image ? h('img.picture', { src: `/pic/${id}`, alt: '', loading: 'lazy' }) : null, on = ship.S.table.some(t => t.id === id), words = h('input', { type: 'text', maxlength: 500, 'aria-label': 'What you say about it', placeholder: 'Say something with it…' });
-    return [h('p.quiet', null, [i.by, i.source, i.score, i.when ? when(i.when) : null].filter(Boolean).join(' · ')), pic && i.veiled ? h('button.veil', { type: 'button', onclick: e => e.target.closest('button').replaceWith(pic) }, 'There is a picture that nobody has checked. Show it') : pic, h('div.text', null, rich(i.text)), i.url ? h('p', null, link(i.url, 'Open it where it lives')) : null,
-      h('form.row', { onsubmit: async e => { e.preventDefault(); try { await call('share', { number: id, comment: words.value }); app.toast(`You put it on the table in ${ship.place(ship.S.captain.room)}.`); cards.close(); } catch (x) { app.toast(x.message, 'warn'); } } }, words, h('button', null, on ? 'Show it again' : 'Show everybody')), i.video ? h('p', null, h('button.big', { type: 'button', onclick: () => { cards.close(); app.projector(i.url); } }, icon('film', 28), 'Watch it in the cinema')) : null,
+    return [h('p.quiet', null, [i.by, i.source, i.score, i.when ? when(i.when) : null].filter(Boolean).join(' · ')), pic && i.veiled ? h('button.veil', { type: 'button', onclick: e => e.target.closest('button').replaceWith(pic) }, 'There is a picture that nobody has checked. Show it') : pic, h('div.text', null, rich(i.text)), i.less ? h('p.quiet', null, i.less) : null, i.url ? h('p', null, link(i.url, 'Open it where it lives')) : null,
+      h('form.row', { onsubmit: async e => { e.preventDefault(); try { await call('share', { number: id, comment: words.value }); app.toast(`You put it on the table in ${ship.place(ship.S.captain.room)}.`); cards.close(); } catch (x) { app.toast(x.message, 'warn'); } } }, words, h('button', null, on ? 'Show it again' : 'Show everybody')), i.video || i.source === 'youtube' ? h('p', null, h('button.big', { type: 'button', onclick: () => watch(app, i.url) }, icon('film', 28), 'Watch it in the cinema')) : null,
       i.replies.length ? h('section', null, h('h3', null, 'People answered'), h('ul.replies', null, i.replies.map(([who, text]) => h('li', null, h('b', null, who || 'somebody'), rich(text))))) : null];
   }, { wide: true, ...o });
 }
+// The card lies there until the film is on: if it cannot be shown, whatever was written there is not lost.
+const watch = (app, url) => { const card = app.cards.open; if (card.asked) return; card.asked = true; app.projector(url).then(() => { if (app.cards.open === card) app.cards.close(); }, e => { card.asked = false; app.toast(e.message, 'warn'); }); };
 export function feeds(app, { source = '', query = '', films = false } = {}, o) {
   const { cards } = app;
   return cards.show('feeds', films ? 'What shall we watch?' : 'What is out there', async () => {
-    const all = (await call('feed')).filter(s => (films ? ['youtube', 'archive'].includes(s.id) : true)), list = h('ul.plain'), q = h('input', { type: 'search', value: query, 'aria-label': 'Looking for', placeholder: films ? 'deep sea, trains, old cartoons…' : 'anything' }), chips = h('div.chips', { role: 'group', 'aria-label': 'Where to look' }); let at = all.find(s => s.id === source) || all.find(s => s.ok) || all[0];
-    const load = async () => { if (!at) return; const mine = at; q.placeholder = films ? 'deep sea, trains, old cartoons…' : at.query || 'anything'; chips.replaceChildren(...all.map(s => h('button', { type: 'button', 'aria-pressed': String(s === at), disabled: !s.ok, title: s.why || s.about || '', onclick: () => { at = s; load(); } }, s.name))); if (!q.value.trim() && !at.browse) { list.replaceChildren(h('li.quiet', null, `What are you in the mood for? ${cap(at.query)}.`)); return; } list.replaceChildren(h('li.quiet', null, 'Looking…')); try { const got = await call('feed', { source: at.id, query: q.value || at.start || '' }); if (mine !== at) return; list.replaceChildren(...(got.length ? got.map(i => thing(app, i, [i.by, i.score, i.when ? when(i.when) : null].filter(Boolean).join(' · '))) : [h('li.quiet', null, 'Nothing there.')])); } catch (e) { if (mine === at) list.replaceChildren(h('li.sorry', null, e.message)); } };
-    load(); return [chips, h('form.row', { onsubmit: e => { e.preventDefault(); load(); } }, q, h('button', null, 'Look')), list];
+    const all = (await call('feed')).filter(s => (films ? ['youtube', 'archive'].includes(s.id) : true)), list = h('ul.plain'), q = h('input', { type: 'search', value: query, 'aria-label': 'Looking for', placeholder: films ? 'deep sea, trains, old cartoons, or a link' : 'anything' }), chips = h('div.chips', { role: 'group', 'aria-label': 'Where to look' }); let at = all.find(s => s.id === source) || all.find(s => s.ok) || all[0];
+    const load = async () => { if (!at) return; const mine = at; q.placeholder = films ? 'deep sea, trains, old cartoons, or a link' : at.query || 'anything'; chips.replaceChildren(...all.map(s => h('button', { type: 'button', 'aria-pressed': String(s === at), disabled: !s.ok, title: s.why || s.about || '', onclick: () => { at = s; load(); } }, s.name))); if (!q.value.trim() && !at.browse) { list.replaceChildren(h('li.quiet', null, `What are you in the mood for? ${cap(at.query)}.`)); return; } list.replaceChildren(h('li.quiet', null, 'Looking…')); try { const got = await call('feed', { source: at.id, query: q.value || at.start || '' }); if (mine !== at) return; list.replaceChildren(...(got.length ? got.map(i => thing(app, i, [i.by, i.score, i.when ? when(i.when) : null].filter(Boolean).join(' · '), films && h('button', { type: 'button', 'aria-label': `Watch “${i.title}”`, onclick: () => watch(app, i.url) }, 'Watch'))) : [h('li.quiet', null, 'Nothing there.')])); } catch (e) { if (mine === at) list.replaceChildren(h('li.sorry', null, e.message)); } };
+    load(); return [chips, h('form.row', { onsubmit: e => { e.preventDefault(); const url = q.value.trim(); if (films && FILM.test(url)) watch(app, url); else load(); } }, q, h('button', null, 'Look')), list];
   }, { wide: true, ...o });
 }
 export { clock };

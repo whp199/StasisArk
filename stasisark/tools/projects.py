@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import re
 import time
 
 from .. import safe, words
+from ..words import listed
 from . import Oops, tool
 from .social import person
 
@@ -16,6 +18,9 @@ def _get(ctx, number) -> dict:
     return p
 
 
+def takers(idea: dict) -> list[str]: return [w for w in (idea["taken"] or "").split(",") if w]
+
+
 def _who(ctx, id) -> list[str]: return [r["who"] for r in ctx.ark.store.rows("select who from members where project=?", id)]
 
 
@@ -24,14 +29,18 @@ def write_down(ark, id: int, who: str, text: str) -> None:
     ark.store.update("projects", id, updated=time.time())
 
 
+JAR = 12
+
+
 @tool("projects", "The board in the workshop: what everybody is making.", group="projects")
 async def projects(ctx):
     st, name = ctx.ark.store, ctx.ark.name_of
     rows = st.rows("select * from projects where status in ('open','paused') order by status, updated desc limit 20")
     out = [f"{p['id']}. \"{p['title']}\" by {words.listed([name(w) for w in _who(ctx, p['id'])])}, {p['status']}, touched {words.ago(p['updated'])}. {p['about'][:200]}" for p in rows]
     if done := st.rows("select title from projects where status='finished' order by updated desc limit 6"): out.append("Finished lately: " + ", ".join(f"\"{p['title']}\"" for p in done) + ".")
-    ideas = st.rows("select * from ideas where taken is null and done is null and (to_whom is null or to_whom='' or to_whom=?) order by id desc limit 5", ctx.seat.id)
-    if ideas: out.append("In the jar of ideas:\n" + "\n".join(f"- {i['id']}: \"{words.quoted(i['text'][:240])}\"" + (f" (for {name(i['to_whom'])})" if i["to_whom"] else "") for i in ideas))
+    ideas = [i for i in st.rows("select * from ideas where done is null and (to_whom is null or to_whom='' or to_whom=?) order by id desc", ctx.seat.id) if ctx.seat.id not in takers(i)]
+    ideas.sort(key=lambda i: (not i["to_whom"], bool(i["taken"])))          # what is meant for her, then what nobody has yet, and of those the newest first
+    if ideas: out.append("In the jar of ideas (take_idea):\n" + "\n".join(f"- {i['id']}: \"{words.quoted(i['text'][:240])}\"" + (" (for you)" if i["to_whom"] else f" ({listed([name(w) for w in takers(i)])} took it, and you can as well)" if i["taken"] else "") for i in ideas[:JAR]) + (f"\nAnd {len(ideas) - JAR} more, further down." if len(ideas) > JAR else ""))
     return "\n".join(out) or "The board is empty. That is either peaceful or an invitation."
 
 
@@ -61,7 +70,7 @@ async def project(ctx, number, do, note=None):
     mine = seat.id in _who(ctx, number)
     if do == "look":
         log = st.rows("select * from project_log where project=? order by id desc limit 10", number)
-        return f"\"{p['title']}\" ({p['status']}), with {words.listed([ark.name_of(w) for w in _who(ctx, number)])}. {p['about']}\nFolder: /ark/shared/projects/{p['slug']}" + ("\nLog:\n" + "\n".join(f"- {ark.name_of(l['who'])}, {words.ago(l['ts'])}: {words.quoted(l['text'])}" for l in reversed(log)) if log else "")
+        return f"\"{p['title']}\" ({p['status']}), with {words.listed([ark.name_of(w) for w in _who(ctx, number)])}. {p['about']}\nFolder: /ark/shared/projects/{p['slug']}" + ("\nLog:\n" + "\n".join(f"- {ark.name_of(l['who'])}, {words.ago(l['ts'])}: {words.quoted(l['text'])}" for l in reversed(log)) if log else "") + ("\nIn the gallery: " + ", ".join(f"{w['id']} \"{w['title']}\" by {ark.name_of(w['who'])}{' (in the storeroom)' if w['stored'] else ''}" for w in hung) + "." if (hung := ark.works.list(40, project=number, stored=None)) else "")
     if do != "join" and not mine: raise Oops("You are not part of this one yet. Join first, or just tell them what you think.")
     if do == "note" and not note: raise Oops("What should the note say?")
     if do == "join" and not mine: st.insert("members", project=number, who=seat.id)
@@ -72,12 +81,12 @@ async def project(ctx, number, do, note=None):
             "finish": "Finished! If there is something to see, `hang` it in the gallery."}[do]
 
 
-@tool("take_idea", "Take one of the captain's ideas out of the jar, because you like it. The captain sees that you did.", {"number": "integer: which", "words": "string?: what you say about it"}, group="projects")
+@tool("take_idea", "Take one of the captain's ideas out of the jar, because you like it. More than one of you can take the same. The captain hears of it.", {"number": "integer: which", "words": "string?: what you say about it, for the captain"}, group="projects")
 async def take_idea(ctx, number, words=None):
     st = ctx.ark.store
     i = st.row("select * from ideas where id=? and done is null", number)
     if not i or i["to_whom"] not in (None, "", ctx.seat.id): raise Oops(f"There is no idea {number} in the jar.")
-    if i["taken"] and i["taken"] != ctx.seat.id: raise Oops(f"{ctx.ark.name_of(i['taken'])} has that one already. You could join in.")
-    st.update("ideas", number, taken=ctx.seat.id)
-    ctx.ark.bus.emit("suggest", ctx.seat.id, ctx.seat.room, id=number, text=i["text"][:400], taken=ctx.seat.id, note=words)
-    return f"Yours now: \"{i['text']}\" Do it your way, as big or as small as you like."
+    me, words = ctx.seat.id, (words or "").strip()[:400]; others = [ctx.ark.name_of(w) for w in takers(i) if w != me]
+    st.update("ideas", number, taken=",".join(dict.fromkeys([*takers(i), me])), said=json.dumps(json.loads(i["said"] or "{}") | ({me: words} if words else {}), ensure_ascii=False))
+    ctx.ark.bus.emit("suggest", me, ctx.seat.room, id=number, text=i["text"][:400], taken=me, note=words or None)
+    return f"Yours now: \"{i['text']}\" Do it your way, as big or as small as you like." + (f" {listed(others)} took it as well: make one of your own, or ask whether you can join in." if others else "")

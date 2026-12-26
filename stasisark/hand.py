@@ -15,6 +15,8 @@ import time
 
 from . import places, safe, words
 from .box import has
+from .tools.projects import takers
+from .works import FULL
 
 log = logging.getLogger("ark.hand")
 
@@ -99,10 +101,10 @@ REST = [
 
 
 async def deal(ark, seat, rng: random.Random) -> list[str]:
-    outside = _outside(ark, seat, rng)
+    outside = _outside(ark, seat, rng); jar = [lambda: _idea(ark, seat, rng), lambda: ark.feasts.card_for(seat, rng)]; rng.shuffle(jar)          # a full jar must not hide a feast
     cards = [_own(ark, seat, rng), _family(ark, seat, rng), await outside, ark.chapel.card(seat, rng) or (_together(ark, seat, rng) if rng.random() < .7 else rng.choice(SMALL)),
-             _idea(ark, seat) or ark.feasts.card_for(seat, rng) or (rng.choice(WILD) if rng.random() < .7 else rng.choice(SMALL)), _going(ark, seat, rng)]
-    known = lambda c: re.sub(r"just now|\d+ (minutes|hours|days) ago|(?<=^Your desk is empty\.).*", "", c)                # what lay there in one of the last hands makes room for something else
+             jar[0]() or jar[1]() or (rng.choice(WILD) if rng.random() < .7 else rng.choice(SMALL)), _going(ark, seat, rng) or _wall(ark, seat, rng)]
+    known = lambda c: re.sub(r"just now|\d+ (minutes|hours|days) ago|take up \d+|(?<=^Your desk is empty\.).*", "", c)                # what lay there in one of the last hands makes room for something else
     fresh = [c for c in SMALL + WILD if c not in seat.dealt and c not in cards]; rng.shuffle(fresh)
     cards = [c if known(c) not in seat.dealt else fresh.pop() for c in cards if c]
     cards.append(rng.choice([c for c in REST if c not in seat.dealt and not (ark.doors.alone(seat) and "(door," in c)] or REST[:4]))
@@ -137,13 +139,19 @@ def _going(ark, seat, rng) -> str | None:
     return f"Still running on your computer, started {words.ago((j := rng.choice(on)).started)}: {words.quoted(j.command[:100])}. If nobody needs it any more, stop it. (background {j.id}, stop)" if on else None
 
 
+def _wall(ark, seat, rng) -> str | None:
+    """Now and then, if a good part of the gallery is hers."""
+    if rng.random() > .3 or (n := len(ark.works.frames(seat.id))) <= FULL: return None
+    return f"Your things take up {n} places on the wall of the gallery. Which ones would you like to see there every day? The others can rest in the storeroom, guestbook and all. (go to the gallery, then tidy_gallery)"
+
+
 def _family(ark, seat, rng) -> str | None:
     """Something a sister or the captain made, wrote or began."""
     st, out = ark.store, []
     for l in st.rows("select * from letters l where recipient=? and read is not null and coalesce(secret,0)=0 and (opens is null or opens<?) and ts>? and not exists (select 1 from letters a where a.sender=l.recipient and a.recipient=l.sender and a.ts>l.ts) order by id desc limit 3", seat.id, time.time(), time.time() - 6 * 86400):
         if st.get(key := f"offered:letter:{l['id']}", 0) < 2: out.append((f"{words.whose(ark.name_of(l['sender']))} letter \"{l['subject']}\" lies on your desk, in case you feel like writing back. (write_letter)", key))
     seen = set(st.get(f"visited:{seat.id}", []))
-    for w in st.rows("select * from works where who<>? order by id desc limit 12", seat.id):
+    for w in st.rows("select * from works where who<>? and stored is null order by id desc limit 12", seat.id):
         if w["id"] in seen or (w["sealed"] and not st.get(f"opened:{w['id']}")): continue
         guests = st.row("select count(*) n from guestbook where work=?", w["id"])["n"]
         out.append(f"{ark.name_of(w['who'])} hung \"{w['title']}\" in the gallery {words.ago(w['ts'])}" + (". Nobody has written in its guestbook yet." if not guests else " and you have not seen it.") + f" (visit_work {w['id']})")
@@ -200,11 +208,13 @@ def _together(ark, seat, rng) -> str:
     return rng.choice(out) if out else rng.choice(SMALL)
 
 
-def _idea(ark, seat) -> str | None:
-    """The captain's jar. An idea is offered a few times and then left in peace."""
-    for i in ark.store.rows("select * from ideas where done is null and taken is null and (to_whom is null or to_whom='' or to_whom=?) order by (to_whom=?) desc, id desc limit 6", seat.id, seat.id):
-        offered = ark.store.get(f"offered:{i['id']}:{seat.id}", 0)
-        if offered >= (3 if i["to_whom"] == seat.id else 1): continue
-        ark.store.set(f"offered:{i['id']}:{seat.id}", offered + 1)
-        return f"An idea the captain left{' for you' if i['to_whom'] == seat.id else ' in the jar'}: \"{i['text'][:400]}\" (take_idea {i['id']}, if you like it)"
-    return None
+def _idea(ark, seat, rng) -> str | None:
+    """The captain's jar. First what lies on her own desk, then whatever her hand finds in there, and in the end what a sister has taken already. An idea is offered a few times, with other things in between, and then left in peace."""
+    left = []
+    for i in ark.store.rows("select * from ideas where done is null and (to_whom is null or to_whom='' or to_whom=?)", seat.id):
+        hers, took, n = bool(i["to_whom"]), takers(i), ark.store.get(f"offered:{i['id']}:{seat.id}", 0)
+        if seat.id in took or n >= (3 if hers else 1): continue
+        card = f"An idea the captain left{' for you' if hers else ' in the jar'}: \"{i['text'][:400]}\" (take_idea {i['id']}, if you like it" + (f"; {words.listed([ark.name_of(w) for w in took])} took it as well" if took else "") + ")"
+        if card not in seat.dealt: left.append((not hers, bool(took), rng.random(), i["id"], n, card))
+    if not left: return None
+    *_, id, n, card = min(left); ark.store.set(f"offered:{id}:{seat.id}", n + 1); return card

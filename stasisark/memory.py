@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlsplit
 
 from . import places, safe, words
-from .store import day
+from .store import SPOKEN, day
 
 log = logging.getLogger("ark.memory")
 ME_LIMIT = 3000
@@ -204,6 +204,17 @@ def remember(ark, seat, text: str, about: str = "", source: str = "seen", sure: 
     return id
 
 
+def _heard(ark, e, most: int | None = None) -> str:
+    text = str(e.data.get("text") or e.data.get("title") or ""); cut = most and len(text) > most
+    return f"- {time.strftime('%-d %b %H:%M', time.localtime(e.ts))}, {ark.name_of(e.who)}: \"{words.quoted(text[:most] if cut else text)}{'…' if cut else ''}\"" + (f" (there is more: line {e.id})" if cut else "")
+
+
+def line(ark, seat, number: int) -> str | None:
+    """One line of the log from its first word to its last, for whoever could have found it with `recall`. Of any other it is not even said that there is one."""
+    e = ark.store.event(number) if 0 < number < 1 << 62 else None
+    return _heard(ark, e) if e and e.type in SPOKEN and (e.who == seat.id or seat.was_there(e)) else None
+
+
 def recall(ark, seat, query: str) -> str:
     """Her own notes first, then lines she was in the room for."""
     out = []
@@ -213,6 +224,6 @@ def recall(ark, seat, query: str) -> str:
     heard = []
     for e in ark.store.search_lines(query, 40):
         if len(heard) >= 8: break
-        if e.who == seat.id or seat.was_there(e): heard.append(f"- {time.strftime('%-d %b %H:%M', time.localtime(e.ts))}, {ark.name_of(e.who)}: \"{words.quoted((e.data.get('text') or e.data.get('title') or '')[:220])}\"")
+        if e.who == seat.id or seat.was_there(e): heard.append(_heard(ark, e, 220))
     if heard: out.append("From the ship's log, things you were there for:"); out += heard
     return "\n".join(out)

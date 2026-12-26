@@ -18,8 +18,13 @@ async def remember(ctx, text, about="", sure=True):
     return "Kept." if len(text.strip()) <= 1200 else f"Kept, up to \"{text.strip()[1160:1200]}\". A note holds 1200 letters, so the rest needs another one."
 
 
-@tool("recall", "Search your diary, your memories, and things people said while you were there.", {"what": "string: a few words"}, group="memory", label="thinking back")
-async def recall(ctx, what):
+@tool("recall", "Search your diary, your memories, and things people said while you were there. A long line from the log is cut short and has a number: with that you get all of it.",
+      {"what": "string?: a few words", "line": "integer?: the number of one line, to read it to its end"}, group="memory", label="thinking back")
+async def recall(ctx, what="", line=None):
+    if line:          # some minds send a nought along with their words
+        if not (whole := memory.line(ctx.ark, ctx.seat, line)): raise Oops("There is no line with that number among the things you were there for. Look for it with a few words first; a line that was cut short has its number behind it.")
+        return whole
+    if not (what or "").strip(): raise Oops("Say what to look for, in a few words, or give the number of a line.")
     return memory.recall(ctx.ark, ctx.seat, what) or "Nothing comes back. Perhaps it was before your time, or nobody wrote it down."
 
 

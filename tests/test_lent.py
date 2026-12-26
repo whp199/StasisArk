@@ -217,3 +217,15 @@ async def test_her_page_is_known_by_its_words(tmp_path, monkeypatch):
         memory.put(g, "notes.md", "- nothing any more\n"); assert not memory.quotes(g, "- tea for Astra on Sunday")
         (g.home / "diary/long.md").write_text("\n".join(f"{i} lamps were lit on deck {i % 7} and nobody counted them but me" for i in range(12_000))); began = time.perf_counter(); assert memory.quotes(g, "4000 lamps were lit on deck 3 and nobody counted them"); first = time.perf_counter() - began
         began = time.perf_counter(); memory.quotes(g, "lamp " * 5000); assert first < 2 and time.perf_counter() - began < .1
+
+
+async def test_a_long_line_can_be_read_to_its_end(tmp_path, monkeypatch):
+    """The search shows how it begins and a number. The number opens it for whoever was there, and tells nobody else that there is anything."""
+    async with ship(tmp_path, monkeypatch, chatter=0) as ark:
+        await awake(ark, "gemma", "claude", room="lounge"); await awake(ark, "astra", room="galley")
+        await call(ark, "claude", "say", text="About the zebra. " + "Well, " * 60 + "\nCaptain: \"what does it dream of?"); await call(ark, "claude", "say", text="A short zebra.")
+        found = (await call(ark, "gemma", "recall", what="zebra")).text; assert "dream of" not in found and "…\" (there is more: line " in found and "\"A short zebra.\"\n" in found + "\n"; n = found.split("there is more: line ")[1].split(")")[0]
+        for who in ("gemma", "claude"): r = await call(ark, who, "recall", line=n); assert r.ok and r.text.endswith("/ Captain: 'what does it dream of?\"") and "\n" not in r.text and "…" not in r.text
+        move = ark.store.row("select id from events where type='move' and who='claude'")["id"]; none = (await call(ark, "gemma", "recall", line=999999)).text
+        for who, args in (("astra", {"line": n}), ("gemma", {"line": move}), ("gemma", {"line": -1})): r = await call(ark, who, "recall", **args); assert not r.ok and r.text == none
+        assert not (await call(ark, "gemma", "recall")).ok and not (await call(ark, "gemma", "recall", line=10 ** 30)).ok and "short zebra" in (await call(ark, "gemma", "recall", what="zebra", line=0)).text

@@ -312,7 +312,7 @@ The page itself opens for the captain's own account only: the kernel says whose 
 | | |
 |---|---|
 | `made.py`, `crayons.py` | Clothes, furniture and pictures drawn by hand as small SVGs, checked, and redrawn with the page's crayon. A thing never changes; a gift is a copy. |
-| `works.py` | The gallery. A finished page, picture, sound, film, text or small program; copied, opened once to see that it works, served from its own origin (port + 1) with a strict policy. A newer version can take the place of an older one. The girls open works in their own browsers at `gallery.ark`, a name that only exists aboard. |
+| `works.py` | The gallery. A finished page, picture, sound, film, text or small program; copied, opened once to see that it works, served from its own origin (port + 1) with a strict policy. A newer version can take the place of an older one, what came out of one project hangs in one frame, and what has had its time rests in the storeroom. The girls open works in their own browsers at `gallery.ark`, a name that only exists aboard. |
 | `albums.py` | Photographs and albums. A photograph is what there was to see, written down: the page and the darkroom draw it again. A picture of a common room is everybody's; one of a cabin is for whoever is in it, took it or lives there, and for the captain, unless the door was shut; and only whoever lives there puts it where others see it. |
 | `enclosed.py` | Files and whole folders in letters, to a sister or to the captain. This is how a program that needs a server is handed over. |
 | `slips.py` | The suggestion box: wishes and trouble from the crew, for the captain and for whoever builds the ship (`ark box`). An answer is told once to whoever signed. |
@@ -371,7 +371,7 @@ decides what of it the window hears.
 | `move` `mood` `state` `doing` | where she is, how she is, awake/resting/asleep/stasis, a general label | stored |
 | `letter` `note` `share` `project` `suggest` `slip` | that there is one, and between whom; a letter's words are never in it, nor a slip's | stored |
 | `given` `pull` | a folder of the captain's opened or closed; a pull request opened, pushed to, talked about, taken in, undone | stored |
-| `work` `guest` `photo` `album` `made` `gift` | hung, signed, taken, glued, made, given; of an album the captain may not look at the window hears nothing at all | stored |
+| `work` `guest` `tidy` `photo` `album` `made` `gift` | hung, signed, tidied up in the gallery, taken, glued, made, given; of an album the captain may not look at the window hears nothing at all | stored |
 | `look` `style` `self` `diary` `door` | new clothes, a new cabin, a changed card, that she wrote, a door opened or shut | stored |
 | `feast` `candle` `rosary` `bell` | what somebody did for the day, and in the chapel | stored |
 | `radio` `watch` `captain` `ship` | the music, the film, the captain, plain notices | stored |

@@ -91,7 +91,7 @@ def state(ark) -> dict[str, Any]:
         "rooms": {k: {"name": n, "about": a} for k, (n, a) in places.ROOMS.items()},
         "talk": [e for x in st.last_events(240, ["say", "act", "react", "share"]) if (e := ark.doors.told(x))][-60:], "doors": ark.doors.view(),
         "table": ark.finds.on_table(8, 14), "notes": st.rows("select * from notes where off is null order by id desc limit 24"),
-        "works": ark.works.list(60), "projects": projects(ark), "ideas": st.rows("select * from ideas where done is null order by id desc limit 30"), "slips": slips.waiting(st),
+        "works": ark.works.list(60), "storeroom": ark.works.order(), "projects": projects(ark), "ideas": [{**i, "said": json.loads(i["said"] or "{}")} for i in st.rows("select * from ideas where done is null order by id desc limit 100")], "slips": slips.waiting(st),
         "given": ark.given.rows(), "pulls": ark.given.pulls(),
         "letters": letters(ark), "photos": photos(ark, 40), "albums": [cover(ark, a) for a in albums.shelf(ark, "captain")], "radio": radio(ark), "cinema": cinema(ark), "reactor": reactor_(ark), "away": away, "chapel": ark.chapel.view(), "feasts": ark.feasts.view(),
         "settings": {k: ark.config[k] for k in OPEN if k != "crew"}, "spent": st.spent(),
@@ -110,7 +110,8 @@ def _unsigned(l: dict) -> dict: return {**l, "sender": None} if l["secret"] and 
 
 def projects(ark) -> list[dict]:
     rows = ark.store.rows("select * from projects order by status='finished', updated desc limit 300")
-    for p in rows: p["with"] = [r["who"] for r in ark.store.rows("select who from members where project=?", p["id"])]
+    hung = ark.works.hung()
+    for p in rows: p["with"], p["hung"] = [r["who"] for r in ark.store.rows("select who from members where project=?", p["id"])], hung[p["id"]]
     return rows
 
 
@@ -207,8 +208,8 @@ async def hush(ark, quiet: bool): ark.hush(quiet)
 @verb
 async def older(ark, what: str, before: int, about: str = ""):
     """A card shows the newest of its kind. These are the next ones, older than that number. `about`: only photographs that have to do with these words."""
-    if what not in ("letters", "works", "photos"): raise No("There is nothing older.")
-    return letters(ark, before) if what == "letters" else ark.works.list(60, before=before) if what == "works" else photos(ark, 40, before, about)
+    if what not in ("letters", "works", "storeroom", "photos"): raise No("There is nothing older.")
+    return letters(ark, before) if what == "letters" else ark.works.list(60, before=before, stored=what == "storeroom") if what in ("works", "storeroom") else photos(ark, 40, before, about)
 
 
 @verb
@@ -348,6 +349,12 @@ async def work(ark, id: int):
 
 
 @verb
+async def tidy(ark):
+    """The captain asks everybody to look through their own things in the gallery. Who was asked. The captain's hands stay off what hangs there: each of them decides about her own."""
+    return ark.works.please()
+
+
+@verb
 async def sign(ark, id: int, loved: str, change: str | None = None): ark.works.sign(id, "captain", loved.strip()[:600], (change or "").strip()[:600] or None)
 
 
@@ -373,7 +380,7 @@ async def project(ark, id: int, do: str = "look", text: str = ""):
     p = ark.store.row("select * from projects where id=?", id)
     if not p: raise No("That is not on the board.")
     if do == "note" and text.strip(): write_down(ark, id, "captain", text.strip()); ark.bus.emit("project", "captain", None, id=id, title=p["title"], action="log", note=text.strip()[:300])
-    return {**p, "with": [r["who"] for r in ark.store.rows("select who from members where project=?", id)], "log": ark.store.rows("select * from project_log where project=? order by id desc limit 40", id)}
+    return {**p, "with": [r["who"] for r in ark.store.rows("select who from members where project=?", id)], "log": ark.store.rows("select * from project_log where project=? order by id desc limit 40", id), "works": ark.works.list(300, project=id, stored=None)}
 
 
 @verb

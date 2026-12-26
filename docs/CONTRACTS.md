@@ -286,7 +286,7 @@ class Given:                                                                  # 
     async def finish(self);  async def close(self)                             # when the ship stops: `finish` before any computer goes off, because a sister's project is merged on one
 ```
 
-Every refusal is a `harbour.NotNow` with a sentence. Whoever is concerned hears of everything in her news; the captain sees it on the board. A request
+Every refusal is a `harbour.NotNow` with a sentence. A file that the captain has simply laid there exactly as it would come in is in nobody's way: git's index hears of it, the file is not touched, and `undo` leaves it lying there (`Taken.same`: how it stood in the index before). It is in the way as ever if anything of it is staged, if a file or a folder of its name comes or goes as well (on some disks `README` and `readme` are one file), if a `.gitattributes` that counts for it changes, or if git does not look at the whole folder. The way back needs the same branch in the same folder. If git was told that only since then, the undo is left to the captain. Whoever is concerned hears of everything in her news; the captain sees it on the board. A request
 that waits follows its branch: a push is in it at once, and a deleted branch withdraws it. A push that the ship has missed, because she went off or the request was settled just then, is in it as soon as she starts or it is opened again. Whoever has no right to the project any more sees nothing of it, not even in her own request.
 
 `egress.Aboard(make)` is a web application that only the proxy can call, by a pair of sockets. `ABOARD` names the two places. For `git.ark` alone a `POST` goes through, and its body
@@ -312,7 +312,12 @@ that `who` may look at. A cabin picture that a wider album would show to more pe
 class Works:
     async def hang(self, seat, path: str, title: str, note: str = "", project: int | None = None, sealed: str | None = None, instead_of: int | None = None) -> dict   # the view, and "remarks": list[str]
     def take_down(self, id, who: str) -> dict                 # only her own; the number is never given to anything else
-    def get(self, id) -> dict | None;  def list(self, limit=60, who=None) -> list[dict]
+    def get(self, id) -> dict | None;  def list(self, limit=60, who=None, before=…, project=None, stored=False) -> list[dict]      # the wall; with `stored` the storeroom, with None both
+    def tidy(self, ids, who, do, project=None) -> list[dict]  # only her own, all of them or none: "store", "hang", or "project"
+    def frames(self, who) -> list[dict]                       # what of hers takes a place of its own on the wall
+    def hung(self) -> Counter                                 # how many pieces of each project hang there, wrapped ones left out
+    def please(self) -> list[str]                             # the captain asks everybody to look through their own; who was asked
+    def order(self) -> dict                                   # {"n": how much rests in the storeroom, "broom": {"who", "ts"} | None, "asked"}
     async def look(self, id, visitor: str) -> Result          # what a visitor sees: note, text or words, a picture of it, the guestbook. Remembers the visit
     def visit(self, id, who: str) -> None                     # the same memory for somebody who looked in another way
     def sign(self, id, who, loved: str, change: str | None) -> None
@@ -322,9 +327,9 @@ class Works:
     async def line(self) -> tuple[StreamReader, StreamWriter]  # the same walls for the computers in the cabins, as http://gallery.ark (see below)
 ```
 
-A view is `id ts who project title note kind entry thumb bytes signed path wrapped sealed opens`: `kind` is `page picture sound film text program`, `thumb` a path below
+A view is `id ts who project title note kind entry thumb bytes signed stored path wrapped sealed opens`: `kind` is `page picture sound film text program`, `thumb` a path below
 `ark.paths.cache`, `signed` how many have written in the guestbook, `path` what comes after the gallery's origin (`/<id>/`), `opens` a time or `"together"`. `get` adds
-`files` and, for a text or a program, `text`. Of a wrapped work everybody but the maker sees the paper: title "a wrapped present", kind `wrapped`, no note, thumb or path;
+`files` and, for a text or a program, `text`. Of a wrapped work everybody but the maker sees the paper: title "a wrapped present", kind `wrapped`, no note, project, thumb or path;
 `get` and `list` always show it that way.
 
 Copies out of her computer with `take_out`, so a finished thing never changes. A thing is a page (`index.html` or one `.html`), a picture, a
@@ -340,6 +345,13 @@ can read what hangs here. Link to `/<id>/`, never to an address with a key.
 `instead_of` an older work of hers the new one takes over its number, its guestbook and, if she says nothing else, its card. What hung there goes to `works/<id>.<n>/`,
 where nobody comes. Everybody has to look again before she signs again, and gets a new page; the event has `again=True`. The same title twice without `instead_of` is
 refused with a sentence that explains it. `take_down` leaves the place empty and emits `work` with `action="down"`.
+
+The wall is kept tidy by asking, never by a rule. What came out of one project hangs together (`together`; on the page `frames` in `shows.js`), so ten pieces take one place. What has had its time
+rests in the storeroom (`works.stored`: since when): off the wall, but with its number, its guestbook and its visitors, and `hang` brings it back. Only whoever made it can move it. What a
+present waits for with `"together"` is what was hung for its project; a piece that was only put there does not count, and one that was moved away while a present was waiting still does (`works.hung_for`). The captain can ask,
+once in six hours, and that is a line in the news of everybody who has something on the wall. It wakes nobody. Who tidied last has the golden broom (`broom` in the store). Putting something into the
+storeroom or to its project emits `tidy` with `do`, `ids`, `title` and, if the broom goes to somebody else with it, `broom=True`. The ship says a word about it when somebody hangs something and has more
+than `FULL` places already, and `hand.py` deals a card about it now and then.
 
 For the girls the gallery is a site aboard: `http://gallery.ark/8` in the browser or with curl, under the same policy as for the captain. `egress.py` knows that one name,
 asks `works.line()` and says who is calling (`X-Visitor`, taken off whatever came in). There is no socket and no port to reach it by, it is never looked up outside, and it

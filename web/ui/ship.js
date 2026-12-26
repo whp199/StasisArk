@@ -2,7 +2,7 @@
 // events, and the verbs the captain has.
 
 const token = document.querySelector('meta[name=ark]').content;
-const LISTS = ['doors', 'table', 'notes', 'works', 'projects', 'ideas', 'slips', 'letters', 'photos', 'albums', 'spent', 'feasts', 'given', 'pulls'], STALE = new Set(['work', 'guest', 'note', 'letter', 'suggest', 'slip', 'project', 'photo', 'album', 'gift', 'share', 'given', 'pull']);
+const LISTS = ['doors', 'table', 'notes', 'works', 'storeroom', 'projects', 'ideas', 'slips', 'letters', 'photos', 'albums', 'spent', 'feasts', 'given', 'pulls'], STALE = new Set(['work', 'tidy', 'guest', 'note', 'letter', 'suggest', 'slip', 'project', 'photo', 'album', 'gift', 'share', 'given', 'pull']);
 
 export async function call(verb, args = {}) {
   let r; try { r = await fetch(`/api/${verb}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ark': token }, body: JSON.stringify(args) }); } catch { throw Object.assign(new Error('The ship does not answer.'), { away: true }); }

@@ -13,7 +13,7 @@ ROOMS: dict[str, tuple[str, str]] = {      # id: (name, what it is like)
     "library": ("the library", "Shelves saved from older ships, a lamp, a chair that is better than it looks, the letter rack, and beside it the suggestion box with its two locks."),
     "cinema": ("the cinema", "A big screen, a curtain and a blue sofa that seats four, more if nobody minds."),
     "workshop": ("the workshop", "A long bench, tools on the wall, good light, and a board with everybody's projects. Sit down anywhere and your computer is there too."),
-    "gallery": ("the gallery", "White walls, gold frames, a bench. Finished things hang here and every one of them has a guestbook."),
+    "gallery": ("the gallery", "White walls, gold frames, a bench, and a door to the storeroom. Finished things hang here and every one of them has a guestbook. Whoever tidied last has the golden broom."),
     "radio": ("the radio room", "Two turntables, a microphone, a wall of dials. The ship's music comes from here."),
     "reactor": ("the reactor", "Warm, blue and humming. The one big card that the local minds take turns on. The bunks and pods are run from the panel here."),
     "chapel": ("the chapel", "Small, old and still. Pews, a painted sky with gold stars, a window with the ark and the dove, the red lamp by the altar, and Our Lady with a stand of little candles. Voices are low in here."),

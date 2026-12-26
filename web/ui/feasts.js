@@ -58,17 +58,18 @@ export function today(app, o) {
 // ---- the wall calendar --------------------------------------------------------------------------------
 const LATE = new Set(['christmas', 'newyear', 'lucy', 'martin', 'halloween', 'fireworks', 'meteors', 'lunar', 'moon', 'stars']);
 export function almanac(app, o) {
-  const { ship, cards } = app; let days = null;
+  const { ship, cards } = app; let line = null;                          // the day the captain is writing on it. Whatever else happens on the calendar meanwhile, it stays
   return cards.show('almanac', 'The wall calendar', async function build(card) {
-    live(card, app, async c => { days = null; return build(c); }); const F = ship.S.feasts, y = +F.date.slice(0, 4), again = () => { days = null; cards.refresh(build); };
-    if (!days) { const [a, b] = await Promise.all([call('calendar', { year: y }), call('calendar', { year: y + 1 })]); days = [...a.filter(k => k.date >= F.date), ...b.filter(k => k.date < `${y + 1}${F.date.slice(4)}`)]; }
-    const own = Object.fromEntries(F.own.map(r => [`own:${r.id}`, r])), name = h('input', { maxlength: 80, required: true, placeholder: 'A day worth keeping', 'aria-label': 'What day is it' }), at = dayField('Its date');
-    const months = Map.groupBy(days, k => k.date.slice(0, 7)), write = (args, what) => async e => { e.preventDefault(); try { await tell(app, call('calendar', args())); app.toast(what); document.activeElement?.blur(); again(); } catch { /* told */ } };
+    live(card, app, build); const F = ship.S.feasts, y = +F.date.slice(0, 4), again = () => cards.refresh(build), [a, b] = await Promise.all([call('calendar', { year: y }), call('calendar', { year: y + 1 })]), days = [...a.filter(k => k.date >= F.date), ...b.filter(k => k.date < `${y + 1}${F.date.slice(4)}`)];
+    if (cards.open !== card) return;                                        // another card lies here by now, and this look would take the line along
+    const own = Object.fromEntries(F.own.map(r => [`own:${r.id}`, r]));
+    const months = Map.groupBy(days, k => k.date.slice(0, 7)), write = (args, what, done) => async e => { e.preventDefault(); try { await tell(app, call('calendar', args())); done?.(); app.toast(what); document.activeElement?.blur(); again(); } catch { /* told */ } };
+    line ??= (() => { const name = h('input', { maxlength: 80, required: true, placeholder: 'A day worth keeping', 'aria-label': 'What day is it' }), at = dayField('Its date'); return h('form', { onsubmit: write(() => ({ add: name.value, date: at.date }), 'It is on the calendar.', () => { line = null; }) }, name, h('div.row', null, at, h('button', null, 'Write it down'))); })();
     const hers = r => r && r.whom && r.whom !== 'captain' && r.whom === r.who;                       // a birthday that she chose stays where she wrote it
     const row = k => h('li', null, h('b.n', null, +k.date.slice(8)), h('span', null, h('b', null, k.name), k.date === F.date ? h('i', null, ' today') : null, h('small', null, k.line)), k.look ? h('button.tool', { type: 'button', title: 'See how the ship looks then', 'aria-label': `See how the ship looks on ${k.name}`, onclick: () => peek(app, k) }, icon('telescope', 26)) : h('span'), hers(own[k.id]) ? h('span') : h('button.tool', { type: 'button', title: own[k.id] ? 'Cross it out' : 'Leave this one out', 'aria-label': own[k.id] ? `Cross out ${k.name}` : `Leave out ${k.name}`, onclick: () => tell(app, call('calendar', own[k.id] ? { drop: own[k.id].id } : { skip: k.id })).then(again, () => {}) }, icon('close', 15)));
     return [h('p.quiet', null, 'The Church’s feasts and the world’s, by your own clock. Look through the telescope to see how the ship dresses for one of them.'), h('div.acts.tall', null, does('Birthdays aboard', 'cake', () => birthdays(app, null, { back: true }))),
       [...months].map(([m, list]) => h('section', null, h('h3', null, noon(`${m}-15`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })), h('ul.plain.almanac', null, list.map(row)))),
-      h('section', null, h('h3', null, 'Write a day on it'), h('form', { onsubmit: write(() => ({ add: name.value, date: at.date }), 'It is on the calendar.') }, name, h('div.row', null, at, h('button', null, 'Write it down')))),
+      h('section', null, h('h3', null, 'Write a day on it'), line),
       F.skipped.length ? h('section', null, h('h3', null, 'Left out on this ship'), h('div.chips', null, F.skipped.map(id => h('button', { type: 'button', title: 'Take it back in', onclick: () => tell(app, call('calendar', { skip: id, on: false })).then(again, () => {}) }, id.replace(/_/g, ' '))))) : null];
   }, o);
 }
@@ -83,14 +84,14 @@ export function dayField(label, r, required = true) {
   Object.defineProperty(el, 'date', { get: () => (day.value && month.value ? `${two(month.value)}-${two(day.value)}` : '') }); return el;
 }
 export function birthdays(app, whom, o) {
-  const { ship, cards } = app; let open = whom || null;
+  const { ship, cards } = app; let open = whom ? { id: whom } : null;          // whose birthday is being written, and the line for it
   return cards.show('birthdays', 'Birthdays aboard', function build(card) {
     live(card, app, build); const F = ship.S.feasts;
     const line = (id, s) => {
-      const me = id === 'captain', twins = s?.bodies > 1, r = F.own.find(x => x.whom === id), own = r && r.who === id && !me, field = open === id ? dayField(me ? 'Your birthday' : `${ship.whose(id)} birthday`, r) : null;
+      const me = id === 'captain', twins = s?.bodies > 1, r = F.own.find(x => x.whom === id), own = r && r.who === id && !me, field = open?.id === id ? open.field ??= dayField(me ? 'Your birthday' : `${ship.whose(id)} birthday`, r) : null;
       const give = async e => { e.preventDefault(); if (!field.date) return; try { await tell(app, call('calendar', { whom: id, date: field.date })); } catch { return; } open = null; document.activeElement?.blur(); app.toast(me ? 'They will remember it.' : `It is on the calendar, and ${ship.name(id)} will hear of it.`); cards.refresh(build); };
       return h('li', null, face(ship, id, 46), h('span', null, h('b', null, me ? 'You' : ship.name(id)), h('small', null, !r ? (me ? 'Nobody knows yet when it is.' : 'None yet.') : `${spell(r)}${me ? '' : own ? `. ${twins ? 'They chose it themselves' : 'She chose it herself'}.` : `. From ${r.who === 'captain' ? 'you' : ship.name(r.who)}.`}`)),
-        own || field ? null : h('button', { type: 'button', onclick: () => { open = id; cards.refresh(build); } }, r ? 'Change it' : me ? 'Tell them' : `Give ${twins ? 'them' : 'her'} one`), field ? h('form.row', { onsubmit: give }, field, h('button', null, me ? 'Write it down' : 'Give it')) : null);
+        own || field ? null : h('button', { type: 'button', onclick: () => { open = { id }; cards.refresh(build); } }, r ? 'Change it' : me ? 'Tell them' : `Give ${twins ? 'them' : 'her'} one`), field ? h('form.row', { onsubmit: give }, field, h('button', null, me ? 'Write it down' : 'Give it')) : null);
     };
     return [h('p', null, 'Nobody gave them a birthday, so they choose one when they like. You can give one to whoever has none yet. She will hear of it, and may keep it or move it.'), h('p.quiet', null, 'Only the day counts, nobody asks for the year.'), h('ul.plain.births', null, line('captain'), ship.S.seats.map(s => line(s.id, s)))];
   }, o);

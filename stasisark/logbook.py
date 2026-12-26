@@ -15,7 +15,7 @@ from . import albums, holidays, tunes, words
 from .harbour import HIDDEN
 
 CARDS = 3
-SEEN = ("say", "act", "share", "work", "photo", "album", "watch", "guest", "note", "gift", "candle", "feast", "project", "pull", "letter")
+SEEN = ("say", "act", "share", "work", "photo", "album", "watch", "guest", "note", "gift", "candle", "feast", "project", "pull", "letter", "tidy")
 OPENLY = {"ornament", "open", "word", "thanks", "lantern", "cake", "found", "basket", "pumpkin", "wish", "written", "slice", "candles"}      # what is done before everybody's eyes
 
 
@@ -31,7 +31,7 @@ def day(ark, date: str) -> dict[str, Any]:
     No diaries, no sealed presents, nobody else's mail, nothing from behind a shut door, and nothing from the chapel but its candles."""
     d = datetime.date.fromisoformat(date); start = lambda x: datetime.datetime.combine(x, datetime.time()).timestamp() - holidays.AHEAD.total_seconds()
     events = [e for e in ark.store.events(since=start(d), until=start(d + datetime.timedelta(1)), types=SEEN, limit=8000) if _openly(e)]
-    hung = {w["id"]: w for w in ark.works.list(9999)}
+    hung = {w["id"]: w for w in ark.works.list(9999, stored=None)}
     def told(e):
         w = hung.get(e.data.get("work") if e.type == "guest" else e.data.get("id") if e.type == "work" else None)
         if e.type == "gift": return ark.doors.told(e)
@@ -67,7 +67,7 @@ def while_away(ark, since: float) -> dict[str, Any]:
     lines = [{"date": d, "day": f"{(x := datetime.date.fromisoformat(d)):%A} {x.day} {x:%B}", "line": day_line(ark, ev)} for d, ev in days.items()]
     cards = [{"kind": "letter", "id": l["id"], "title": l["subject"], "who": None if l["secret"] else l["sender"]} for l in ark.store.rows("select * from letters where recipient='captain' and read is null and (opens is null or opens<=?) order by id desc limit 3", time.time())]
     cards += [{"kind": "pull", "id": p["id"], "title": HIDDEN.sub("", p["title"]), "who": p["who"]} for p in ark.given.pulls() if p["to"] == "captain" and p["state"] == "open" and p["updated"] >= since]
-    hung = {e.data["id"]: e for e in events if e.type == "work" and not e.data.get("action") and ark.works.get(e.data["id"])}          # each once, and only what still hangs there
+    hung = {e.data["id"]: e for e in events if e.type == "work" and not e.data.get("action") and (w := ark.works.get(e.data["id"])) and not w["stored"]}          # each once, and only what still hangs there
     cards += [{"kind": "work", "id": id, "title": e.data["title"], "who": e.who} for id, e in sorted(hung.items(), key=lambda p: -p[1].ts)]
     mine = {a["id"]: a for a in albums.shelf(ark, "captain")}
     cards += [{"kind": "album", "id": e.data["id"], "title": mine[e.data["id"]]["title"], "who": e.who} for e in reversed(events) if e.type == "album" and e.data["action"] == "made" and e.data["id"] in mine]

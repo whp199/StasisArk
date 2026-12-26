@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import collections
 import contextlib
 import random
 from contextlib import asynccontextmanager
@@ -49,7 +50,7 @@ def parts():
     async def nothing(*a, **k): return None
     async def same(item): return item
     return {"egress": SimpleNamespace(), "endpoints": SimpleNamespace(), "reactor": Reactor(), "feeds": SimpleNamespace(sources=lambda: [], expand=same), "cinema": SimpleNamespace(now=None, later=[], bill=lambda me=None: "", close=nothing),
-            "works": SimpleNamespace(list=lambda *a: [], app=lambda: None), "radio": SimpleNamespace(now=None, stations={}, tune=nothing), "computer": lambda ark, seat: Disk(), "look_glass": None}
+            "works": SimpleNamespace(list=lambda *a, **k: [], frames=lambda who: [], hung=collections.Counter, order=lambda: {"n": 0, "broom": None, "asked": None}, app=lambda: None), "radio": SimpleNamespace(now=None, stations={}, tune=nothing), "computer": lambda ark, seat: Disk(), "look_glass": None}
 
 
 @contextlib.asynccontextmanager

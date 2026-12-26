@@ -12,6 +12,7 @@ import os
 import shutil
 import tempfile
 import time
+from collections import Counter
 from html import escape
 from pathlib import Path
 from urllib.parse import quote
@@ -26,6 +27,8 @@ NAME = "gallery.ark"                    # what the girls type to open a work on 
 MOST = 64 << 20                         # bytes
 FILES = 1000
 LONG = 6000                             # letters of a text that a visitor gets to read
+FULL = 5                                # frames of one girl, before the ship says a word about it
+AGAIN = 6 * 3600                        # seconds before the captain can ask everybody once more to tidy up
 WRAPPED = "a wrapped present"
 FAMILY = {"image": "picture", "audio": "sound", "video": "film"}
 PROSE = {"", ".txt", ".md", ".markdown", ".rst", ".org", ".csv", ".json", ".log"}
@@ -91,6 +94,7 @@ class Works:
         was = self._hers(instead_of, seat.id) if instead_of is not None else None
         if not was and (same := next((w for w in st.rows("select id, title from works where who=? order by id desc", seat.id) if w["title"].lower() == title.lower()), None)):
             raise Oops(f"Number {same['id']}, \"{same['title']}\", is yours too. With instead_of: {same['id']} this one takes its place, and the guestbook stays. If both are to hang, give this one a name of its own.")
+        hung_for = was["hung_for"] if was and project is None else None
         if was and project is None: project = was["project"]
         if project is not None: self._part_of(project, seat.id)
         sealed = self._until(sealed, project)
@@ -113,7 +117,7 @@ class Works:
             if was: self._hers(id, seat.id); self._put_by(id)                       # it may have been taken down while the picture was made
             room.rename(at / str(id))
         self._keep(id, kind, shot)
-        row = dict(ts=time.time(), who=seat.id, project=project, title=title, note=note or None, kind=kind, entry=entry, thumb=f"works/{id}-small.jpg" if shot else None, sealed=sealed, bytes=sum(f.stat().st_size for f in snap.files_in(at / str(id)).values()))
+        row = dict(ts=time.time(), who=seat.id, project=project, title=title, note=note or None, kind=kind, entry=entry, thumb=f"works/{id}-small.jpg" if shot else None, sealed=sealed, bytes=sum(f.stat().st_size for f in snap.files_in(at / str(id)).values()), stored=None, hung_for=hung_for)
         if was: st.update("works", id, **row)
         else: st.insert("works", id=id, **row)
         shut = self._wrapped({"id": id, "sealed": sealed})
@@ -179,12 +183,58 @@ class Works:
         (self.cache / f"{id}-small.jpg").write_bytes(shot.small)
         (self.cache / f"{id}.txt").write_text(shot.text if kind == "page" else shot.title)
 
+    # ---- keeping it tidy ------------------------------------------------------------
+    def tidy(self, ids: list[int], who: str, do: str, project: int | None = None) -> list[dict]:
+        """Her own pieces, all of them or none: into the storeroom ("store"), back on the wall ("hang"), or to the project they belong to ("project"). In the storeroom a piece keeps its number, its guestbook and its visitors; only the wall is free again."""
+        st, all_ = self.ark.store, [self._hers(id, who) for id in dict.fromkeys(ids)]; self.unwrap()
+        if not all_: raise Oops("Which of them? Give their numbers.")
+        if do == "project":
+            if project is None: raise Oops("Which project? Give its number too. `projects` shows the board.")
+            self._part_of(project, who)
+        if do != "hang" and (shut := [w for w in all_ if self._wrapped(w)]): raise Oops(f"Number {shut[0]['id']} is still wrapped. Leave it where it hangs until it opens.")
+        done = [w for w in all_ if (w["project"] != project if do == "project" else bool(w["stored"]) == (do == "hang"))]
+        if not done: raise Oops({"store": "That rests in the storeroom already.", "hang": "That hangs on the wall already.", "project": "That belongs to this project already."}[do] if len(all_) == 1 else "All of them are where you want them already.")
+        waits = {w["project"] for w in st.rows("select * from works where sealed='together'") if self._wrapped(w)}          # a present for all of them goes on counting what was hung next to it
+        def hung(w):
+            """Where it was hung, for that is where it counts. Below zero while it counts nowhere, and nothing once it is back there: as if it had never been away."""
+            first = w["hung_for"] if w["hung_for"] is not None else (w["project"] or 0) * (1 if w["project"] in waits else -1)
+            return None if abs(first) == project else first
+        for w in done: st.update("works", w["id"], **({"project": project, "hung_for": hung(w)} if do == "project" else {"stored": time.time() if do == "store" else None}))
+        broom = do != "hang" and (self.ark.store.get("broom") or {}).get("who") != who
+        if do != "hang": st.set("broom", {"who": who, "ts": time.time()})
+        self.ark.bus.emit("tidy", who, "gallery", do=do, ids=[w["id"] for w in done], title=done[0]["title"], broom=broom or None, **({"project": st.row("select title from projects where id=?", project)["title"]} if do == "project" else {}))
+        return [self._view(self._row(w["id"]), who) for w in done]
+
+    def frames(self, who: str) -> list[dict]:
+        """What of hers takes a place of its own on the wall. What hangs together with others of its project does not."""
+        return [w for w in together(self.ark, self.list(9999))[1] if w["who"] == who]
+
+    def hung(self) -> Counter:
+        """How many pieces of each project hang on the wall. A wrapped present tells nobody where it comes from, so it is not in there."""
+        return Counter(w["project"] for w in self.ark.store.rows("select id, project, sealed from works where project is not null and stored is null") if not self._wrapped(w))
+
+    def please(self) -> list[str]:
+        """The captain asks everybody to look through what she has on the wall. It is read with her next turn or when she gets up. Nobody is woken for it, and nobody has to."""
+        now, last, c = time.time(), self.ark.store.get("tidy:asked", 0), self.ark.captain
+        if now - last < AGAIN: raise Oops(f"You asked them {words.ago(last)}. Give them a little time: whoever is asleep reads it on waking up.")
+        hers = [(s, mine) for s in self.ark.seats.values() if s.boarded and (mine := [w for w in self.list(9999, s.id) if not w["wrapped"]])]
+        if not hers: raise Oops("Nothing hangs there yet. The walls could not be any tidier.")
+        for s, mine in hers:
+            some = [f"{w['id']} \"{words.quoted(w['title'])}\"" for w in mine[:12]] + ([f"{len(mine) - 12} more"] if len(mine) > 12 else [])
+            s.news.append(f"{words.clock()} ({c.Called} asks everybody to look through their own things in the gallery, because the walls are filling up. Yours: {words.listed(some)}. In the gallery, `tidy_gallery` puts what has had its time into the storeroom, where it keeps its number and its guestbook and can still be visited, or hangs what belongs together under its project. What you would like to see up there every day stays. Nobody has to, and nobody touches what is not hers.)"); s.save()
+        self.ark.store.set("tidy:asked", now)
+        return [s.id for s, _ in hers]
+
+    def order(self) -> dict:
+        """How tidy it is: how much rests in the storeroom, who has the golden broom, and when the captain asked last."""
+        return {"n": self.ark.store.row("select count(*) n from works where stored is not null")["n"], "broom": self.ark.store.get("broom"), "asked": self.ark.store.get("tidy:asked")}
+
     # ---- wrapping -----------------------------------------------------------------
     def _wrapped(self, w: dict) -> bool: return bool(w["sealed"]) and not self.ark.store.get(f"opened:{w['id']}")
 
     def _due(self, w: dict) -> bool:
         if w["sealed"] != "together": return when(w["sealed"]) <= time.time()
-        return self._members(w["project"]) <= {r["who"] for r in self.ark.store.rows("select distinct who from works where project=?", w["project"])}
+        return self._members(w["project"]) <= {r["who"] for r in self.ark.store.rows("select distinct who from works where coalesce(hung_for, project)=?", w["project"])}          # everybody has hung hers. A piece that was only put there counts for where it was hung
 
     def unwrap(self) -> None:
         """Open every present whose moment has come. Cheap; the clock may call it as often as it likes."""
@@ -200,12 +250,13 @@ class Works:
     def _view(self, w: dict, viewer: str | None = None) -> dict:
         """What everybody may know. Of a wrapped thing that is the wrapping, except for its maker."""
         shut = self._wrapped(w)
-        out = {**w, "path": f"/{w['id']}/", "wrapped": shut, "sealed": w["sealed"] if shut else None, "opens": (w["sealed"] if w["sealed"] == "together" else when(w["sealed"])) if shut else None}
-        return out if not shut or viewer == w["who"] else {**out, "title": WRAPPED, "note": None, "kind": "wrapped", "entry": None, "path": None, "thumb": None, "bytes": 0}
+        out = {**{k: v for k, v in w.items() if k != "hung_for"}, "path": f"/{w['id']}/", "wrapped": shut, "sealed": w["sealed"] if shut else None, "opens": (w["sealed"] if w["sealed"] == "together" else when(w["sealed"])) if shut else None}
+        return out if not shut or viewer == w["who"] else {**out, "title": WRAPPED, "project": None, "note": None, "kind": "wrapped", "entry": None, "path": None, "thumb": None, "bytes": 0}
 
-    def list(self, limit: int = 60, who: str | None = None, before: int = 1 << 60) -> list[dict]:
+    def list(self, limit: int = 60, who: str | None = None, before: int = 1 << 60, project: int | None = None, stored: bool | None = False) -> list[dict]:
+        """What hangs on the wall, the highest number first. With `stored` what rests in the storeroom instead, and with None both. Of a project only what is not wrapped any more."""
         self.unwrap()
-        return [self._view(w) for w in self.ark.store.rows("select w.*, (select count(*) from guestbook where work=w.id) signed from works w where (? is null or who=?) and id<? order by id desc limit ?", who, who, before, limit)]
+        return [v for w in self.ark.store.rows("select w.*, (select count(*) from guestbook where work=w.id) signed from works w where (? is null or who=?) and (? is null or project=?) and (? is null or (stored is not null)=?) and id<? order by id desc limit ?", who, who, project, project, stored, stored, before, limit) if not (v := self._view(w))["wrapped"] or project is None]
 
     def get(self, id: int) -> dict | None:
         """One of them, with the names of its files and, for a text or a program, what it says."""
@@ -235,7 +286,10 @@ class Works:
         if shut and not mine: return Result(f"Number {id} is a present from {name(w['who'])}, still wrapped. It opens {until}. Shaking it tells you nothing.")
         if not mine: self.visit(id, visitor)
         picture, about = await self._seen(w)
-        out = [f"\"{w['title']}\", {CALLED[w['kind']]} by {'you' if mine else name(w['who'])}, hung {words.ago(w['ts'])}." + (f" The others see only the paper. It opens {until}." if shut else "")]
+        out = [f"\"{w['title']}\", {CALLED[w['kind']]} by {'you' if mine else name(w['who'])}, hung {words.ago(w['ts'])}." + (f" The others see only the paper. It opens {until}." if shut else " It rests in the storeroom now." if w["stored"] else "")]
+        if w["project"] and (p := st.row("select id, title from projects where id=?", w["project"])):
+            others = [str(x["id"]) for x in reversed(self.list(9999, project=p["id"], stored=None)) if x["id"] != id]
+            out[0] += f" It belongs to the project \"{words.quoted(p['title'])}\" (number {p['id']})" + (f", like {words.listed(others[-20:])} in here." if others else ".")
         if w["note"]: out.append(f"The card says: \"{words.quoted(w['note'])}\"")
         out.append(about)
         pages = st.rows("select * from guestbook where work=? order by id", id)
@@ -293,7 +347,9 @@ class Works:
 
     def _front(self, who: str) -> str:
         one = lambda w: f'<li value="{w["id"]}"><a href="/{w["id"]}/">{escape(w["title"])}</a>, {CALLED[w["kind"]]} by {escape(self.ark.name_of(w["who"]))}' + (f"<br>{escape(w['note'])}" if w["note"] else "")
-        return '<!doctype html><meta charset="utf-8"><title>The gallery</title><h1>The gallery</h1><ol>' + "".join(one(w) for w in self.list(200) if not w["wrapped"]) + "</ol>"
+        shown = lambda of, **how: "<ol>" + "".join(one(w) for w in of if not w["wrapped"]) + "</ol>"
+        sets, alone = together(self.ark, self.list(200)); rest = self.list(200, stored=True)
+        return '<!doctype html><meta charset="utf-8"><title>The gallery</title><h1>The gallery</h1>' + shown(alone) + "".join(f"<h2>{escape(p['title'])}</h2>{shown(of)}" for p, of in sets) + (f"<h2>In the storeroom</h2>{shown(rest)}" if rest else "")
 
     def _open(self, id: int, who: str) -> tuple[str, dict[str, Path]] | None:
         self.unwrap()
@@ -305,6 +361,14 @@ class Works:
         easel = self.cache / f"{id}.html"       # a browser would leave a bare picture in the corner
         if not easel.is_file(): easel.write_text(EASEL + IN_FRAME[w["kind"]].replace("{src}", quote(w["entry"])))
         return "easel.html", {**files, "easel.html": easel}
+
+
+def together(ark, rows: list[dict]) -> tuple[list[tuple[dict, list[dict]]], list[dict]]:
+    """What came out of one project hangs together: the projects with two or more of these in them, and everything else."""
+    sets: dict[int, list[dict]] = {}
+    for w in rows: sets.setdefault(w["project"], []).append(w)
+    known = {id: p for id, of in sets.items() if id is not None and len(of) > 1 and (p := ark.store.row("select * from projects where id=?", id))}
+    return [(p, sets[id]) for id, p in known.items()], [w for w in rows if w["project"] not in known]
 
 
 def _read(path: Path, most: int) -> str:

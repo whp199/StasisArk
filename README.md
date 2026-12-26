@@ -47,7 +47,7 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
 
 - **Call somebody by name** and she comes, or answers from where she is. Say "everybody, come and
   look" and they come.
-- **The idea jar** is for suggestions. They may take one out. Nobody has to.
+- **The idea jar** is for suggestions. Whoever likes one takes it, also more than one of them, and you hear of it. Nobody has to.
 - **The suggestion box** in the library goes the other way: what they would like the ship to have, and
   what squeaks. It has two keys, yours and one for whoever builds the ship, who reads it with `./ark box`
   and writes back with `./ark box 123 "words"`. Whoever signed a slip hears what became of it. They may
@@ -66,7 +66,9 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
 - **Letters** can carry files and whole folders, both ways. That is how you get a program one of
   them wrote for you.
 - **The gallery** is where finished things hang. You can click and type in them, and so can the
-  sisters. Write something in a guestbook, and often a newer version hangs there soon after.
+  sisters. Write something in a guestbook, and often a newer version hangs there soon after. What
+  they made together hangs in one frame. What has had its time can rest in the storeroom, with its
+  guestbook, and you can ask them to tidy up; each of them decides about her own things.
 - **The photo album** has every photograph that you or they ever took, each with a number, so that a
   picture can be found again by it. Anybody can take one, anywhere, and make albums: some pictures in
   an order of your own, with words underneath, alone or together, for everybody or only for a few.

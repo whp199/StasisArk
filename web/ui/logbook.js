@@ -14,7 +14,7 @@ const cap = t => t[0].toUpperCase() + t.slice(1), PAUSE = 900;                  
 function scenes(events) {
   const open = new Map(), all = [];
   for (const e of events) {
-    const room = ['work', 'guest'].includes(e.type) ? 'gallery' : e.type === 'pull' ? 'workshop' : e.room || 'lounge', s = open.get(room);
+    const room = ['work', 'guest', 'tidy'].includes(e.type) ? 'gallery' : e.type === 'pull' ? 'workshop' : e.room || 'lounge', s = open.get(room);
     if (s && e.ts - s.to < PAUSE) { s.events.push(e); s.to = e.ts; } else { const n = { room, from: e.ts, to: e.ts, events: [e] }; open.set(room, n); all.push(n); }
   }
   return all;
@@ -25,6 +25,7 @@ function told(ship, { type, who, data: d }) {
   const n = ship.name.bind(ship);
   switch (type) {
     case 'work': return d.action === 'down' ? `takes ${d.title === 'a wrapped present' ? d.title : `“${d.title}”`} down again.` : d.again ? `hangs a newer “${d.title}” in the place of the old one.` : d.action === 'opened' ? `looks on as “${d.title}” unwraps itself.` : d.kind === 'wrapped' ? `hangs ${d.title} in the gallery.` : `hangs “${d.title}” in the gallery.`;
+    case 'tidy': { const what = d.ids.length === 1 ? `“${d.title}”` : `${d.ids.length} pieces`; return `${d.do === 'store' ? `puts ${what} into the storeroom` : d.do === 'hang' ? `hangs ${what} on the wall again` : `puts ${what} with “${d.project}”`}${d.broom ? `, and ${ship.they(who).s ? 'gets' : 'get'} the golden broom` : ''}.`; }
     case 'guest': return `writes ${d.title ? `about “${d.title}”` : 'in a guestbook'}: “${d.loved}”${d.change ? ` And one thing to change: “${d.change}”` : ''}`;
     case 'note': return d.off ? '' : `puts a note on the fridge: “${d.text}”`;
     case 'gift': if (!d.name) return `gives ${n(d.to)} something wrapped up.`; return `gives ${n(d.to)} “${d.name}”.${d.note ? ` With it: “${d.note}”` : ''}`;
@@ -58,7 +59,7 @@ export async function logbook(app, date, o) {
   const { ship, cards } = app, all = await call('logbook'); let at = Math.max(0, all.findIndex(d => d.day === date));
   return cards.show('logbook', 'The logbook', async function build(card) {
     if (!all.length) return h('p.quiet', null, 'Nothing has happened yet. It fills by itself.');
-    const d = await call('logbook', { date: all[at].day }), turn = async n => { at = n; await cards.refresh(build); card.body.scrollTop = 0; }; card.title(d.name);
+    const d = await call('logbook', { date: all[at].day }), turn = async n => { at = Math.max(0, Math.min(all.length - 1, n)); await cards.refresh(build); card.body.scrollTop = 0; }; card.title(d.name);
     const eye = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { eye.unobserve(e.target); develop(e.target, +e.target.dataset.id); } }), { root: card.body }); card.leave = () => eye.disconnect();
     const paper = h('article.day', null, h('p.sum', null, [d.feasts.length ? `${d.feasts.join('. ')}.` : '', d.line].filter(Boolean).join(' ')), scenes(d.events).map(s => scene(app, s, c => eye.observe(c))));
     const pick = h('select', { 'aria-label': 'Which day', onchange: () => turn(+pick.value) }, all.map((x, i) => { const p = h('option', { value: i }, new Date(`${x.day}T12:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })); if (i === at) p.selected = true; return p; }));

@@ -31,12 +31,12 @@ create table if not exists shares(id integer primary key, ts real, who text, kin
 create table if not exists projects(id integer primary key, slug text unique, title text, about text, owner text, status text, created real, updated real);
 create table if not exists members(project integer, who text, primary key(project, who));
 create table if not exists project_log(id integer primary key, project integer, ts real, who text, text text);
-create table if not exists works(id integer primary key, ts real, who text, project integer, title text, note text, kind text, entry text, thumb text, sealed text, bytes integer);
+create table if not exists works(id integer primary key, ts real, who text, project integer, title text, note text, kind text, entry text, thumb text, sealed text, bytes integer, stored real, hung_for integer);          -- stored: since when it rests in the storeroom and not on the wall. hung_for: if it was put to another project since, the one it was hung for (0: none; below zero: it counts there only once it is back)
 create table if not exists guestbook(id integer primary key, work integer, ts real, who text, loved text, change text, crossed text);   -- crossed: what stood there before
 create table if not exists diary(id integer primary key, ts real, who text, day text, summary text, text text);
 create table if not exists memories(id integer primary key, ts real, who text, about text, text text, source text, sure integer, event integer, gone real);
 create table if not exists promises(id integer primary key, ts real, who text, to_whom text, text text, due text, done real);
-create table if not exists ideas(id integer primary key, ts real, who text, to_whom text, text text, taken text, done real);
+create table if not exists ideas(id integer primary key, ts real, who text, to_whom text, text text, taken text, done real, said text);          -- taken: whoever likes it, one after the other, with commas between them. said: what they say about it, as json
 create table if not exists slips(id integer primary key, ts real, who text, kind text, text text, seen real, done real);          -- who: null if she left her name off, and then ts is only the day
 create table if not exists slip_words(id integer primary key autoincrement, slip integer, ts real, by_whom text, text text, done integer, told real);          -- autoincrement: a number that was taken back never comes again, and what is told is known by it
 create table if not exists given(id integer primary key, ts real, updated real, slug text unique, name text, path text, kind text, branch text, about text, gone real);          -- a folder of the captain's, open to somebody

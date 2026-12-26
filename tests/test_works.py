@@ -7,12 +7,14 @@ import struct
 import time
 import wave
 import zlib
+from types import SimpleNamespace
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
 from stasisark import snap, words
-from stasisark.tools import Oops
+from stasisark.tools import TOOLS, Oops, tidy
+from stasisark.tools import works as _  # noqa: F401  (hangs them in TOOLS)
 from stasisark.works import Works
 
 darkroom = pytest.mark.skipif(not (shutil.which("bwrap") and any(map(shutil.which, ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser")))), reason="needs bubblewrap and Chrome")
@@ -58,7 +60,7 @@ def desk(ark, who, name, **files):
 
 
 def project(ark, owner, *others):
-    id = ark.store.insert("projects", slug="p", title="Winter windows", about="", owner=owner, status="open", created=1, updated=1)
+    id = ark.store.insert("projects", slug=f"p{ark.store.row('select count(*) n from projects')['n']}", title="Winter windows", about="", owner=owner, status="open", created=1, updated=1)
     for who in (owner, *others): ark.store.insert("members", project=id, who=who)
     return id
 
@@ -272,6 +274,125 @@ async def test_a_present_may_be_improved_under_its_paper(gallery, quick):
     day = time.strftime("%Y-%m-%dT%H:%M", time.localtime(time.time() + 86400)); await w.hang(g, path, "Surprise", sealed=day)
     r = await w.hang(g, path, "Surprise, but better", instead_of=1)
     assert r["wrapped"] and r["sealed"] == day and "urprise" not in str(told(ark)) and told(ark)[-1][2] == {"id": 1, "title": "a wrapped present", "kind": "wrapped", "again": True}
+
+
+# ---- keeping it tidy ------------------------------------------------------------------
+def hung(ark, who, *titles, project=None, sealed=None):
+    """Things that hang there already, without a computer to carry them out of."""
+    ids = [ark.store.insert("works", ts=time.time(), who=who, project=project, title=t, note="A card.", kind="text", entry="a.txt", sealed=sealed, bytes=3) for t in titles]
+    for id, t in zip(ids, titles): (ark.paths.works / str(id)).mkdir(); (ark.paths.works / f"{id}/a.txt").write_text(f"{t}!")
+    return ids
+
+
+async def use(ark, who, name, **args):
+    """What she reads after she has used it."""
+    seat, t = ark.seats[who], TOOLS[name]; seat.go = lambda room: None
+    return await t.fn(SimpleNamespace(ark=ark, seat=seat), **tidy(t, args))
+
+
+async def test_what_has_had_its_time_rests_in_the_storeroom(gallery):
+    ark, w = gallery, gallery.works; a, b, c = hung(ark, "gemma", "Ants", "Bees", "Cats"); d, = hung(ark, "qwen", "Dogs")
+    await w.look(a, "qwen"); w.sign(a, "qwen", "The third ant.")
+    assert [v["id"] for v in w.tidy([a, b, a], "gemma", "store")] == [a, b]
+    assert [v["id"] for v in w.list()] == [d, c] and [v["id"] for v in w.list(stored=True)] == [b, a] and [v["id"] for v in w.list(stored=None)] == [d, c, b, a]
+    r = await w.look(a, "astra"); assert "rests in the storeroom" in r.text and "The third ant." in r.text and "Ants!" in r.text, "nothing of it is lost, and everybody can visit it"
+    w.sign(a, "astra", "Number nine."); assert w.get(a)["signed"] == 2 and w._open(a, "captain")[0] == "a.txt"
+    assert told(ark)[0][0] == "guest" and [(e.who, e.data["do"], e.data["ids"], e.data.get("broom")) for e in ark.store.events(types=["tidy"])] == [("gemma", "store", [a, b], True)]
+    w.tidy([a], "gemma", "hang"); assert [v["id"] for v in w.list()] == [d, c, a] and w.get(a)["signed"] == 2
+    front = w._front("qwen"); assert front.index("Ants") < front.index("In the storeroom") < front.index("Bees")
+
+
+async def test_nobody_tidies_up_for_somebody_else(gallery, monkeypatch):
+    ark, w = gallery, gallery.works; mine, other = hung(ark, "gemma", "Ants", "Bees"); hers, = hung(ark, "qwen", "Dogs"); shut, = hung(ark, "gemma", "Surprise", sealed="2099-01-01T00:00")
+    def refused(*a, **k):
+        with pytest.raises(Oops) as e: w.tidy(*a, **k)
+        return str(e.value)
+    assert "so that is not for you to do" in refused([mine, hers], "gemma", "store") and len(w.list()) == 4, "all of them or none"
+    assert "number 99" in refused([99], "gemma", "store") and "Which of them" in refused([], "gemma", "store") and "hangs on the wall already" in refused([mine], "gemma", "hang")
+    assert "still wrapped" in refused([shut], "gemma", "store") and "Surprise" not in refused([shut], "gemma", "store")
+    p = project(ark, "qwen"); assert "Which project" in refused([mine], "gemma", "project") and "not part of" in refused([mine], "gemma", "project", p) and "no project 9" in refused([mine], "gemma", "project", 9)
+    w.tidy([mine], "gemma", "store"); assert "already" in refused([mine], "gemma", "store"); assert [v["id"] for v in w.tidy([mine, other], "gemma", "store")] == [other]
+    assert ark.store.get("broom")["who"] == "gemma" and w.order()["n"] == 2
+
+
+async def test_what_belongs_to_one_project_hangs_together(gallery):
+    ark, w = gallery, gallery.works; p = project(ark, "gemma", "qwen"); a, b = hung(ark, "gemma", "Ants", "Bees"); c, = hung(ark, "qwen", "Cats", project=p)
+    assert [v["id"] for v in w.frames("gemma")] == [b, a] and [v["id"] for v in w.frames("qwen")] == [c], "one alone is a frame like any other"
+    w.tidy([a], "gemma", "project", p); assert w.get(a)["project"] == p and [v["id"] for v in w.frames("gemma")] == [b] and w.frames("qwen") == []
+    assert "belongs to the project" not in (await w.look(b, "qwen")).text; assert f'It belongs to the project "Winter windows" (number {p}), like {c} in here.' in (await w.look(a, "qwen")).text
+    front = w._front("qwen"); assert front.index("Bees") < front.index("<h2>Winter windows</h2>") < front.index("Cats") < front.index("Ants")
+    w.tidy([a], "gemma", "store"); assert [v["id"] for v in w.frames("qwen")] == [c]
+
+
+async def test_a_wrapped_present_does_not_tell_where_it_comes_from(gallery):
+    ark, w = gallery, gallery.works; p = project(ark, "gemma", "qwen", "astra"); a, = hung(ark, "gemma", "For Dipsy", project=p, sealed="2099-01-01T00:00"); b, c = hung(ark, "qwen", "Cats", "Hats", project=p); hung(ark, "astra", "Also for Dipsy", project=p, sealed="2099-01-01T00:00")
+    assert w.get(a)["project"] is None and [v["project"] for v in w.list()] == [None, p, p, None] and [v["id"] for v in w.list(project=p)] == [c, b] and w.hung() == {p: 2} and [v["id"] for v in w.frames("gemma")] == [a]
+    said = [(await use(ark, "dipsy", "gallery")), (await w.look(b, "dipsy")).text, w._front("dipsy")]; assert "Together, from the project" in said[0] and f"like {c} in here" in said[1]
+    for s in said: assert "For Dipsy" not in s; assert f"{a} \"a wrapped" not in s and "In the storeroom" not in s
+    ark.store.db.execute("delete from works where id in (?, ?)", (b, c)); assert "Winter windows" not in await use(ark, "dipsy", "gallery") and "Winter windows" not in w._front("dipsy")
+
+
+async def test_a_present_for_all_of_them_waits_for_what_is_hung_and_not_for_what_is_moved(gallery, quick):
+    ark, w = gallery, gallery.works; swap, other = project(ark, "gemma", "qwen"), project(ark, "gemma", "qwen"); old, = hung(ark, "qwen", "Dogs"); gift, = hung(ark, "gemma", "Scarf", project=swap, sealed="together")
+    assert "belongs to project 1 now" in await use(ark, "qwen", "tidy_gallery", numbers=[old], do="project", project=swap) and w.get(gift)["wrapped"] and w.get(old)["project"] == swap          # and no word about a present, because nobody may know where one belongs
+    await w.hang(ark.seats["qwen"], desk(ark, "qwen", "dogs", dogs_txt="woof"), "Dogs, again", instead_of=old); assert w.get(gift)["wrapped"] and w.get(old)["project"] == swap          # a newer version of it counts for no more than the older one
+    hat, = hung(ark, "qwen", "Hat", project=other); late, = hung(ark, "gemma", "Gloves", project=other, sealed="together"); assert not w.get(late)["wrapped"]
+    third, = hung(ark, "qwen", "Socks", project=swap); assert not w.get(gift)["wrapped"]; assert w.tidy([third], "qwen", "project", other) and not w.get(gift)["wrapped"]
+    p = project(ark, "gemma", "qwen", "astra"); a, = hung(ark, "qwen", "Ribbon", project=p); g, = hung(ark, "gemma", "Bow", project=p, sealed="together"); w.tidy([a], "qwen", "project", other); hung(ark, "astra", "Star", project=p); assert not w.get(g)["wrapped"]          # she had hung hers
+    p = project(ark, "gemma", "qwen"); a, = hung(ark, "qwen", "Reed", project=p); w.tidy([a], "qwen", "project", other); g, = hung(ark, "gemma", "Mittens", project=p, sealed="together"); assert w.get(g)["wrapped"]          # that one was in the wrong place, and long gone when the present came
+    hung(ark, "qwen", "Hood", project=p); assert not w.get(g)["wrapped"]
+    for way in ([other], [other, project(ark, "qwen")]):                            # away and back again: it hangs where it was hung, as if it had never been away
+        p = project(ark, "gemma", "qwen"); a, = hung(ark, "qwen", "Kite", project=p)
+        for to in way: w.tidy([a], "qwen", "project", to)
+        g, = hung(ark, "gemma", "Scarf", project=p, sealed="together"); assert w.get(g)["wrapped"]; w.tidy([a], "qwen", "project", p); assert not w.get(g)["wrapped"]
+    p = project(ark, "gemma", "qwen"); a, = hung(ark, "qwen", "Loose"); w.tidy([a], "qwen", "project", p); g, = hung(ark, "gemma", "Cap", project=p, sealed="together"); assert w.get(g)["wrapped"]          # that was hung for no project, and only put there
+    assert "hung_for" not in w.get(a) and all("hung_for" not in v for v in w.list())
+
+
+MEANT = {                                                                           # what she says, and which of hers she means by it
+    3: [[3], ["3"], "3", 3, [3.0], ["#3"], ["№3"], ["(3)"], ["[3]"], ["`3`"], ["**3**"], ['"3"'], ["3."], ["3,"], ["03"], ["3.00"], ["3", "3"]],
+    (3, 4): [[3, 4], "3, 4", "3,4", ["3,4"], ["3 and 4"], ["3 & 4"], ["3;4"], ["3\n4"], ["3, and 4"], ["3, 4."], ["#3 and #4"], '["3", "4"]', "['3', '4']", "(3, 4)", '"3", "4"', ["3", "", "4"]],
+    (2, 3, 4): [["2-4"], "2-4", ["2 - 4"], ["2–4"], ["2 to 4"], ["2 through 4"], ["2 until 4"], ["#2-#4"], ["2-3", "4"], ["2, 3-4"], ["2-3 and 4"]],
+    (7, 6): [["6, 7"], ['"6", "7"']], tuple(range(1, 10)): ["1-9", ["1-5, 4-9"]],
+}
+UNCLEAR = (["all"], ["all except 4"], ["all but 4 and 5"], ["not 4"], ["-4"], ["1-5, no 4"], ["1-5 (no 4)"], ["1-5, no. 4"], ["1 to 5 and no 4"], ["1-5", "no 4"], ["1-3, 5-8, no 4"], ["1-3", "5-8", "no 4"], ["1, 2, 3, no 4"], ["5, 6 and no 4"], ["no 4", "1-5"], ["1-5 -4"], ["1-5, -4"], ["4 no"], ["no, 4"], ["no"], ["no 4"], ["No. 3"],
+           ["the 3 oldest"], ["5 oldest"], ["3 pieces"], ["2 pieces: 4 and 5"], ["2 pieces, all of them"], ["4 and the rest"], ["4 or 5"], ["4 stays, 5 goes"], ["number 3"], ["piece 3"], ["id: 3"], [{"number": 3}], '{"numbers": [3, 4]}', ["3 4"], ["3/4"], ["3+4"], ["5-3"], ["4.5"], ["4x"], ["4th"], ["four"], ["?"], ["5", "?"], ["1-999"], [""], [],
+           # a list with numbers of its own, and a title that has some, or is one
+           ["1. 4\n2. 5"], ["1. 4, 2. 5"], ["1: 4"], ["1) 4"], ["2 Bees 2"], ['2. "Bees 2" by Gemma, 3 days ago: a note about 5 of them'], '2 "Bees 2", 6', ['1 "Ants 3"'], ["1 Ants 2"], ["Bees 2"], ["'Bees 2', number 3"], ['6 "7"'], ["6 7"], ['6. "7" by Gemma'], ['9 "Nocturne, No. 2 (for 3 hands)!"'], '9 "Nocturne, 2, for 3 hands"', ['5 "Eels" (keep this one)'])
+
+
+async def test_how_she_says_which(gallery):
+    ark, w = gallery, gallery.works; hung(ark, "gemma", "Ants", "Bees 2", "Cats", "Dogs", "Eels", "7", "Season", "No. 3", "Nocturne, No. 2 (for 3 hands)!"); q, = hung(ark, "qwen", "Foxes"); moved = lambda: sorted(v["id"] for v in w.list(stored=True)); ark.seats["gemma"].name = "Gemma-chan"
+    async def store(said): ark.store.db.execute("update works set stored=null"); return await use(ark, "gemma", "tidy_gallery", numbers=said, do="store")
+    for ids, ways in MEANT.items():
+        for said in ways: r = await store(said); assert moved() == sorted(ids if isinstance(ids, tuple) else (ids,)), (said, r)
+    for said in UNCLEAR:
+        with pytest.raises(Oops, match="Only their numbers"): await store(said); pytest.fail(f"{said} moved {moved()}")
+        assert not moved(), said
+    for said, no in ((["8-10"], "is Qwen's"), (["99"], "number 99"), ("98,101,104", "number 98")):
+        with pytest.raises(Oops, match=no): await store(said)
+    assert not moved(); w.tidy([1], "gemma", "store")
+    ark.find_person = str.lower
+    assert "Nothing by Qwen rests in the storeroom." in await use(ark, "gemma", "gallery", whose="Qwen", storeroom=True) and "In the storeroom" not in await use(ark, "gemma", "gallery", whose="Qwen") and "rests one more" in await use(ark, "qwen", "gallery") and "Nothing of yours rests" in await use(ark, "qwen", "gallery", whose="Qwen", storeroom=True)
+    p = project(ark, "gemma"); assert "It still rests in the storeroom" in await use(ark, "gemma", "tidy_gallery", numbers=["1"], do="project", project=p) and "still" not in await use(ark, "gemma", "tidy_gallery", numbers=["2"], do="project", project=p)
+
+
+async def test_the_captain_asks_everybody_to_tidy_up(gallery):
+    ark, w = gallery, gallery.works; ark.captain.Called = "Ada, the captain,"
+    for s in ark.seats.values(): s.boarded, s.news, s.save = 1, [], lambda: None
+    ark.seats["glm"].boarded = None; hung(ark, "neon", "Still wrapped", sealed="2099-01-01T00:00")          # there is nothing to tidy about that
+    with pytest.raises(Oops, match="any tidier"): w.please()
+    hung(ark, "gemma", *(f"Thing {n}" for n in range(14))); hung(ark, "qwen", 'The "moon"'); hung(ark, "glm", "Not up yet"); rest, = hung(ark, "astra", "In the storeroom"); w.tidy([rest], "astra", "store")
+    assert set(w.please()) == {"gemma", "qwen"} and not ark.seats["astra"].news and not ark.seats["glm"].news, "only who has something on the wall"
+    line, = ark.seats["gemma"].news; assert "Ada, the captain, asks everybody" in line and '15 "Thing 13"' in line and "and 2 more" in line and "Nobody has to" in line and "\n" not in line; assert "16 \"The 'moon'\"" in ark.seats["qwen"].news[0]
+    with pytest.raises(Oops, match="You asked them just now"): w.please()
+    assert len(ark.seats["gemma"].news) == 1; ark.store.set("tidy:asked", time.time() - 7 * 3600); assert w.please()
+
+
+async def test_a_newer_one_comes_back_from_the_storeroom(gallery, quick):
+    ark, w, g = gallery, gallery.works, gallery.seats["gemma"]; path = desk(ark, "gemma", "moon", index_html=MOON)
+    await w.hang(g, path, "Moon"); w.tidy([1], "gemma", "store"); assert w.list() == []
+    r = await w.hang(g, path, "Moon", instead_of=1); assert [v["id"] for v in w.list()] == [1] and not r["stored"]
 
 
 async def test_taken_down_again(gallery, quick):

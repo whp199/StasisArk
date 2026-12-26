@@ -1,7 +1,7 @@
 // Everything on paper: letters, the idea jar, the suggestion box, the project board, the fridge, the table and what people found.
 
 import { call } from './ship.js';
-import { clock, face, h, icon, link, listed, madeThing, rich, when } from './kit.js';
+import { clock, face, h, icon, link, listed, madeThing, once, rich, when } from './kit.js';
 import { FILM } from './film.js';
 import { theirs, yours } from './harbour.js';
 import { Pad } from './pad.js';
@@ -20,6 +20,12 @@ export function older(app, what, had, n, put, more) {
   if (had.length < n) return null; const seen = new Set(had.map(x => x.id)); let at = Math.min(...seen);
   const b = h('button', { type: 'button', onclick: async () => { b.disabled = true; try { const next = await call('older', { what, before: at, ...more }); put(next.filter(x => !seen.has(x.id))); at = Math.min(at, ...next.map(x => x.id)); b.hidden = next.length < n; } catch (e) { app.toast(e.message, 'warn'); } finally { b.disabled = false; } } }, 'Older ones'); return h('p', null, b);
 }
+
+// ---- what hangs in the gallery, wherever it is shown ---------------------------------------
+export const shown = w => (w.thumb ? h('img', { src: `/thumb/${w.id}?${Math.round(w.ts)}`, alt: '', loading: 'lazy' }) : icon(w.wrapped ? 'letter' : 'frame', 70));
+export const framed = (app, w) => h('li', null, h('button.frame', { type: 'button', 'data-key': `work ${w.id}`, 'aria-label': w.title, onclick: once(() => app.open('work', w.id, { back: true })) }, shown(w)), h('b', null, w.title), h('small', null, `${app.ship.name(w.who)}, ${when(w.ts)}${w.signed ? ` · ${w.signed} in the guestbook` : ''}`));
+// Of a project that one in front which is called like it, and then the newest.
+export const foremost = (p, all) => { const main = w => !w.wrapped && w.title.trim().toLowerCase() === p.title.trim().toLowerCase(); return [...all].sort((a, b) => main(b) - main(a) || b.ts - a.ts); };
 
 // ---- letters ------------------------------------------------------------------------
 export function letters(app, o) {
@@ -75,9 +81,10 @@ export function sketch(app, to, o) {
 export function ideas(app, { to = '' } = {}, o) {
   const { ship, cards } = app;
   return cards.show('ideas', 'The idea jar', function build(card) {
-    if (!card.set) { card.set = true; relist(card, app, build); } const I = ship.S.ideas, words = h('textarea.hand', { name: 'text', rows: 3, required: true, maxlength: 2000, 'aria-label': 'Your idea', placeholder: 'What if somebody built…' });
-    return [h('p.quiet', null, 'Whoever likes an idea takes it. Nobody has to.'), h('form', { onsubmit: async e => { e.preventDefault(); const f = new FormData(e.target); try { await call('suggest', { text: f.get('text'), to: f.get('to') || null }); words.value = ''; words.blur(); app.toast(f.get('to') ? `It lies on ${ship.whose(f.get('to'))} desk.` : 'It is in the jar.'); } catch (x) { app.toast(x.message, 'warn'); } } }, words, h('div.row', null, h('label', null, 'For ', crew(ship, 'anybody', to)), h('button', null, 'Drop it in'))),
-      I.length ? h('ul.slips', null, I.map(i => h('li', null, h('p', null, i.text), h('small', null, i.taken ? `${ship.name(i.taken)} took this one.` : i.to_whom ? `for ${ship.name(i.to_whom)}, ${when(i.ts)}` : when(i.ts)), h('button.x', { type: 'button', title: 'Take it out', 'aria-label': 'Take it out', onclick: () => said(app, call('idea_away', { id: i.id }).then(() => ship.fresh(0))) }, icon('close', 14))))) : null];
+    if (!card.set) { card.set = true; relist(card, app, build); } const I = ship.S.ideas, left = I.filter(i => !i.taken), gone = I.filter(i => i.taken), took = i => { const who = i.taken.split(','), n = w => ship.name(w); return [`${listed(who.map(n))} took this one.`, ...who.filter(w => i.said?.[w]).map(w => `${n(w)}: “${i.said[w]}”`)]; };
+    const pile = L => h('ul.slips', null, L.map(i => h('li', null, h('p', null, i.text), (i.taken ? took(i) : [i.to_whom ? `for ${ship.name(i.to_whom)}, ${when(i.ts)}` : when(i.ts)]).map(t => h('small', null, t)), h('button.x', { type: 'button', title: 'Take it out', 'aria-label': 'Take it out', onclick: () => said(app, call('idea_away', { id: i.id }).then(() => ship.fresh(0))) }, icon('close', 14))))), words = h('textarea.hand', { name: 'text', rows: 3, required: true, maxlength: 2000, 'aria-label': 'Your idea', placeholder: 'What if somebody built…' });
+    return [h('p.quiet', null, ship.S.storeroom ? 'Whoever likes an idea takes it, and more than one of them can take the same. Nobody has to.' : 'Whoever likes an idea takes it. Nobody has to.'), h('form', { onsubmit: async e => { e.preventDefault(); const f = new FormData(e.target); try { await call('suggest', { text: f.get('text'), to: f.get('to') || null }); words.value = ''; words.blur(); app.toast(f.get('to') ? `It lies on ${ship.whose(f.get('to'))} desk.` : 'It is in the jar.'); } catch (x) { app.toast(x.message, 'warn'); } } }, words, h('div.row', null, h('label', null, 'For ', crew(ship, 'anybody', to)), h('button', null, 'Drop it in'))),
+      left.length ? pile(left) : null, gone.length ? h('details', { open: card.body.querySelector('details')?.open ?? !left.length }, h('summary', null, `Taken, ${gone.length}`), pile(gone)) : null];
   }, o);
 }
 
@@ -108,15 +115,15 @@ export function slips(app, o) {
 export function projects(app, o) {
   const { ship, cards } = app;
   return cards.show('projects', 'The project board', function build(card) {
-    if (!card.set) { card.set = true; relist(card, app, build); } const P = ship.S.projects, open = card.body.querySelector('details.done')?.open;
-    return [yours(app, open), h('section', null, ship.S.given ? h('h3', null, 'Theirs') : null, P.length ? h('ul.plain', null, P.map(p => h('li', null, h('button.project', { type: 'button', onclick: () => project(app, p.id, { back: true }) }, h('span.crew', null, [...new Set([p.owner, ...p.with])].slice(0, 4).map(w => face(ship, w, 32))), h('span', null, h('b', null, p.title), h('small', null, `${{ paused: 'paused', finished: 'finished' }[p.status] || 'going on'}, ${when(p.updated)}`)))))) : h('p.quiet', null, ship.S.given ? 'None yet. They decide for themselves when something is worth a project.' : 'The board is empty. They decide for themselves when something is worth a project.'), h('p.after', null, h('button', { type: 'button', onclick: () => ideas(app, {}, { back: true }) }, icon('idea', 24), 'You have an idea?')))];
+    if (!card.set) { card.set = true; relist(card, app, build); } const P = ship.S.projects, open = card.body.querySelector('details.done')?.open, pieces = p => { const n = p.hung ?? ship.S.works.filter(w => w.project === p.id && !w.wrapped).length; return n ? ` · ${n} in the gallery` : ''; };
+    return [yours(app, open), h('section', null, ship.S.given ? h('h3', null, 'Theirs') : null, P.length ? h('ul.plain', null, P.map(p => h('li', null, h('button.project', { type: 'button', onclick: () => project(app, p.id, { back: true }) }, h('span.crew', null, [...new Set([p.owner, ...p.with])].slice(0, 4).map(w => face(ship, w, 32))), h('span', null, h('b', null, p.title), h('small', null, `${{ paused: 'paused', finished: 'finished' }[p.status] || 'going on'}, ${when(p.updated)}${pieces(p)}`)))))) : h('p.quiet', null, ship.S.given ? 'None yet. They decide for themselves when something is worth a project.' : 'The board is empty. They decide for themselves when something is worth a project.'), h('p.after', null, h('button', { type: 'button', onclick: () => ideas(app, {}, { back: true }) }, icon('idea', 24), 'You have an idea?')))];
   }, o);
 }
 export function project(app, id, o) {
-  const { ship, cards } = app;
+  const { ship, cards } = app, writing = card => card.body.contains(card.pen) && (!!card.pen.value || card.pen === document.activeElement);          // nobody takes a note out of the captain's hand, not even one that was begun a moment ago
   return cards.show(`project:${id}`, 'A project', async function build(card) {
-    const p = await call('project', { id }); card.title(p.title); if (!card.set) { card.set = true; card.hear(ev => { const l = card.body.querySelector('form.row input'); if (ev.type === 'project' && ev.data.id === id && document.activeElement !== l && !l?.value) cards.refresh(build); const P = card.body.querySelector('.theirs'); if (ev.type === 'lists' && P && !P.contains(document.activeElement)) P.replaceWith(theirs(app, id)); }); } const line = h('input', { type: 'text', maxlength: 300, 'aria-label': 'A note for them', placeholder: 'Leave them a note…' });
-    return [h('p', null, p.about), h('p.quiet', null, `${listed([...new Set([p.owner, ...p.with])].map(w => ship.name(w)))}. ${{ paused: 'Paused for now.', finished: 'Finished.' }[p.status] || 'Going on.'}`), theirs(app, id), h('form.row', { onsubmit: async e => { e.preventDefault(); if (!line.value.trim()) return; try { await call('project', { id, do: 'note', text: line.value }); line.blur(); cards.refresh(build); } catch (x) { app.toast(x.message, 'warn'); } } }, line, h('button', null, 'Pin it')), h('ol.log2', null, p.log.map(l => h('li', null, face(ship, l.who, 30), h('div', null, h('small', null, `${ship.name(l.who)}, ${when(l.ts)}`), rich(l.text)))))];
+    const p = await call('project', { id }); if (writing(card)) { card.stale = true; return null; } card.title(p.title); if (!card.set) { card.set = true; card.hear(ev => { const mine = ev.type === 'project' && ev.data.id === id; if (mine && !writing(card)) cards.refresh(build); else if (mine || ['work', 'tidy'].includes(ev.type)) card.stale = true; const P = card.body.querySelector('.theirs'); if (ev.type === 'lists' && P && !P.contains(document.activeElement)) P.replaceWith(theirs(app, id)); if (ev.type === 'lists' && card.stale && !writing(card)) { card.stale = false; cards.refresh(build); } }); } const known = [...(o?.mine || []), ...ship.S.works.filter(w => w.project === id && !w.wrapped)], made = foremost(p, p.works || [...new Map(known.map(w => [w.id, w])).values()]), up = made.filter(w => !w.stored), rest = made.filter(w => w.stored), pieces = of => h('ul.wall.small', null, of.map(w => framed(app, w))), line = card.pen = h('input', { type: 'text', maxlength: 300, 'aria-label': 'A note for them', placeholder: 'Leave them a note…' });
+    return [h('p', null, p.about), h('p.quiet', null, `${listed([...new Set([p.owner, ...p.with])].map(w => ship.name(w)))}. ${{ paused: 'Paused for now.', finished: 'Finished.' }[p.status] || 'Going on.'}`), up.length ? h('section', null, h('h3', null, 'What they have made of it'), pieces(up)) : null, rest.length ? h('details.stored', { open: card.body.querySelector('details.stored')?.open ?? !up.length }, h('summary', null, `In the storeroom, ${rest.length}`), pieces(rest)) : null, theirs(app, id), h('form.row', { onsubmit: async e => { e.preventDefault(); if (!line.value.trim()) return; try { await call('project', { id, do: 'note', text: line.value }); line.value = ''; line.blur(); cards.refresh(build); } catch (x) { app.toast(x.message, 'warn'); } } }, line, h('button', null, 'Pin it')), h('ol.log2', null, p.log.map(l => h('li', null, face(ship, l.who, 30), h('div', null, h('small', null, `${ship.name(l.who)}, ${when(l.ts)}`), rich(l.text)))))];
   }, o);
 }
 

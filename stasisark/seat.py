@@ -322,6 +322,7 @@ class Seat:
         elif ev.type == "work" and d.get("again"): line = f"(A small bell: {who} put a newer \"{d['title']}\" in the place of the old one in the gallery. It is still number {d['id']}.)"
         elif ev.type == "work" and not d.get("action"): line = f"(A small bell: {who} hung \"{d['title']}\" in the gallery. It is number {d['id']}.)"
         elif ev.type == "work" and d.get("action") == "opened": line = f"(A present in the gallery unwraps itself: \"{d['title']}\" by {who}. It is number {d['id']}.)"
+        elif ev.type == "tidy" and d.get("broom"): line = f"(A small bell: {who} {'has' if s else 'have'} tidied up in the gallery, and the golden broom is {self.ark.seats[ev.who].they.hers if ev.who in self.ark.seats else 'theirs'} now.)"
         elif ev.type == "guest" and self.ark.maker_of(d["work"]) == self.id: line = f"({who} {'crossed out a line' if d.get('again') else 'wrote'} in the guestbook of your work number {d['work']}{' and wrote instead' if d.get('again') else ''}: \"{d['loved']}\"" + (f" One thing they would change: \"{d['change']}\"" if d.get("change") else "") + ")"
         elif ev.type == "gift" and d["to"] == self.id: line = f"({who} gives you a present: \"{d['name']}\", {KINDS[d['kind']].about}, made by hand. It is in your chest as number {d['id']}." + (f" With it: \"{d['note']}\"" if d.get("note") else "") + ")"
         elif ev.type == "gift" and near: line = f"({who} gives {self.ark.name_of(d['to'])} something wrapped up.)"

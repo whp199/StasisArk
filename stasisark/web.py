@@ -27,7 +27,7 @@ from typing import Any, Awaitable, Callable
 from aiohttp import web
 from aiohttp.helpers import content_disposition_header
 
-from . import __version__, albums, crayons, holidays, logbook, made, mcp, memory, mirror, places, prayers, slips, words
+from . import __version__, albums, crayons, holidays, keepsakes, logbook, made, mcp, memory, mirror, places, prayers, slips, snap, words
 from . import patterns as cuts
 from . import play as plays
 from .bus import HALF
@@ -381,6 +381,15 @@ async def enough(ark, id: int): await ark.play.stop(id)
 async def tidy(ark):
     """The captain asks everybody to look through their own things in the gallery. Who was asked. The captain's hands stay off what hangs there: each of them decides about her own."""
     return ark.works.please()
+
+
+@verb
+async def keep(ark, id: int):
+    """A copy of it into the captain's own folder, where it opens without the ship (keepsakes.py)."""
+    w = ark.works.get(id)
+    if not w or w["wrapped"]: raise No("That frame is empty.")
+    try: return await asyncio.to_thread(keepsakes.keep, snap.files_in(ark.paths.works / str(id)), w["entry"], w["kind"], w["title"], ark.name_of(w["who"]))
+    except OSError as e: raise No(f"The copy could not be written: {e.strerror or e}.")
 
 
 @verb

@@ -102,7 +102,8 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
   the page it serves, whether it is ten lines of Python or a project of Godot or Node. So does a program
   that came in a letter, and a piece of code between somebody's words. Write something in a guestbook, and often a newer version hangs there soon after. What
   they made together hangs in one frame. What has had its time can rest in the storeroom, with its
-  guestbook, and you can ask them to tidy up; each of them decides about her own things.
+  guestbook, and you can ask them to tidy up; each of them decides about her own things. "Keep a copy"
+  puts a piece into `Documents/StasisArk keepsakes`, where it opens without the ship.
 - **The photo album** has every photograph that you or they ever took, each with a number, so that a
   picture can be found again by it. Anybody can take one, anywhere, and make albums: some pictures in
   an order of your own, with words underneath, alone or together, for everybody or only for a few.

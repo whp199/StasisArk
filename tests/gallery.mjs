@@ -58,6 +58,11 @@ const tests = {
     app.hear({ type: 'play', data: { id: 5, n: 2, rows: { 1: [['Aye', '#7fc97f', '', 1]] }, past: [row('gone')], at: [0, 1, true], over: 2 } }); app.hear({ type: 'play', data: { id: 4, n: 3, rows: { 1: row('of another') } } }); assert.match(tty.textContent, /gone.*Aye/); assert.match(body(app).textContent, /ended with an error \(2\)/); assert.doesNotMatch(tty.textContent, /another/);
     await button(app, /^Put it away$/).fire('click'); await soon(); assert.deepEqual(app.did.find(d => d[0] === 'enough')[1], { id: 5 }); assert.equal(body(app).querySelector('pre.work').textContent, 'Once.');
   },
+  async 'a copy to keep, and where it lies'() {
+    const app = aboard({ reply: (v, { id }) => (v === 'work' ? { ...HERS[0], id, kind: 'page', path: '/9/', guests: [] } : { at: '~/Documents/x, by Gemma', open: 'Open me.html', again: false }) }); await work(app, 9);
+    await button(app, /^Keep a copy$/).fire('click'); await soon(); assert.deepEqual(app.did.find(d => d[0] === 'keep')[1], { id: 9 }); assert.match(body(app).textContent, /yours now, in ~\/Documents\/x, by Gemma\. To see it, open “Open me.html”/); assert.ok(!button(app, /^Keep a copy$/));
+    app.hear({ type: 'work', data: { id: 9, again: true } }); await soon(); await soon(); assert.ok(button(app, /^Keep a copy$/), 'a newer one hangs there now');
+  },
   async 'what is leafed to finds its place in the frame'() {
     const many = Array.from({ length: 60 }, (_, i) => piece(100 + i, 'qwen', `No. ${100 + i}`, i === 5 ? { project: 1 } : {})).reverse(), app = aboard({ works: many, reply: () => [piece(9, 'gemma', 'Ants'), piece(8, 'gemma', 'My lantern', { project: 1 })] });
     await gallery(app); assert.equal(names(app).length, 60); await button(app, /^Older ones$/).fire('click'); await soon(); assert.deepEqual(app.did, [['older', { what: 'works', before: 100 }]]); assert.equal(names(app).length, 61, 'sixty, one of them two pieces now, and one more'); assert.ok(names(app).includes('The Lantern Walk')); assert.ok(!names(app).includes('My lantern'));

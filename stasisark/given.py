@@ -27,6 +27,7 @@ import tempfile
 import threading
 import time
 from collections import defaultdict
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
@@ -575,7 +576,7 @@ class Given:
             new = self._view(p)["fresh"]; st.update("pulls", id, seen=time.time()); p = self.pull_row(id)
             if new: self._emit("given", do="seen", live=True)                        # another window still says that something new is there
         taken = json.loads(p["taken"]) if p["taken"] else None
-        out = self._view(p) | {"text": p["text"] or "", "tip": p["tip"], "talk": self.talk(id), "lost": False, "taken": taken and taken | {"at": _short(Path(taken["at"])) if taken["at"] else ""}, "can_undo": False, "command": "", "commits": [], "more": 0, "files": [], "diff": "", "fits": True, "collides": [], "behind": 0, "in_already": False, "stirs": [], "whole": p["files"], "goes": 0, "passing": [], "base": "", "why": ""}
+        out = self._view(p) | {"text": p["text"] or "", "tip": p["tip"], "talk": self.talk(id), "lost": False, "taken": taken and {k: v for k, v in taken.items() if k != "same"} | {"at": _short(Path(taken["at"])) if taken["at"] else ""}, "can_undo": False, "command": "", "commits": [], "more": 0, "files": [], "diff": "", "fits": True, "collides": [], "behind": 0, "in_already": False, "stirs": [], "whole": p["files"], "goes": 0, "passing": [], "base": "", "why": ""}
         if p["project"]: d = json.loads(p["data"] or "{}"); return out | {"files": d.get("files", []), "diff": d.get("diff", "")}
         g = next((g for g in self._rows() if g["id"] == p["given"]), None)
         if not g or who != "captain" and who not in g["to"]: return out | {"why": self._over(p, who)}          # what is around her changes is the captain's, and as it is now
@@ -669,7 +670,7 @@ class Given:
         if tip and tip != p["tip"]: raise NotNow(f"{self.ark.name_of(p['who'])} has pushed something new since you looked. Have a look at that first; nothing is taken in yet.")
         message = f"{p['title']}\n\n{p['text'] or ''}".strip() + f"\n\nPull request {p['id']} by {self.ark.name_of(p['who'])}, on the StasisArk" + (f", taken in by {name}" if who != "captain" else "")
         taken = await (self.harbour.take(b, p["tip"], words=message, by=name, still=may, seen=base) if do == "take" else self.harbour.as_branch(b, p["tip"], p["branch"], seen=base))
-        done = {k: str(getattr(taken, k)) for k in taken.__slots__}
+        done = {k: v for k, v in asdict(taken).items() if k != "same" or v}          # an earlier ship knows nothing of that one
         if done["was"]: self.ark.store.update("pulls", p["id"], data=json.dumps({"base": done["was"]}))          # what it has brought is what is new since there, and their branch may have moved after it was measured
         self._settle(p, "taken", who, done)
         if text: self._write(p, who, text, quiet=True)

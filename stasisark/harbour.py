@@ -174,6 +174,7 @@ class Taken:
     was: str
     into: str
     at: str
+    same: dict[str, str] = field(default_factory=dict)      # the files that lay there already as they came in, and how they stood in the index before: mode and blob. Whoever undoes it leaves them where they are
 
 
 # ---- git, and what it says ----------------------------------------------------------------
@@ -379,7 +380,7 @@ class _Theirs:
 
     def __init__(self, top: str | Path, note: Path):
         self.top, self.off, self.woven, self.note = os.path.realpath(top), {}, set(), note
-        self.struck = self.began = self.torn = False                                # was the last git killed, has it written into the folder, and does something of that still lie there?
+        self.struck = self.began = self.staged = self.torn = False                  # was the last git killed, has it written into the folder, has the index heard of what lies there already, and does something of that still lie there?
         try: here, self.own, self.common, self.objects = self.paths("--show-toplevel", "--absolute-git-dir", "--git-common-dir", "--git-path", "objects")
         except (_Refused, ValueError): here = ""
         if here != self.top: raise NotNow(AWAY)
@@ -480,6 +481,54 @@ class _Theirs:
         """The commit at which another repository in the project is checked out, or "". Taking something in leaves its folder alone, so on the way back it may still lie there as it was."""
         return self("rev-parse", "-q", "--verify", "HEAD", at=at, fine=(0, 1, 128)).decode().strip() if os.path.lexists(f"{at}/.git") else ""
 
+    def already(self, at: str, changes: list[tuple[str, str, str, str]], rows: list[tuple[str, str]]) -> list[str]:
+        """The files that lie there exactly as they would come in. Nobody has to touch them, so they are in nobody's way. That goes only for what the captain has simply laid there: nothing of it is staged, nothing else of its name comes or goes, the rules for line ends stay as they are, and git looks at all of that folder. Everything else is in the way, as anything is that stands in no commit."""
+        xy, kind, names, there, one = {p: xy for xy, p in rows}, _kinds(at), {p for *_, p in changes}, {}, defaultdict(int); roads = {q for p in names for q in _above(p)}
+        def self_(f: str) -> tuple[int, int] | None:
+            with contextlib.suppress(OSError, ValueError): st = os.lstat(f); return st.st_dev, st.st_ino
+        for q in names | roads: one[self_(f"{at}/{q}")] += 1
+        def twice(q: str) -> bool:
+            """Does it answer to another name as well? On a disk that does not tell README from readme, or two ways to write an ü, what comes may be the very file that goes."""
+            up, _, name = f"{at}/{q}".rpartition("/"); me = self_(f"{at}/{q}"); return one[me] > 1 or name != name.swapcase() and self_(f"{up}/{name.swapcase()}") == me
+        @functools.cache
+        def folder(q: str) -> bool: return kind(q) == stat.S_IFDIR and not twice(q) and not os.path.lexists(f"{at}/{q}/.git")
+        for old, now, blob, p in changes:
+            if now == NONE or xy.get(p, "??" if old == NONE else "") not in ("??", " M") or p in roads or not names.isdisjoint(_above(p)) or re.search(r'^"|[\r\n]', p): continue
+            with contextlib.suppress(OSError):                                          # a name that the disk cannot have is told of further down
+                if all(map(folder, _above(p))) and kind(p) == stat.S_IFREG and now == ("100755" if os.lstat(f"{at}/{p}").st_mode & 0o100 else "100644") and not twice(p): there[p] = blob
+        if not there or self.unseen(at, there): return []
+        said = self("hash-object", "--stdin-paths", at=at, say=b"".join(os.fsencode(f"{p}\n") for p in there), fine=(0, 128)).decode().split()          # as git would keep it, line ends and all
+        alike = [p for (p, blob), got in zip(there.items(), said) if got == blob]; rules = {p.rpartition("/")[0] for p in names.difference(alike) | {p for p, x in xy.items() if x[1] == "D"} if p.rpartition("/")[2] == ".gitattributes"}
+        return [p for p in alike if rules.isdisjoint(("", *_above(p)))]
+
+    def unseen(self, at: str, names: Iterable[str]) -> list[str]:
+        """At which of these does git not look, or not always? Where only a part of the project is checked out it takes away whatever it knows outside of that part, and it can be told to look away from a single file."""
+        if self("config", "--type=bool", "--get", "core.sparseCheckout", at=at, fine=(0, 1)).strip() == b"true": return sorted(names)
+        return sorted({os.fsdecode(x[2:]) for x in self("ls-files", "-v", "-z", at=at).split(b"\0") if x and x[:1] != b"H"}.intersection(names))
+
+    def index(self, at: str, names: Iterable[str], to: str) -> dict[str, str]:
+        """How these files stand in the index: mode and blob, all of it zeros if they do not, and None if something else stands there above or below one of them. Written over that, it would be gone."""
+        if not (out := dict.fromkeys(names, f"{NONE} {'0' * len(to)}")): return out
+        roads = {q for p in out for q in _above(p)}
+        for head, _, p in (os.fsdecode(x).partition("\t") for x in self("ls-files", "-s", "-z", at=at).split(b"\0")):
+            if p in out: out[p] = out[p] and head.rpartition(" ")[0]
+            elif p in roads: out |= {q: None for q in out if q.startswith(f"{p}/")}
+            else: out |= {q: None for q in _above(p) if q in out}
+        return out
+
+    def stage(self, at: str, lines: dict[str, str]) -> None:
+        """Only the index hears of it. The files are not touched, whatever is in them."""
+        if lines: self("update-index", "-z", "--index-info", at=at, say=b"".join(os.fsencode(f"{line}\t{p}\0") for p, line in lines.items())); self("update-index", "--refresh", at=at, fine=(0, 1))
+
+    @contextlib.contextmanager
+    def around(self, was: str, to: str, same: Iterable[str], near: dict[str, str] = {}):
+        """Where git starts from if it is not to look at some of the files: as if those had always been what they are going to be. And where it finds that."""
+        if not same: yield was, near; return
+        with tempfile.TemporaryDirectory(prefix="ark-") as room:
+            os.mkdir(f"{room}/objects"); env = {"GIT_INDEX_FILE": f"{room}/index", "GIT_OBJECT_DIRECTORY": f"{room}/objects", "GIT_ALTERNATE_OBJECT_DIRECTORIES": _listed(self.objects)}; quiet = "-c", "core.splitIndex=false"
+            self(*quiet, "read-tree", was, **env); self(*quiet, "update-index", "-z", "--index-info", say=b"".join(os.fsencode(f"{now} {blob}\t{p}\0") for _, now, blob, p in self.changes(was, to, **near) if p in same), **env)
+            yield self(*quiet, "write-tree", "--missing-ok", **env).decode().strip(), {"GIT_ALTERNATE_OBJECT_DIRECTORIES": ":".join((_listed(f"{room}/objects"), *near.values()))}
+
     def steering(self, at: str) -> set[str]:
         """The files in this folder from which the captain's git takes its settings, and the folders on the way there: their config may include one of the project's, and in a project of dotfiles it is their own.
         If one of them changed half way, git would go on as somebody else wants it: with other programs, or not at all, so that nothing could be put back."""
@@ -500,14 +549,20 @@ class _Theirs:
         if woven := [p for p, by in ((os.fsdecode(p), os.fsdecode(by)) for p, by in zip(said[::3], said[2::3])) if by in self.woven and (itself(p) if by == "lfs" else p in comes)]:
             raise NotNow(f"{_some(woven)} would have to go through a program on the way into the project's folder (a filter in the settings of git), and the ship starts none. {by_hand}")
 
-    def clear(self, at: str, changes: list[tuple[str, str, str, str]], was: str, to: str, room: str, near: dict[str, str], by_hand: str = BY_HAND) -> None:
-        """NotNow if a single byte would be touched that is not in a commit, or if git could not finish what it begins."""
+    def clear(self, at: str, changes: list[tuple[str, str, str, str]], was: str, to: str, room: str, near: dict[str, str], by_hand: str = BY_HAND, back: dict[str, str] = {}) -> dict[str, tuple[str, str]]:
+        """NotNow if a single byte would be touched that is not in a commit, or if git could not finish what it begins. Returns the files that nobody has to touch, and how they stand in the index now and then: they lie there already as they will be. Or, on the way `back`, as they lay there before any of it."""
         rows = [(os.fsdecode(r[:2]), os.fsdecode(r[3:])) for r in self("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=no", "--ignore-submodules=dirty", at=at).split(b"\0") if r]
         if any("U" in xy or xy in ("AA", "DD") for xy, _ in rows): raise NotNow("There are conflicts in the project's folder that nobody has settled yet. When they are, this works.")
         comes, all_of_it = {p for _, now, _, p in changes if now != NONE}, {p for *_, p in changes}
         self.filters(at, comes, all_of_it, by_hand)                                     # before the changes, because without its filter a picture of git-lfs can look like one
+        alike, clean, back = set(self.already(at, changes, rows)), all_of_it - {p for _, p in rows}, {p: line for p, line in back.items() if os.path.lexists(f"{at}/{p}")}
+        if back and (away := self.unseen(at, back)): raise NotNow(f"{_some(away)} lay there before it came in and would stay there. But since then git was told not to look at the whole folder any more, and then the ship cannot promise that. Nothing was touched. {by_hand}")
+        will = {p: f"{now} {blob}" for _, now, blob, p in changes if p in alike} | {p: line for p, line in back.items() if p in clean}
+        same = {p: (now, will[p]) for p, now in self.index(at, will, to).items()}
+        changes = [c for c in changes if c[3] not in same]; all_of_it -= set(same)
         roads, there = {q for p in comes for q in _above(p)}, {p for old, now, blob, p in changes if old == now == "160000" and (" M", p) in rows and self.library(f"{at}/{p}") == blob}
-        if mine := [p for _, p in rows if p not in there and (p in all_of_it or p in roads or any(q in comes for q in _above(p)))]: raise NotNow(_dirty(mine))
+        if mine := [p for _, p in rows if p not in there and p not in same and (p in all_of_it or p in roads or any(q in comes for q in _above(p)))]: raise NotNow(_dirty(mine))          # `comes` is still all that comes, also what lies there already: a file and a folder of one name cannot stand in the index together
+        if any(now is None for now, _ in same.values()): raise NotNow(MOVED)
         if steers := sorted(all_of_it & self.steering(at)): raise NotNow(f"The captain's git takes its own settings from {_some(steers)}, so the ship does not change that while git is at work. {by_hand}")
         self.way(at, changes); kind = _kinds(at)
         for d in {next((q for q in reversed(_above(p)) if kind(q) == stat.S_IFDIR), "") for *_, p in changes}:
@@ -516,7 +571,8 @@ class _Theirs:
         index, copy = self.paths("--git-path", "index", at=at)[0], f"{room}/index"
         if not os.path.exists(index): raise NotNow("The files of the project are not in its folder yet (nothing is checked out), so nothing can be changed there.")
         shutil.copyfile(index, copy); self("-c", "core.splitIndex=false", "update-index", "-q", "--refresh", at=at, fine=(0, 1), GIT_INDEX_FILE=copy)
-        self.turn(at, was, to, "-n", GIT_INDEX_FILE=copy, **near)
+        with self.around(was, to, same, near) as (start, near): self.turn(at, start, to, "-n", GIT_INDEX_FILE=copy, **near)
+        return same
 
     # ---- changing something: all of it or nothing ----
     def unpack(self, room: str, *how: str) -> dict[str, str]:
@@ -543,20 +599,20 @@ class _Theirs:
         except BaseException: back(); raise
         return back
 
-    def move(self, ref: str, was: str, to: str, why: str, at: str = "", changes: list = []) -> None:
-        """The branch, and the files where it is checked out: both or neither."""
-        try: self._both(ref, was, to, why, at, changes)
+    def move(self, ref: str, was: str, to: str, why: str, at: str = "", changes: list = [], same: dict[str, tuple[str, str]] = {}) -> None:
+        """The branch, and the files where it is checked out: both or neither. What lies there already as it will be (`same`) is only written into the index."""
+        try: self._both(ref, was, to, why, at, [c for c in changes if c[3] not in same], same)
         except BaseException:
             if self.mend(): return
             if self.torn: raise NotNow(TORN) from None
             raise
         self.note.unlink(missing_ok=True)
 
-    def _both(self, ref: str, was: str, to: str, why: str, at: str, changes: list) -> None:
+    def _both(self, ref: str, was: str, to: str, why: str, at: str, changes: list, same: dict[str, tuple[str, str]]) -> None:
         """git holds the branch while the files change, and lets go of it when they are there. The ship may be ended at any moment of this: what has begun goes on without it. And in case git is ended too, there is a note of what it was at."""
         step = b"update " + os.fsencode(ref) + f"\0{to}\0{was}\0".encode() if to.strip("0") else b"delete " + os.fsencode(ref) + f"\0{was}\0".encode()
-        plan = [self.common, *(self.paths("--absolute-git-dir", at=at) if at else [""]), ref, was, to, at, self.way(at, changes) if at else []]
-        with open(self.note, "w") as note, subprocess.Popen(["git", "-C", at or self.top, "update-ref", "--stdin", "-z", "-m", why], stdin=PIPE, stdout=PIPE, stderr=PIPE, bufsize=0, env=_as_captain(at or self.top, self.off), pass_fds=(note.fileno(),), start_new_session=True) as p:
+        plan = [self.common, *(self.paths("--absolute-git-dir", at=at) if at else [""]), ref, was, to, at, self.way(at, changes) if at else [], same]
+        with self.around(was, to, same) as (start, near), open(self.note, "w") as note, subprocess.Popen(["git", "-C", at or self.top, "update-ref", "--stdin", "-z", "-m", why], stdin=PIPE, stdout=PIPE, stderr=PIPE, bufsize=0, env=_as_captain(at or self.top, self.off), pass_fds=(note.fileno(),), start_new_session=True) as p:
             fcntl.flock(note, fcntl.LOCK_EX); json.dump(plan, note); note.flush(); os.fsync(note.fileno())          # as long as this git lives the note is taken
             def heard(words: bytes = b"") -> bool:
                 with contextlib.suppress(OSError):
@@ -566,10 +622,11 @@ class _Theirs:
             if not heard(b"start\0") or not heard(step + b"prepare\0"):
                 no = self.refused("update-ref", p.stderr.read()); raise NotNow(MOVED) if isinstance(no, _Refused) and re.search("but expected|already exists", no.words) else no
             if list(self.where(ref).values()) != ([at] if at else []): raise NotNow(MOVED)
-            if at and changes:
-                self("update-index", "--refresh", at=at, fine=(0, 1)); self.way(at, changes); self.began = True          # once more, because the captain goes on working while all this happens
-                self.turn(at, was, to, then=p.stdin)
-            if not heard(b"" if at and changes else b"commit\0"): raise _Refused("update-ref", b"everything was ready, and then it did not commit")
+            if at and (changes or same):
+                self("update-index", "--refresh", at=at, fine=(0, 1)); self.way(at, changes)          # once more, because the captain goes on working while all this happens
+                if any(line != same[p][0] for p, line in self.index(at, same, to).items()): raise NotNow(MOVED)
+                self.began, self.staged = True, bool(same); self.stage(at, {p: will for p, (_, will) in same.items()}); self.turn(at, start, to, then=p.stdin, **near)
+            if not heard(b"" if at and (changes or same) else b"commit\0"): raise _Refused("update-ref", b"everything was ready, and then it did not commit")
 
     def mend(self, later: bool = False) -> bool:
         """Something was ended in the middle: git gave up or was ended itself, or (`later`) the whole ship was, and this is the next one. Has the branch moved after all? If not, what git has written goes back to what it was, and the locks that it has left behind go too."""
@@ -581,7 +638,7 @@ class _Theirs:
                     if not wait: raise NotNow(BUSY.format("index.lock")) from None
                     time.sleep(wait)
             said, then, now = note.read(), os.fstat(note.fileno()).st_mtime, ""
-        try: common, own, ref, was, to, at, new = json.loads(said or "null") or [""] * 7
+        try: common, own, ref, was, to, at, new, same = [*(json.loads(said or "null") or [""] * 7), {}][:8]          # an earlier ship has written seven of them
         except ValueError: common = to = ""
         if common == self.common:
             for lock in (f"{common}/{ref}.lock", f"{own}/HEAD.lock", f"{common}/reftable/tables.list.lock", f"{own}/reftable/tables.list.lock", f"{own}/index.lock", *(() if to.strip("0") else (f"{common}/packed-refs.lock",))):
@@ -592,7 +649,10 @@ class _Theirs:
             try:
                 if at not in ("", self.top): self.quiet(at)
                 now = self("rev-parse", "-q", "--verify", ref, fine=(0, 1)).decode().strip() or "0" * len(to)
-                if now == was and (later or self.began) and self.where(ref) == {own: at}: self._calm(own); self._back(at, was, to, new, then)          # if the captain has gone somewhere else since, or begun something, everything there is theirs
+                if now == was and (later or self.began or self.staged) and self.where(ref) == {own: at}:          # if the captain has gone somewhere else since, or begun something, everything there is theirs
+                    self._calm(own)
+                    if later or self.began: self._back(at, was, to, new, then, same)
+                    self.stage(at, {p: same[p][0] for p, line in self.index(at, same, to).items() if line == same[p][1]})
                 self.torn = False
             except NotNow as e: log.warning("something broke off half way in the captain's project, and it could not be put back: %s", e)
         if later or not self.torn: self.note.unlink(missing_ok=True)
@@ -600,16 +660,17 @@ class _Theirs:
 
     def turn(self, at: str, was: str, to: str, *how: str, then=None, **env: str) -> None:
         """The files from one commit to the other. git looks first whether one of them has changes, and then it writes."""
-        try: self("-c", "core.splitIndex=false", "read-tree", *how, "-m", "-u", "--no-recurse-submodules", was, to, at=at, **env) if how else self("read-tree", "-m", "-u", "--no-recurse-submodules", was, to, at=at, then=then)
+        try: self(*(("-c", "core.splitIndex=false") if how else ()), "read-tree", *how, "-m", "-u", "--no-recurse-submodules", was, to, at=at, then=then, **env)
         except _Refused as e:
             if names := re.findall(r"^error: (?:Entry|Updating|Untracked working tree file) '(.+)' (?:not|would) ", e.words, re.M): self.began = False; raise NotNow(_dirty(names)) from None
             raise
 
-    def _back(self, at: str, was: str, to: str, new: list[str], then: float) -> None:
+    def _back(self, at: str, was: str, to: str, new: list[str], then: float, same: Iterable[str]) -> None:
         """If git was done with the files and only the branch has not moved, it can go all the way back itself. If it broke off with some of them written (a full disk, or a file that nobody may change), its index still knows how things were.
         Then only what is git's own from this very moment is put right: a file that has gone, or the beginning of the new one. Whatever else lies there the captain has just saved, and it stays."""
-        if not (changes := self.changes(was, to)): return
-        if self("diff-index", "--cached", "--name-only", was, "--", changes[0][3], at=at, GIT_LITERAL_PATHSPECS="1"): return self.turn(at, to, was)
+        if not (changes := [c for c in self.changes(was, to) if c[3] not in same]): return
+        if self("diff-index", "--cached", "--name-only", was, "--", changes[0][3], at=at, GIT_LITERAL_PATHSPECS="1"):
+            with self.around(to, was, same) as (start, near): return self.turn(at, start, was, **near)
         def half(p: str, blob: str) -> bool:
             f = f"{at}/{p}"
             try:
@@ -637,21 +698,21 @@ class _Theirs:
             out |= {f"GIT_{x}_{k}": v for k, v in zip(("NAME", "EMAIL", "DATE"), m.groups())}
         return out
 
-    def take(self, branch: str, was: str, at: str, got: dict, room: str, why: str) -> None:
-        """First everything is looked at from outside, with the new commits still in a room of their own. Then they come in, and the branch moves."""
+    def take(self, branch: str, was: str, at: str, got: dict, room: str, why: str) -> dict[str, str]:
+        """First everything is looked at from outside, with the new commits still in a room of their own. Then they come in, and the branch moves. Returns what lay there already, for the way back."""
         if self.spot(branch) != (was, at): raise NotNow(MOVED)
         to, near = got["commit"], self.unpack(room, "--strict")
         parents = self("rev-list", "--parents", "-n", "1", to, **near).decode().split()[1:]
         if to != got["tip"] if got["how"] == "forward" else parents != [was, got["tip"]]: raise _Refused("rev-list", b"this is not what was looked at")
         self("merge-base", "--is-ancestor", was, to, **near); self("rev-list", "--objects", "--quiet", to, "--not", was, **near)
-        changes = self.changes(was, to, **near)
+        changes, same = self.changes(was, to, **near), {}
         if at:
             if (disk := os.statvfs(at)).f_bavail * disk.f_frsize < 2 * got["bytes"] + (32 << 20): raise NotNow(FULL)
-            self.clear(at, changes, was, to, room, near)
+            same = self.clear(at, changes, was, to, room, near)
         back = self.bring(room)
-        try: self.move(f"refs/heads/{branch}", was, to, why, at, changes)
+        try: self.move(f"refs/heads/{branch}", was, to, why, at, changes, same)
         except BaseException: self.torn or back(); raise
-        back(".keep")
+        back(".keep"); return {p: now for p, (now, _) in same.items()}
 
     def free(self, name: str) -> str:
         """The ref for a new branch of this name. NotNow if there cannot be one."""
@@ -680,10 +741,10 @@ class _Theirs:
         how = f"git revert -m 1 {t.commit[:12]}" if t.how == "merge" else f"git revert {t.commit[:12]}" if len(steps) == 1 else f"git diff {t.commit[:12]} {t.was[:12]} | git apply --3way" if any(len(x) > 2 for x in steps) else f"git revert {t.was[:12]}..{t.commit[:12]}"          # a merge of hers in between has no side that `git revert` could go back to by itself
         if not self("for-each-ref", "--format=x", "--contains", t.commit, ref, fine=(0, 128, 129)): raise NotNow(f"{name} was turned back or written anew since then, so there is nothing here to undo.")
         if now != t.commit: raise NotNow(f"Something has come after it on {name}. `{how}` takes it back.")
+        if t.same and at != t.at: raise NotNow(f"{_some(sorted(t.same))} lay in the folder before it came in, and {name} is " + (f"checked out in another place since then. `{how}` takes it back." if at else "not checked out there just now. When it is again, this works."))          # git would not know that these are to stay
         changes = self.changes(t.commit, t.was)
-        with tempfile.TemporaryDirectory(prefix="ark-") as room:
-            if at: self.clear(at, changes, t.commit, t.was, room, {}, f"`{how}` takes it back.")
-        self.move(ref, t.commit, t.was, "taken back", at, changes)
+        with tempfile.TemporaryDirectory(prefix="ark-") as room: same = self.clear(at, changes, t.commit, t.was, room, {}, f"`{how}` takes it back.", t.same if at == t.at else {}) if at else {}
+        self.move(ref, t.commit, t.was, "taken back", at, changes, same)
 
 
 def _above(path: str) -> list[str]:
@@ -932,9 +993,9 @@ class Harbour:
             os.mkdir(f"{room}/out"); got = await self._think(b, "merge", {"was": was, "tip": tip, "words": words.strip() or "Take in a pull request", "name": name}, f"{room}/out", PATIENCE)
             if "collides" in got: raise NotNow(f"It does not fit any more{f': both sides have changed {_some(got["collides"])}' if got['collides'] else ''}. It helps to merge {_plain(b.branch)} into the other branch, settle it there and push that again.")
             if got.get("how") not in ("forward", "merge") or not HEX.fullmatch(str(got.get("commit"))): raise NotNow(NO["gone"])         # it goes on to the captain's git, so it has to be what it says
-            still(at and await asyncio.to_thread(os.path.realpath, at)); await asyncio.to_thread(git.take, b.branch, was, at, got | {"tip": tip}, room, f"pull request taken in by {_plain(by)[:60]}")
+            still(at and await asyncio.to_thread(os.path.realpath, at)); same = await asyncio.to_thread(git.take, b.branch, was, at, got | {"tip": tip}, room, f"pull request taken in by {_plain(by)[:60]}")
         await self.fresh(b)
-        return Taken(got["how"], got["commit"], was, b.branch, at if got["files"] else "")
+        return Taken(got["how"], got["commit"], was, b.branch, at if got["files"] else "", same)
 
     async def _as_branch(self, b: Berth, tip: str, name: str, seen: str) -> Taken:
         if not HEX.fullmatch(tip): raise NotNow("Only a whole commit id can become a branch.")

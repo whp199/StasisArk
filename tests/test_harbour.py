@@ -99,6 +99,10 @@ class Yard:
         git(her, "checkout", "-q", "-B", branch, "origin/HEAD"); tip = commit(her, words, **files); git(her, "push", "-qf", "origin", branch)
         return tip
 
+    def send_as_is(self, her, **files):
+        """The same with whatever she has taken away or moved."""
+        tip = commit(her, "as it is now", **files); git(her, "push", "-qf", "origin", "HEAD"); return tip
+
     def twin(self, name):
         """The captain's project once more, so that one thing does not get into the way of the next."""
         shutil.copytree(self.top, self.home / name, symlinks=True)
@@ -431,7 +435,143 @@ async def test_what_git_does_not_keep_is_not_written_over(yard):
         mine, hers, words = case; her = yard.near(); write(her, **hers); git(her, "add", "-Af"); tip = yard.send(her, f"gemma/{n}"); top, b = yard.twin(f"p{n}"); write(top, **mine); before = photo(top)
         await yard.no(h.take(b, tip, words="x", by="x"), "in the way", words); assert photo(top) == before
     await yard.each([({"_env": "SECRET=1\n"}, {"_env": "SECRET=\n"}, ".env"), ({"notes_txt": "mine"}, {"notes_txt": "hers"}, "notes.txt"), ({"docs": "a file"}, {"docs__a_txt": "a"}, "docs"), ({"build__x_log": "ignored"}, {"build": "a file"}, "build/"),
-                    ({"same_txt": "same"}, {"same_txt": "same"}, "same.txt"), ({"deep__er__x_log": "1"}, {"deep__er__x_log": "2", "a_txt": "a"}, "deep/er/x.log")], one)
+                    ({"deep__er__x_log": "1"}, {"deep__er__x_log": "2", "a_txt": "a"}, "deep/er/x.log")], one)
+
+
+HERS = {"src__a_txt": "hers\n", "new_txt": "n", "deep__er__c_txt": "c\n", "x_log": "log", "run_sh": "#!/bin/sh\n"}
+ALREADY = {
+    "changed": lambda top: write(top, src__a_txt="hers\n"), "not known to git": lambda top: write(top, new_txt="n"), "in new folders": lambda top: write(top, deep__er__c_txt="c\n"), "ignored": lambda top: write(top, x_log="log"),
+    "all of it": lambda top: (write(top, **HERS, readme_md="# Hers\n"), (top / "run.sh").chmod(0o755)),
+}
+def flagged(f, flag): return lambda top: (write(top, **{f: "mine"}), git(top, "add", "-A"), git(top, "update-index", f"--{flag}", path(f)), write(top, **{f: HERS[f]}))
+def partly(f, how): return lambda top: (git(top, "sparse-checkout", "init", f"--{how}"), git(top, "sparse-checkout", "set", *(["other"] if how == "cone" else ["/other/", "/readme.md"])), write(top, **{f: HERS[f]}))
+NEARLY = {                                                                          # and what stands in the way as it always did
+    "one letter": (lambda top: write(top, new_txt="N"), "new.txt"), "not a program": (lambda top: write(top, run_sh="#!/bin/sh\n"), "run.sh"), "a link": (lambda top: (write(top, loose_txt="n"), (top / "new.txt").symlink_to("loose.txt")), "new.txt"),
+    "behind a link": (lambda top: (write(top.parent, **{f"far{top.name[-1]}__er__c_txt": "c\n"}), (top / "deep").symlink_to(top.parent / f"far{top.name[-1]}")), "deep"), "in a project inside the project": (lambda top: (write(top, deep__er__c_txt="c\n"), git(top / "deep", "init", "-q")), "deep/er/c.txt"),
+    "staged": (lambda top: (write(top, src__a_txt="hers\n"), git(top, "add", "-A")), "src/a.txt"), "new and staged": (lambda top: (write(top, new_txt="n"), git(top, "add", "-A")), "new.txt"), "announced": (lambda top: (write(top, new_txt="n"), git(top, "add", "-N", "new.txt")), "new.txt"),
+    "something else is staged": (lambda top: (write(top, src__a_txt="mine\n"), git(top, "add", "-A"), write(top, src__a_txt="hers\n")), "src/a.txt"), "an x that only git knows": (lambda top: (git(top, "config", "core.fileMode", "false"), write(top, new_txt="n"), git(top, "add", "new.txt"), git(top, "update-index", "--chmod=+x", "new.txt")), "new.txt"),
+    "gone": (lambda top: (top / "src/b.txt").unlink(), "src/b.txt"), "gone and staged": (lambda top: git(top, "rm", "-q", "src/b.txt"), "src/b.txt"),
+    "staged under a name that is a folder now": (lambda top: (write(top, deep="mine"), git(top, "add", "deep"), (top / "deep").unlink(), write(top, deep__er__c_txt="c\n")), "deep"), "and the other way round": (lambda top: (write(top, new_txt__mine="mine"), git(top, "add", "-A"), shutil.rmtree(top / "new.txt"), write(top, new_txt="n")), "new.txt/mine"),
+    **{f"{kind}, and git was told to look away ({flag})": (flagged(f, flag), path(f)) for flag in ("assume-unchanged", "skip-worktree") for kind, f in (("something else is staged", "src__a_txt"), ("something new is staged", "new_txt"))},
+    **{f"only a part is checked out ({how}), {kind}": (partly(f, how), path(f)) for how in ("cone", "no-cone") for kind, f in (("something new", "deep__er__c_txt"), ("something changed", "src__a_txt"))},
+}
+
+
+async def test_what_lies_there_already(yard):
+    """The captain has the same file in the project's folder: she sent it in a letter, or both have fetched it. Then it is in nobody's way. It is not touched, on the way in or on the way back, and everything else goes its way."""
+    def hers(name): git(her, "checkout", "-q", "-B", name, "origin/HEAD"); git(her, "rm", "-q", "src/b.txt"); write(her, **HERS); (her / "run.sh").chmod(0o755); git(her, "add", "-Af"); return yard.send(her, name, readme_md="# Hers\n")
+    her = yard.near(); behind = hers("gemma/behind"); commit(yard.top, "meanwhile", own_txt="o"); await yard.harbour.fresh(yard.berth); git(her, "fetch", "-q"); git(her, "checkout", "-qf", "origin/HEAD"); ahead = hers("gemma/ahead")
+    async def one(h, n, case):
+        how, tip = case; top, b = yard.twin(f"same {n}"); ALREADY[how](top); write(top, loose_txt="loose", y_log="ignored"); stamp = lambda: {f: (s.st_ino, s.st_mtime_ns, s.st_ctime_ns) for f in then if (s := (top / f).lstat())}
+        before, status = photo(top), git(top, "status", "--porcelain", "--ignored"); then = [f for f in before[0] if f in map(path, HERS) and (top / f).read_text() == HERS[f.replace("/", "__").replace(".", "_")]]; was = stamp(); assert was
+        t = await h.take(b, tip, words="x", by="x"); assert t.how == ("merge" if tip == behind else "forward") and set(t.same) >= set(then) and stamp() == was, case
+        assert git(top, "status", "--porcelain", "--ignored") == "?? loose.txt\n!! y.log" and git(top, "diff", "HEAD") == "" and not (top / "src/b.txt").exists() and all((top / path(f)).read_text() == text for f, text in HERS.items()) and (top / "readme.md").read_text() == "# Hers\n" and os.access(top / "run.sh", os.X_OK), case
+        await h.undo(b, t); assert photo(top)[:3] == before[:3] and git(top, "status", "--porcelain", "--ignored") == status and stamp() == was, case
+        t = await h.take(b, tip, words="x", by="x"); assert commit(top, "goes on", z_txt="z") and git(top, "fsck", "--connectivity-only") == "" and git(top, "show", "--name-only", "--format=", "HEAD").split() == ["loose.txt", "z.txt"], case
+    await yard.each([(how, tip) for how in ALREADY for tip in (behind, ahead)], one)
+    async def no(h, n, case):
+        (lay, name), tip = NEARLY[case], (behind, ahead)[n % 2]; top, b = yard.twin(f"nearly {n}"); lay(top); before = photo(top); await yard.no(h.take(b, tip, words="x", by="x"), name); assert photo(top) == before, case
+    await yard.each(NEARLY, no)
+
+
+async def test_a_file_where_she_has_a_folder_now(yard):
+    """The captain has deleted the file or the folder of that name, or laid down exactly hers. The branch still knows the old one, and both cannot stand in the index together."""
+    top, b = yard.top, yard.berth; commit(top, "names", notes="mine", plan__a_txt="a", plan__b_txt="b"); await yard.harbour.fresh(b); her = yard.near(); git(her, "checkout", "-qb", "gemma/names"); git(her, "rm", "-rq", "notes", "plan"); tip = yard.send_as_is(her, notes__one_txt="1", plan="a file")
+    async def one(h, n, case):
+        lay, name = case; top, b = yard.twin(f"names {n}"); lay(top); before = photo(top); await yard.no(h.take(b, tip, words="x", by="x"), name); assert photo(top) == before, n
+    await yard.each([(lambda top: (top / "notes").unlink(), "notes"), (lambda top: git(top, "rm", "-q", "notes"), "notes"), (lambda top: ((top / "notes").unlink(), write(top, notes__one_txt="1")), "notes"), (lambda top: shutil.rmtree(top / "plan"), "plan/a.txt"), (lambda top: (shutil.rmtree(top / "plan"), write(top, plan="a file")), "plan/a.txt")], one)
+
+
+async def test_a_disk_that_does_not_tell_readme_from_README(yard):
+    """She only writes a name in other letters. On a memory stick the new one lies there already, but it is the old file, and git is going to take that away."""
+    top, b = yard.top, yard.berth; commit(top, "large", A_TXT="a", DOCS__B_TXT="b"); await yard.harbour.fresh(b); her = yard.near(); git(her, "checkout", "-qb", "gemma/small"); git(her, "mv", "A.TXT", "a.txt"); git(her, "mv", "DOCS/B.TXT", "DOCS/b.txt"); tip = yard.send_as_is(her)
+    for large, small in (("A.TXT", "a.txt"), ("DOCS/B.TXT", "DOCS/b.txt")): os.link(top / large, top / small)                     # one file with both names, as such a disk has it
+    before = photo(top); await yard.no(yard.harbour.take(b, tip, words="x", by="x"), "a.txt", "b.txt", "in the way"); assert photo(top) == before
+    for small in ("a.txt", "DOCS/b.txt"): (top / small).unlink(); write(top, **{small.replace("/", "__").replace(".", "_"): small[-5]})          # and here they are two
+    t = await yard.harbour.take(b, tip, words="x", by="x"); assert set(t.same) == {"a.txt", "DOCS/b.txt"} and not (top / "A.TXT").exists() and (top / "a.txt").read_text() == "a" and git(top, "status", "--porcelain") == ""
+
+
+async def test_what_git_was_told_in_between(yard):
+    """A file lay there before it came in, and since then git was told not to look at the whole folder. Then nobody can promise that it stays, so the undo is left to the captain."""
+    tip = yard.send(yard.near(), src__a_txt="hers\n", new_txt="n", other_txt="o")
+    async def one(h, n, case):
+        what, f, state = case; top, b = yard.twin(f"told {n}"); at = top / path(f); write(top, **{f: HERS[f]}); t = await h.take(b, tip, words="x", by="x"); assert list(t.same) == [path(f)]
+        if state == "something else is staged": at.write_text("mine"); git(top, "add", "-A"); at.write_text(HERS[f])
+        if "cone" in what: partly(f, what)(top)
+        else: git(top, "update-index", f"--{what}", path(f))
+        if state == "it goes on": at.write_text("mine")
+        now, listed = photo(top), git(top, "ls-files", "-v"); await yard.no(h.undo(b, t), path(f), "git revert"); assert photo(top) == now and git(top, "ls-files", "-v") == listed, case
+    await yard.each([(what, f, state) for what in ("assume-unchanged", "skip-worktree") for f in ("src__a_txt", "new_txt") for state in ("as it was", "it goes on", "something else is staged")] + [(how, f, "as it was") for how in ("cone", "no-cone") for f in ("src__a_txt", "new_txt")], one)
+    h, b, top = yard.harbour, yard.berth, yard.top; write(top, src__a_txt="hers\n"); t = await h.take(b, tip, words="x", by="x"); git(top, "sparse-checkout", "set", "--no-cone", "/readme.md"); assert not (top / "src").exists(); await h.undo(b, t); assert git(top, "status", "--porcelain") == "" and not (top / "src").exists()          # git has taken it away itself
+
+
+async def test_the_second_folder_has_moved(yard):
+    """The captain's own file lay there before, and it goes along with the folder. The ship knows it by its old place only."""
+    h, b, top = yard.harbour, yard.berth, yard.top; git(top, "checkout", "-qb", "side"); two, three = yard.home / "two", yard.home / "three"; git(top, "worktree", "add", "-q", str(two), "main"); tip = yard.send(yard.near(), new_txt="n", other_txt="o"); write(two, new_txt="n")
+    t = await h.take(b, tip, words="x", by="x"); git(top, "worktree", "move", str(two), str(three)); before = photo(three); await yard.no(h.undo(b, t), "new.txt lay in the folder", "another place", "git revert"); assert photo(three) == before
+    git(top, "worktree", "add", "-q", "-b", "other", str(two)); await yard.no(h.undo(b, t), "another place", "git revert"); assert photo(three) == before          # and somebody else lives at the old one now
+    git(top, "worktree", "remove", str(two)); git(top, "worktree", "move", str(three), str(two)); await h.undo(b, t); assert (two / "new.txt").read_text() == "n" and git(two, "status", "--porcelain") == "?? new.txt"
+    t = await h.take(b, tip, words="x", by="x"); git(top, "worktree", "remove", str(two)); before = photo(top); await yard.no(h.undo(b, t), "new.txt lay in the folder", "not checked out there", "this works"); assert photo(top) == before
+
+
+async def test_another_branch_is_checked_out_in_between(yard):
+    """The captain has gone to another branch, and git has taken along what lay there before. Whoever undoes it now would never see it again."""
+    h, b, top = yard.harbour, yard.berth, yard.top; tip = yard.send(yard.near(), src__a_txt="hers\n", new_txt="n", other_txt="o"); git(top, "branch", "side"); write(top, src__a_txt="hers\n", new_txt="n"); was = photo(top)
+    t = await h.take(b, tip, words="x", by="x"); git(top, "checkout", "-q", "side"); before = photo(top); assert not (top / "new.txt").exists(); await yard.no(h.undo(b, t), "new.txt and src/a.txt lay in the folder", "not checked out there just now", "When it is again, this works"); assert photo(top) == before
+    git(top, "checkout", "-q", "main"); await h.undo(b, t); assert photo(top)[:3] == was[:3] and git(top, "status", "--porcelain") == " M src/a.txt\n?? new.txt"
+    git(top, "checkout", "-q", "src/a.txt"); (top / "new.txt").unlink(); t = await h.take(b, tip, words="x", by="x"); git(top, "checkout", "-q", "side"); await h.undo(b, t); assert git(top, "rev-parse", "main") == t.was          # nothing lay there before: as ever
+
+
+async def test_two_ways_to_write_one_name(yard):
+    """On some disks ü is one letter or two and the same file all the same. The old one goes, and it is the one that lies there already."""
+    top, b = yard.top, yard.berth; one, two = "f\u00fcr", "fu\u0308r"; commit(top, "one", **{one: "x"}); await yard.harbour.fresh(b); her = yard.near(); git(her, "checkout", "-qb", "gemma/two"); git(her, "mv", one, two); tip = yard.send_as_is(her)
+    os.link(top / one, top / two); before = photo(top); await yard.no(yard.harbour.take(b, tip, words="x", by="x"), two, "in the way"); assert photo(top) == before
+    (top / two).unlink(); (top / two).write_text("x"); t = await yard.harbour.take(b, tip, words="x", by="x"); assert t.same == {two: t.same[two]} and not (top / one).exists() and (top / two).read_text() == "x"
+
+
+async def test_new_rules_for_line_ends_come_along(yard):
+    """What lies there is hers by the old rules only, so git would call it changed as soon as it looks again."""
+    commit(yard.top, "rule", _gitattributes="*.txt text eol=lf\n", sub__c_txt="c\n"); await yard.harbour.fresh(yard.berth)
+    def hers(n, at, rule): her = yard.near(); git(her, "checkout", "-qb", f"gemma/rules{n}"); write(her, new_txt="n\n", sub__new_txt="n\n", **{at: rule}); rule or (her / path(at)).unlink(); return yard.send_as_is(her)
+    cases = [(at, rule, lies, fine, hers(n, at, rule)) for n, (at, rule, lies, fine) in enumerate([("_gitattributes", "*.txt -text\n", False, False), ("_gitattributes", "", False, False), ("sub___gitattributes", "*.txt -text\n", False, False), ("_gitattributes", "*.txt -text\n", True, True), ("far___gitattributes", "*.txt -text\n", False, True)])]
+    async def one(h, n, case):
+        at, rule, lies, fine, tip = case; top, b = yard.twin(f"rules {n}"); write(top, new_txt="n\n", sub__new_txt="n\n", **({at: rule} if lies else {})); before = photo(top)
+        if not fine: await yard.no(h.take(b, tip, words="x", by="x"), "sub/new.txt", "in the way"); assert photo(top) == before; return
+        t = await h.take(b, tip, words="x", by="x"); assert set(t.same) == {"new.txt", "sub/new.txt", *([".gitattributes"] if lies else [])} and git(top, "status", "--porcelain") == ""; await h.undo(b, t); assert photo(top)[:3] == before[:3]
+    await yard.each(cases, one)
+    # the captain has taken the rules away and not committed that yet: git goes by them until then
+    top, b = yard.twin("no rules"); her = yard.near(); git(her, "checkout", "-qb", "gemma/loud"); write(her, loud_txt="n\r\n", sub__c_txt="cc\n"); git(her, "-c", "core.autocrlf=false", "add", "sub/c.txt"); blob = git(her, "hash-object", "-w", "--no-filters", "loud.txt")
+    git(her, "update-index", "--add", "--cacheinfo", f"100644,{blob},loud.txt"); git(her, "commit", "-qm", "loud"); git(her, "push", "-qf", "origin", "HEAD"); tip = git(her, "rev-parse", "HEAD")
+    (top / ".gitattributes").unlink(); write(top, loud_txt="n\r\n"); before = photo(top); await yard.no(yard.harbour.take(b, tip, words="x", by="x"), "loud.txt", "in the way"); assert photo(top) == before
+
+
+async def test_what_is_staged_above_or_below_it(yard, monkeypatch):
+    """git throws out a folder's staged files when a file of that name is written into the index. Nobody else knows them, so then nothing is written."""
+    h, b, top = yard.harbour, yard.berth, yard.top; tip = yard.send(yard.near(), notes="n", deep__er__c_txt="c", other_txt="o"); real, fake = shutil.which("git"), yard.tmp / "bin/git"; fake.parent.mkdir(); fake.touch(0o755); monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    for name, clear in (("notes/mine", "notes"), ("deep", "deep")):
+        write(top, notes="n", deep__er__c_txt="c"); lies = files(top); fake.write_text(f'#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) cd "$2"; mv {clear} ../kept; mkdir -p "$(dirname {name})"; echo mine > {name}; {real} add {name}; rm -r {clear}; mv ../kept {clear};; esac\nexec {real} "$@"\n')
+        await yard.no(h.take(b, tip, words="x", by="x"), "in this very moment"); assert files(top) == lies and git(top, "show", f":{name}") == "mine", name; fake.write_text(f'#!/bin/sh\nexec {real} "$@"\n'); git(top, "reset", "-q")
+    t = await h.take(b, tip, words="x", by="x"); assert set(t.same) == {"notes", "deep/er/c.txt"}; git(top, "rm", "-q", "--cached", "notes"); (top / "notes").unlink(); write(top, notes__mine="mine"); git(top, "add", "notes/mine")
+    note = [str(top / ".git"), str(top / ".git"), "refs/heads/main", tip, t.was, str(top), [], {"notes": ["100644 " + git(top, "rev-parse", f"{tip}:notes"), f"000000 {'0' * 40}"]}]          # an undo was cut off here
+    half = h._theirs(b).note; half.write_text(json.dumps(note)); assert git(top, "show", ":notes/mine") == "mine"; await Harbour(h.folder).fresh(b); h._theirs(b).mend(later=True); assert not half.exists() and git(top, "show", ":notes/mine") == "mine" and git(top, "rev-parse", "main") == tip
+
+
+async def test_staged_in_the_last_moment(yard, monkeypatch):
+    """The captain stages something after everything has been looked at, and just before git hears what lies there already. What only the index knows is kept nowhere else."""
+    h, b, top = yard.harbour, yard.berth, yard.top; tip = yard.send(yard.near(), src__a_txt="hers\n", new_txt="n", other_txt="o"); real, fake = shutil.which("git"), yard.tmp / "bin/git"; fake.parent.mkdir(); fake.touch(0o755); monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    def then(name, first): fake.write_text(f'#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) f="$2/{name}"; cp "$f" "$2/../keep"; printf "{first}" > "$f"; {real} -C "$2" add "$f"; cat "$2/../keep" > "$f";; esac\nexec {real} "$@"\n' if name else f'#!/bin/sh\nexec {real} "$@"\n')
+    for name, words in (("src/a.txt", "mine"), ("new.txt", "mine"), ("src/a.txt", "hers\\n"), ("new.txt", "n")):
+        write(top, src__a_txt="hers\n", new_txt="n"); lies = files(top); then(name, words); await yard.no(h.take(b, tip, words="x", by="x"), "in this very moment"); assert files(top) == lies and git(top, "show", f":{name}") == words.removesuffix("\\n") and not list(h.folder.glob("*.half")), (name, words)
+        then("", ""); git(top, "reset", "-q"); t = await h.take(b, tip, words="x", by="x"); then(name, "mine"); await yard.no(h.undo(b, t), "in this very moment"); assert files(top) == lies | {"other.txt": files(top)["other.txt"]} and git(top, "show", f":{name}") == "mine" and git(top, "rev-parse", "HEAD") == tip
+        then("", ""); git(top, "reset", "-q"); await h.undo(b, t); assert files(top) == lies and git(top, "status", "--porcelain") == " M src/a.txt\n?? new.txt"
+
+
+async def test_a_picture_where_its_pointer_was(yard):
+    """The commit has only the pointer of git-lfs, and there is no git-lfs. The captain has fetched the picture itself, and so has she."""
+    h, b, top = yard.harbour, yard.berth, yard.top; commit(top, "a pointer", a_png="version https://git-lfs\n", _gitattributes="*.png filter=lfs diff=lfs merge=lfs -text\n"); await h.fresh(b); her = yard.near(); picture = b"\x89PNG" + bytes(range(256)) * 9
+    (her / "a.png").write_bytes(picture); tip = yard.send(her); (top / "a.png").write_bytes(picture); before = photo(top); assert git(top, "status", "--porcelain") == " M a.png"
+    t = await h.take(b, tip, words="x", by="x"); assert git(top, "status", "--porcelain") == "" and git(top, "rev-parse", "HEAD") == tip and (top / "a.png").read_bytes() == picture; await h.undo(b, t); assert photo(top)[:3] == before[:3]
+    git(top, "config", "core.autocrlf", "true"); (top / "src/a.txt").write_bytes(b"hers\r\n"); tip = yard.send(yard.near(), "gemma/lines", src__a_txt="hers\n"); t = await h.take(b, tip, words="x", by="x"); assert (top / "src/a.txt").read_bytes() == b"hers\r\n" and "src/a.txt" in t.same          # as git would keep it
 
 
 async def test_links_and_folders_change_places(yard):
@@ -508,35 +648,41 @@ async def test_nothing_starts_on_the_captains_computer(yard):
     (top / "a.nb").touch(); git(top, "status", ok=False); assert mark.exists()                                      # the marks do work: git by itself would have run it
 
 
-async def test_broken_off_in_the_middle(yard, monkeypatch):
+@pytest.mark.parametrize("already", (False, True))
+async def test_broken_off_in_the_middle(yard, monkeypatch, already):
     """git gives up with half of the files written, as it does when the disk is full, or it is ended there. Or it was done with all of them, and only the branch has not moved."""
     h, b, top = yard.harbour, yard.berth, yard.top; git(top, "config", "core.autocrlf", "true"); git(top, "rm", "-q", "--cached", "-r", "."); git(top, "reset", "-q", "--hard"); assert b"\r\n" in (top / "src/a.txt").read_bytes()
-    her = yard.near(); git(her, "rm", "-q", "src/b.txt"); tip = yard.send(her, src__a_txt="hers\n", new__file_txt="new\nfile\n", new__other_txt="other", empty_txt="e"); write(top, loose_txt="loose", x_log="log")
+    her = yard.near(); git(her, "rm", "-q", "src/b.txt"); tip = yard.send(her, src__a_txt="hers\n", new__file_txt="new\nfile\n", new__other_txt="other", empty_txt="e", readme_md="# Hers\n", a__same_txt="same\n"); write(top, loose_txt="loose", x_log="log")
+    if already: write(top, readme_md="# Hers\n", a__same_txt="same\n")
+    status = git(top, "status", "--porcelain")
     real, fake = shutil.which("git"), yard.tmp / "bin"; fake.mkdir(); before = photo(top); monkeypatch.setenv("PATH", f"{fake}:{os.environ['PATH']}"); half = 'cd "$2"; mkdir new; printf "new\\r\\nfi" > new/file.txt; : > empty.txt; rm src/b.txt; printf hers > src/a.txt'
     for code in (f"{half}; exit 128", f"{half}; : > .git/index.lock; kill -9 $$", f'{real} "$@"; exit 128', f'{real} "$@"; kill -9 $$'):
-        (fake / "git").write_text(f'#!/bin/sh\ncase "$*" in *"read-tree -m -u --no-recurse-submodules {git(top, "rev-parse", "main")}"*) {code};; esac\nexec {real} "$@"\n'); (fake / "git").chmod(0o755)
-        await yard.no(h.take(b, tip, words="x", by="x"), "nothing was changed"); assert photo(top) == before and git(top, "status", "--porcelain") == "?? loose.txt" and not list(h.folder.glob("*.half")), code
+        (fake / "git").write_text(f'#!/bin/sh\ncase "$*" in *"read-tree -m -u --no-recurse-submodules "*" {tip}") {code};; esac\nexec {real} "$@"\n'); (fake / "git").chmod(0o755)
+        await yard.no(h.take(b, tip, words="x", by="x"), "nothing was changed"); assert photo(top) == before and git(top, "status", "--porcelain") == status and not list(h.folder.glob("*.half")), code
     (fake / "git").write_text(f'#!/bin/sh\ncase "$*" in *"read-tree -m -u"*) [ -e "{fake}/twice" ] || {real} "$@"; : > "{fake}/twice"; exit 128;; esac\nexec {real} "$@"\n')         # and if there is no way back either, the sentence is true, and the next start tries again
-    await yard.no(h.take(b, tip, words="x", by="x"), "could not put everything back yet"); assert (top / "src/a.txt").read_bytes() == b"hers\r\n"; (fake / "git").unlink(); await h.moor(b); assert photo(top)[:3] == before[:3] and git(top, "status", "--porcelain") == "?? loose.txt" and not list(h.folder.glob("*.half"))
+    await yard.no(h.take(b, tip, words="x", by="x"), "could not put everything back yet"); assert (top / "src/a.txt").read_bytes() == b"hers\r\n"; (fake / "git").unlink(); await h.moor(b); assert photo(top)[:3] == before[:3] and git(top, "status", "--porcelain") == status and not list(h.folder.glob("*.half"))
 
 
-async def test_the_ship_goes_off_in_the_middle(yard):
+@pytest.mark.parametrize("already", (False, True))
+async def test_the_ship_goes_off_in_the_middle(yard, already):
     """If only the ship is ended while git writes, git finishes. If the whole computer goes off, the next start finds a note, and puts back what git has written and the locks that it had."""
-    h, b, top, at = yard.harbour, yard.berth, yard.top, yard.tmp; her = yard.near(); git(her, "rm", "-q", "src/b.txt"); tip, was = yard.send(her, src__a_txt="hers\n", new__file_txt="new\nfile\n"), git(top, "rev-parse", "main"); write(top, loose_txt="loose"); before = photo(top)
+    h, b, top, at = yard.harbour, yard.berth, yard.top, yard.tmp; her = yard.near(); git(her, "rm", "-q", "src/b.txt"); tip, was = yard.send(her, src__a_txt="hers\n", new__file_txt="new\nfile\n", readme_md="# Hers\n", a__same_txt="same\n"), git(top, "rev-parse", "main"); write(top, loose_txt="loose"); first = git(top, "rev-parse", "main:readme.md")
+    if already: write(top, readme_md="# Hers\n", a__same_txt="same\n")
+    before, status, same = photo(top), git(top, "status", "--porcelain"), {"readme.md": f"100644 {first}", "a/same.txt": f"000000 {'0' * 40}"} if already else {}
     real, fake = shutil.which("git"), at / "bin/git"; fake.parent.mkdir(); fake.touch(0o755); half, off = 'cd "$2"; : > .git/index.lock; mkdir new; printf "new\\nfi" > new/file.txt; rm src/b.txt; touch -d "2 seconds ago" new/file.txt .git/index.lock', f"kill -9 $(cat {at}/ship.pid) $(cat {at}/git.pid) $PPID $$"
     ship = "import asyncio, os, sys; from pathlib import Path; from stasisark.harbour import Berth, Harbour; at, top, tip = sys.argv[1:]; Path(at, 'ship.pid').write_text(str(os.getpid())); asyncio.run(Harbour(Path(at, 'ship/harbour')).take(Berth('jungle-kit', Path(top), 'main'), tip, words='x', by='x'))"
     for code, end in ((f"kill -9 $(cat {at}/ship.pid)", tip), (f"{half}; {off}", was), (f'{real} "$@"; {off}', was)):
         fake.write_text(f'#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) echo $$ > {at}/git.pid;; *"read-tree -m -u"*) {code};; esac\nexec {real} "$@"\n')
         p = await asyncio.create_subprocess_exec(sys.executable, "-c", ship, str(at), str(top), tip, env=os.environ | {"PATH": f"{fake.parent}:{os.environ['PATH']}", "PYTHONPATH": str(Path(module.__file__).parents[1])}); assert await asyncio.wait_for(p.wait(), 20) == -9
         if end == was: assert {"HEAD.lock", "main.lock"} <= set(photo(top)[3]) and files(top) != before[0], code
-        await h.moor(b); assert git(top, "rev-parse", "main") == end and git(top, "status", "--porcelain") == "?? loose.txt" and not [n for n in photo(top)[3] if n.endswith(".lock")] and not [*h.folder.glob("*.half"), *(top / ".git/objects/pack").glob("*.keep")], code
-        if end == tip: assert (top / "new/file.txt").read_text() == "new\nfile\n"; await h.undo(b, Taken("forward", tip, was, "main", str(top)))
+        await h.moor(b); assert git(top, "rev-parse", "main") == end and git(top, "status", "--porcelain") == ("?? loose.txt" if end == tip else status) and not [n for n in photo(top)[3] if n.endswith(".lock")] and not [*h.folder.glob("*.half"), *(top / ".git/objects/pack").glob("*.keep")], code
+        if end == tip: assert (top / "new/file.txt").read_text() == "new\nfile\n"; await h.undo(b, Taken("forward", tip, was, "main", str(top), same))
         assert photo(top)[:3] == before[:3], code
     p = await asyncio.create_subprocess_exec(sys.executable, "-c", ship, str(at), str(top), tip, env=os.environ | {"PATH": f"{fake.parent}:{os.environ['PATH']}", "PYTHONPATH": str(Path(module.__file__).parents[1])}); await asyncio.wait_for(p.wait(), 20)
     for name in ("HEAD.lock", "refs/heads/main.lock"): (top / ".git" / name).unlink()
     git(top, "checkout", "-qb", "mine"); commit(top, "what came in"); before = photo(top); await h.moor(b); assert photo(top) == before and not list(h.folder.glob("*.half"))                 # what the captain has made of it since is theirs
     git(top, "checkout", "-qf", "main"); before, own, nothing = photo(top), f"{top}/.git", git(top, "commit-tree", "main^{tree}", "-p", "main", "-m", "nothing")
-    for note in ("", "[1, ", json.dumps(["/elsewhere/.git", "", "refs/heads/main", was, tip, "", []]), json.dumps([own, own, "refs/heads/main", was, nothing, str(top), []])): h._note(b).write_text(note); await h.moor(b); assert photo(top) == before and not h._note(b).exists(), note
+    for note in ("", "[1, ", json.dumps([own, own, "refs/heads/main", was, nothing, str(top), [], {}]), json.dumps(["/elsewhere/.git", "", "refs/heads/main", was, tip, "", []]), json.dumps([own, own, "refs/heads/main", was, nothing, str(top), []])): h._note(b).write_text(note); await h.moor(b); assert photo(top) == before and not h._note(b).exists(), note
 
 
 async def test_a_disk_that_is_full(yard, monkeypatch):
@@ -553,6 +699,8 @@ async def test_another_git_at_work(yard, monkeypatch):
     def then(code): fake.write_text(f'#!/bin/sh\ncase "$*" in *"update-ref --stdin"*) {code};; esac\nexec {real} "$@"\n')
     then(":"); lock.touch(); job = asyncio.ensure_future(h.take(b, tip, words="x", by="x")); await asyncio.sleep(.4); assert not job.done(); lock.unlink(); await h.undo(b, await job); before = photo(top)
     then(f': > "{lock}"; (sleep .3; rm "{lock}") > /dev/null 2>&1 < /dev/null &\n:'); t = await h.take(b, tip, words="x", by="x"); then(":"); await h.undo(b, t); assert photo(top)[:3] == before[:3]; before = photo(top)
+    write(top, src__a_txt="hers\n"); fake.write_text(f'#!/bin/sh\ncase "$*" in *"update-index"*" --refresh") [ ! -e "{lock}.1" ] || {{ mv "{lock}.1" "{lock}.2"; : > "{lock}"; (sleep .3; rm "{lock}") > /dev/null 2>&1 < /dev/null & }};; *"update-index -z --index-info") [ -n "$GIT_INDEX_FILE" ] || : > "{lock}.1";; esac\nexec {real} "$@"\n')          # between the two words that the index hears about what lies there already
+    t = await h.take(b, tip, words="x", by="x"); then(":"); Path(f"{lock}.2").unlink(); assert list(t.same) == ["src/a.txt"]; await h.undo(b, t); git(top, "checkout", "-q", "src/a.txt"); assert photo(top)[:3] == before[:3]; before = photo(top)
     then(f'cp "{top}/.git/index" "{lock}"'); await yard.no(h.take(b, tip, words="x", by="x"), "Another git is at work", "index.lock"); assert lock.exists(); lock.unlink(); assert photo(top) == before; then(":")
     for name in ("refs/heads/main.lock", "HEAD.lock"): (top / ".git" / name).touch(); await yard.no(h.take(b, tip, words="x", by="x"), "Another git is at work", Path(name).name); (top / ".git" / name).unlink(); assert photo(top) == before          # both are left by a git that was ended
     (top / ".git/refs/heads").chmod(0o555); await yard.no(h.take(b, tip, words="x", by="x"), "cannot be written to"); (top / ".git/refs/heads").chmod(0o755); assert photo(top) == before
@@ -573,13 +721,19 @@ async def test_a_picture_and_its_pointer(yard):
         await h.undo(b, await h.take(b, other, words="x", by="x")); assert (top / "a.png").read_bytes() == picture and git(top, "status", "--porcelain") == ""
 
 
-async def test_saved_in_the_last_moment(yard, monkeypatch):
+@pytest.mark.parametrize("already", (False, True))
+async def test_saved_in_the_last_moment(yard, monkeypatch, already):
     """The captain saves a file after everything has been looked at, and just before git writes. It is seen all the same, and the way back does not take it for something half written."""
-    h, b, top = yard.harbour, yard.berth, yard.top; her = yard.near(); write(her, my_log="hers"); git(her, "add", "-Af"); tip = yard.send(her, src__a_txt="hers\n", src__b_txt="hers\n", new_txt="n")
+    h, b, top = yard.harbour, yard.berth, yard.top; her = yard.near(); write(her, my_log="hers"); git(her, "add", "-Af"); tip = yard.send(her, src__a_txt="hers\n", src__b_txt="hers\n", new_txt="n", readme_md="# Hers\n", a__same_txt="same\n")
+    if already: write(top, readme_md="# Hers\n", a__same_txt="same\n")
     real, fake, was = shutil.which("git"), yard.tmp / "bin/git", photo(top); fake.parent.mkdir(); fake.touch(0o755); monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
     for when, name, words in (("update-ref --stdin", "my.log", "in the way"), ("read-tree -m -u", "src/a.txt", "not committed yet")):
         fake.write_text(f'#!/bin/sh\ncase "$*" in *"{when}"*) printf "saved just now\\n" > "$2/{name}";; esac\nexec {real} "$@"\n'); await yard.no(h.take(b, tip, words="x", by="x"), name, words)
         assert (top / name).read_text() == "saved just now\n" and files(top, name) == {k: v for k, v in was[0].items() if k != name} and photo(top)[1:] == was[1:]; (top / name).unlink()
+        if name == "src/a.txt": git(top, "checkout", "-q", "src/a.txt")
+    if already:                                                                     # and what lay there already as it came in goes on being the captain's
+        fake.write_text(f'#!/bin/sh\ncase "$*" in *"read-tree -m -u"*) printf "saved just now\\n" > "$2/a/same.txt";; esac\nexec {real} "$@"\n'); t = await h.take(b, tip, words="x", by="x"); assert (top / "a/same.txt").read_text() == "saved just now\n" and git(top, "status", "--porcelain") == " M a/same.txt"
+        await yard.no(h.undo(b, t), "a/same.txt", "not committed"); assert (top / "a/same.txt").read_text() == "saved just now\n"
 
 
 async def test_two_at_once_and_nobody_waiting(yard):

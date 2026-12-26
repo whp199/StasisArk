@@ -24,6 +24,20 @@ from tests.mocks.openai_like import OpenAILike, Row
 ROOT = Path(__file__).parents[1]
 
 
+# ---- out of the captain's own backup ----------------------------------------------------
+
+async def test_both_folders_out_of_a_backup(tmp_path, monkeypatch):
+    """They were copied while everybody was up. On another computer, in another place, everybody is aboard again, and so are the moments in stasis."""
+    (tmp_path / "was").mkdir()
+    async with ship(tmp_path / "was", monkeypatch) as ark:
+        (ark.seats["gemma"].home / "poem.txt").write_text("a poem"); ark.bus.emit("say", "captain", "lounge", text="Good evening, everybody")
+        m = ark.stasis.keep("before the holidays", "captain"); subprocess.run(["cp", "-a", tmp_path / "was", tmp_path / "now"], check=True)
+    shutil.rmtree(tmp_path / "was")
+    async with ship(tmp_path / "now", monkeypatch) as ark:
+        assert (ark.seats["gemma"].home / "poem.txt").read_text() == "a poem" and str(tmp_path / "now") in str(ark.seats["gemma"].home) and "Good evening, everybody" in [e.data["text"] for e in ark.store.events(types=["say"])]
+        (ark.seats["gemma"].home / "poem.txt").unlink(); assert m.name in [x.name for x in ark.stasis.moments()] and ark.stasis.fetch(ark.stasis.moment(m.name), "home/gemma", "poem.txt") == "poem.txt"
+
+
 # ---- settings written by hand -----------------------------------------------------------
 
 def settings(tmp_path, text): (tmp_path / "config").mkdir(exist_ok=True); (tmp_path / "config/ark.toml").write_text(text); return Config(Paths(tmp_path / "data", tmp_path / "config"))

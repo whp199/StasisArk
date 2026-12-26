@@ -1,6 +1,8 @@
 """Moments that are kept, and the way back to them."""
 
 import asyncio
+import contextlib
+import errno
 import itertools
 import json
 import os
@@ -429,6 +431,78 @@ def test_whether_the_disk_can_share_is_found_out(tmp_path):
 @pytest.fixture
 async def aboard(tmp_path, monkeypatch):
     async with sail(tmp_path, monkeypatch, only=("gemma", "qwen")) as ark: ark.stasis._shares = True; yield ark
+
+
+@contextlib.contextmanager
+def short(monkeypatch, no: int, how: str, what: str):
+    """The computer has no more of something for a moment, just when this one is looked at."""
+    one, open_, scandir = stasis.one, stasis._open, os.scandir; oh = lambda: OSError(no, os.strerror(no))
+    class Entry:
+        def __init__(self, e): self.e, self.name = e, e.name
+        def stat(self, **k):
+            if self.name == what: raise oh()
+            return self.e.stat(**k)
+    def file(a, name, *more):
+        if name == what: raise oh()
+        return one(a, name, *more)
+    def folder(path, at=None):
+        if path == what: raise oh()
+        return open_(path, at)
+    with monkeypatch.context() as m:
+        if how == "file": m.setattr(stasis, "one", file)
+        if how == "folder": m.setattr(stasis, "_open", folder)
+        if how == "look": m.setattr(os, "scandir", lambda f: contextlib.nullcontext([Entry(e) for e in scandir(f)]) if isinstance(f, int) else scandir(f))
+        yield
+
+
+@pytest.mark.parametrize("no", [errno.EMFILE, errno.ENFILE, errno.ENOMEM, errno.ENOSPC])
+@pytest.mark.parametrize("how, what", [("file", "main.py"), ("folder", "whale"), ("look", "me.md"), ("look", "whale")])
+def test_a_shortage_is_no_gap(ship, monkeypatch, no, how, what):
+    """Too many open files, say. A copy without that file or that folder would pass for a whole one, and after two weeks it would be the only one. So there is none this time, and the one before it stays the latest."""
+    home = ship.paths.home("gemma"); first = ship.keep(); (home / "whale" / "new.py").write_text("new")
+    with short(monkeypatch, no, how, what), pytest.raises(OSError): ship.keep()
+    assert not list(ship.folder.rglob("*.part")) and [m.name for m in ship.moments() if "home/gemma" in m.parts and m.parts["home/gemma"] != first.name] == []
+    m = ship.keep(); there = tree(ship.where(m, "home/gemma")); assert {"me.md", "whale/main.py", "whale/new.py", "whale/node_modules/left/pad.js"} <= there.keys()
+
+
+def test_what_goes_away_meanwhile_or_is_locked_does_not_hold_up_the_rest(ship, monkeypatch):
+    for no in (errno.ENOENT, errno.EACCES):
+        (ship.paths.home("gemma") / "new.txt").write_text(str(no))
+        with short(monkeypatch, no, "file", "me.md"): m = ship.keep()
+        assert "whale/main.py" in (there := tree(ship.where(m, "home/gemma"))) and "me.md" not in there
+
+
+def test_the_disk_has_it_before_it_has_its_name(ship, monkeypatch):
+    """Where nothing is shared, some file systems write down the name of a file long before what is in it. A power cut in between would leave a copy full of empty files that looks like a whole one."""
+    log, real, rename = [], stasis.settle, Path.rename; monkeypatch.setattr(stasis, "settle", lambda f: (log.append(("settle", str(f), (f / "me.md").exists())), real(f))[1]); monkeypatch.setattr(Path, "rename", lambda a, b: (log.append(("name", str(b), True)), rename(a, b))[1])
+    first = ship.keep(); assert log and all(what == "name" for what, *_ in log); log.clear(); home = ship.paths.home("gemma")          # with shared data there is nothing to wait for
+    ship._shares = False; (home / "new.txt").write_text("new"); m = ship.keep(); at = str(ship.folder / "home" / "gemma"); assert [x[:2] for x in log if x[1].startswith(at)] == [("settle", at), ("name", f"{at}/{m.name}")]; log.clear()
+    (home / "me.md").unlink(); ship.back(first.name, "home/gemma"); assert (home / "me.md").read_text() == "I am gemma" and ("settle", str(home), True) == log[-1] and ("settle", str(ship.paths.data), False) in log          # and what has gone back lies there as well, before anybody hears that it does
+    monkeypatch.setattr(stasis, "settle", lambda f: (_ for _ in ()).throw(OSError(errno.EIO, "Input/output error"))); (home / "more.txt").write_text("more"); had = sorted(p.name for p in (ship.folder / "home" / "gemma").iterdir())
+    with pytest.raises(OSError): ship.keep()
+    assert sorted(p.name for p in (ship.folder / "home" / "gemma").iterdir()) == had
+    with pytest.raises(OSError): real(ship.paths.data / "nothing")
+
+
+def test_somebody_has_deleted_the_chamber(ship):
+    """By hand, while the ship sails. The bridge goes on asking how much room there is, and the next moment is the first one again."""
+    ship.keep(); shutil.rmtree(ship.folder); assert ship.moments() == [] and ship.tight == (shutil.disk_usage(ship.paths.data).free < stasis.ROOM); m = ship.keep("again", "captain"); assert "me.md" in tree(ship.where(m, "home/gemma"))
+
+
+def test_gone_from_every_copy_means_every_copy(ship, monkeypatch):
+    """If one of them cannot be opened just then, she is not told that it is gone."""
+    home = ship.paths.home("gemma"); (home / "LOVE").mkdir(); (home / "LOVE" / "a.txt").write_text("a"); one = ship.keep(); (home / "me.md").write_text("later"); two = ship.keep(); look = stasis.look
+    def tired(root, rel):
+        if root.name == one.name: raise OSError(errno.EMFILE, "Too many open files")
+        return look(root, rel)
+    with monkeypatch.context() as m:
+        m.setattr(stasis, "look", tired)
+        with pytest.raises(NoWay, match="^It may still lie in 1 copy, because not everything could be opened just now. Ask for it once more in a moment.$"): ship.forget("gemma", "LOVE")
+    assert not (ship.where(two, "home/gemma") / "LOVE").exists() and (ship.where(one, "home/gemma") / "LOVE").exists() and all("home/gemma" not in m.marks for m in ship.moments())          # it still lies in her home, so the next copy is a new one
+    with monkeypatch.context() as m:
+        m.setattr(stasis, "_names", lambda f: [])          # it cannot be emptied
+        with pytest.raises(NoWay, match="in 1 copy"): ship.forget("gemma", "LOVE")
+    assert ship.forget("gemma", "LOVE") == 1 and ship.versions("home/gemma", "LOVE") == [] and ship.forget("gemma", "LOVE") == 0
 
 
 async def settle(ark):

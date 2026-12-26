@@ -136,7 +136,8 @@ to bed. Another account on this computer cannot open the ship.
 The ship keeps copies of her files as well (see "The way back"). You can put her computer back to one of
 them without seeing into it, and you see when something in there has changed, never what. She knows that too, and can take any
 file of hers out of every copy. Her letters, and what she wrote with `diary`, `remember` and `promise`, are in the ship's own
-memory as well, and in the copies of that they stay as long as those do.
+memory as well, and in the copies of that they stay as long as those do. A backup that you make of your home
+folder has all of it too, for as long as you keep it, and she knows that nobody but you can take anything out of there.
 
 ## What leaves this computer
 
@@ -188,7 +189,7 @@ girl's files, what they share, her own memory with letters, photos and works, an
 xfs such a copy shares its data with the original and costs next to nothing; on other disks it is made
 once a day, without big files and without what can be fetched again. Every moment of the last day stays,
 then one for each day, and after two weeks they go. A moment that you keep yourself stays until you let it go,
-and so does the last copy there is of anything.
+and the latest copy of each part stays as well, however old it is.
 
 - **One girl's files, or what they share**, go back on the bridge, in the stasis chamber, while everybody is up.
   Whoever is concerned is told. Ask her first: she can also bring back single things herself.
@@ -200,6 +201,8 @@ and so does the last copy there is of anything.
 How things were until then is kept first, so you can always go back again. What is in no copy stays where it
 is, what the paid minds have cost stays counted, and your settings stay as they are. The copies lie in
 `~/.local/share/stasisark/stasis/`, on the same disk: they help against a mistake, not against a broken disk.
+Against that, have `~/.local/share/stasisark` and `~/.config/stasisark` in your own backup (your OpenRouter key
+lies in the second one). With both back in their places, everybody is aboard again.
 With less than 10 GB free the ship keeps nothing by itself. If a program of theirs fills the disk, you
 hear of it, and before it is full all their computers go off.
 

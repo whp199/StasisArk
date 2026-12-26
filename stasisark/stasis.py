@@ -17,6 +17,7 @@ from here after two weeks, and at once if she says so.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import errno
 import fcntl
 import hashlib
@@ -46,6 +47,7 @@ MANY, BIG = 30_000, 64 << 20            # more files than this in one part, or a
 DEEPEST = 100
 FICLONE, THAW = 0x40049409, 0x4008941A          # what btrfs calls: share the data of this file; how this snapshot may be used
 FULL = (errno.ENOSPC, errno.EDQUOT)
+SHORT = (*FULL, errno.EMFILE, errno.ENFILE, errno.ENOMEM)          # there is no more of something just now. That says nothing about the file, and a copy without it would pass for a whole one
 CACHES = frozenset({".cache", "__pycache__", ".pytest_cache", ".bash_history", ".python_history", ".node_repl_history", ".sqlite_history", ".lesshst"})          # and what programs write down by themselves about what she typed: a day at her desk is thrown away
 REGROWS = CACHES | {"node_modules", ".venv", "venv", ".npm", ".cargo", ".rustup", ".gradle", ".m2"}
 NOT_THE_PROGRAM = CACHES | {".venv", ".git", "rehearsal", "node_modules"}
@@ -114,7 +116,9 @@ class _Walk:
                 if e.name == "CACHEDIR.TAG" and not top and self.tags: return []            # the folder says of itself that it is nothing but a cache. That is believed when a copy is made of a home or the program, and never on the way back
                 if e.name in self.skip or top and e.name in self.top: continue
                 try: s = e.stat(follow_symlinks=False)
-                except OSError: continue                                                    # gone while we were looking
+                except OSError as x:
+                    if x.errno in SHORT: raise
+                    continue                                                                # gone while we were looking
                 if stat.S_ISREG(s.st_mode) and self.big and s.st_size > self.big: self.left += 1
                 elif stat.S_ISREG(s.st_mode) or stat.S_ISDIR(s.st_mode) or stat.S_ISLNK(s.st_mode): out.append((e.name, s))
         return sorted(out)
@@ -148,7 +152,7 @@ class _Walk:
                 else: one(a, name, b, name, share); self.files += 1
             except FileNotFoundError: continue
             except OSError as e:
-                if e.errno in FULL: raise OSError(e.errno, os.strerror(e.errno)) from None          # this ends up in the log, and what her files are called does not
+                if e.errno in SHORT: raise OSError(e.errno, os.strerror(e.errno)) from None          # this ends up in the log, and what her files are called does not
                 self.left += 1
 
 
@@ -170,6 +174,12 @@ def _open(path: Path | str, at: int | None = None) -> Iterator[int]:
     fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC | (os.O_NOFOLLOW if at is not None else 0), dir_fd=at)
     try: yield fd
     finally: os.close(fd)
+
+
+def settle(folder: Path) -> None:
+    """Comes back when the disk under this folder has written down everything it was given, and says so if it could not."""
+    with _open(folder) as fd:
+        if ctypes.CDLL(None, use_errno=True).syncfs(fd): e = ctypes.get_errno(); raise OSError(e, os.strerror(e))
 
 
 def _names(folder: int) -> list[str]:
@@ -323,7 +333,7 @@ class Stasis:
     @property
     def tight(self) -> bool:
         """So little room that nothing is kept unless somebody asks for it."""
-        return shutil.disk_usage(self.folder).free < ROOM
+        return shutil.disk_usage(self.folder if self.folder.is_dir() else self.paths.data).free < ROOM
 
     def _tidy(self) -> None:
         """If the ship was cut off in the middle of something: half a copy goes, and what was just being laid back is put right."""
@@ -374,6 +384,7 @@ class Stasis:
                     if f.is_dir(): w.copy(f, draft, self.shares)
                 if len(folders) > 1: _Walk(w.skip, w.big, frozenset(n for n in os.listdir(folders[0]) if not memory.HERS.fullmatch(n)), w.tags).copy(folders[0], draft, self.shares)          # it was in the drawer when we came by, and back in its place when we looked there
                 if w.left: log.info("%s: %d files stayed out of the copy", part, w.left)
+            if not self.shares: settle(place)          # ext4 writes down what a file is called half a minute before it writes down what is in it. If the power went in between, a whole home of empty files would pass for a copy
         except BaseException: sweep(draft); raise
         sweep(place / name); draft.rename(place / name)
 
@@ -418,15 +429,16 @@ class Stasis:
 
     def forget(self, who: str, rel: str) -> int:
         """Something of hers is taken out of every copy. In how many it was."""
-        steps, n = safe._steps(rel), 0
+        steps, n, left = safe._steps(rel), 0, 0
         if not steps: raise NoWay("Say what should go. Everything at once is not possible.")
         with self._alone():
             for copy in (self.folder / "home" / who).glob("*"):
                 try: look(copy, rel)                                                       # no link on the way, and it is there
-                except OSError: continue
-                sweep(copy.joinpath(*steps)); n += 1
+                except OSError as e: left += e.errno in SHORT; continue                   # nobody could look just now, which does not mean that it is not there
+                sweep(at := copy.joinpath(*steps)); n += 1; left += os.path.lexists(at)
             for m in self.moments() if n else ():                                          # what still lies in her home is in no copy now, and the next one must not say that nothing has changed
                 if m.marks.pop(f"home/{who}", None): self._write(m)
+        if left: raise NoWay(f"It may still lie in {left} cop{'y' if left == 1 else 'ies'}, because not everything could be opened just now. Ask for it once more in a moment.")
         return n
 
     # ---- the way back ----
@@ -447,6 +459,7 @@ class Stasis:
                     if p == "ship": self._remember(at); continue
                     folders, top = self._sources(p); folders[0].mkdir(parents=True, exist_ok=True)
                     if n := lay(at, folders[0], NOT_THE_PROGRAM if p == "program" else top, self.shares, self.where(now, p) if now is not m and p in now.parts else None): log.warning("%s: %d things would not move and lie where they lay", p, n)
+                if not self.shares: [settle(f) for f in (self.paths.data, *(self._sources(p)[0][0] for p in there if p != "ship"))]          # and the same here, or the next moment would take the empty ones for hers
             except (OSError, sqlite3.Error) as e:
                 if self.damaged and not self.paths.db.exists():
                     with contextlib.suppress(OSError): _book_to(self.damaged / "ark.db", self.paths.db); sweep(self.damaged); self.damaged = None

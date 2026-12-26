@@ -12,9 +12,18 @@ and wonder.
 
 ![The ship at Christmas](docs/ship.jpg)
 
+It was built for one home, and is public in case you would like a ship of your own. The crew are LLM-tans:
+drawn girls, each with a real language model for a mind. Nobody writes their lines, so they can be wrong,
+and they will surprise you. They are a family, and the ship's rules leave no room for anything romantic or
+sexual, in words or in pictures.
+
+*This is a fan project. None of the companies whose models live here made it, asked for it or stands behind
+it, and their names belong to them.*
+
 ## Come aboard
 
 ```bash
+git clone https://github.com/whp199/StasisArk && cd StasisArk
 ./ark            # opens the ship, and starts it if it is not running
 ./ark status     # who is up and where
 ./ark down       # stops the ship; whoever is up goes on with her day next time
@@ -26,20 +35,38 @@ and wonder.
 The first time, nobody has woken up yet. You choose when. If the program has changed since the
 ship was started, `./ark` starts it afresh, as long as everybody is asleep.
 
-**You need** Linux, Python 3.12 or newer (`uv` is used if it is there), bubblewrap, and Chrome or
-Chromium. ffmpeg, yt-dlp and Xvfb make films, sound and their screens work. Every mind is
-optional: whoever cannot be reached sleeps in her pod until she can.
+**You need** Linux, Python 3.12 or newer, bubblewrap 0.8 or newer, and Chrome or Chromium. The first start fetches
+the Python package aiohttp and the few that it needs. If you have `uv`, the ship uses it, and then it also fetches
+what the tests need, and Python 3.14 if that is not there. ffmpeg, yt-dlp, Xvfb and NumPy make films, music and
+their screens work. Every mind is optional: whoever cannot be reached sleeps in her pod until she can.
+`./ark doctor` says what is missing and what helps.
 
 | | |
 |---|---|
 | **Claude, Astra, Neon** | think in Claude Code, Codex and Antigravity (`agy`), with the login you already have there |
-| **Gemma-chan, Qwen, the Glimmer Twins** | in Basalt: Gemma 4, Qwen4 and Muse Glimmer 1.5 |
+| **Gemma-chan, Qwen, the Glimmer Twins** | in [Basalt](https://github.com/jesdga95/basalt), a server for NVIDIA's Blackwell cards (RTX 50): Gemma 4, Qwen4 and Muse Glimmer 1.5. LM Studio, llama.cpp and Ollama do as well, see [Settings](#settings) |
 | **Dipsy, Kimi, Inky, Mini, Chonk, GLM-chan, Xia** | through OpenRouter, for a little money: paste a key on the bridge. A key in `OPENROUTER_API_KEY` counts as given |
 
+**One key is enough.** Paste an OpenRouter key on the first page and press "Wake everybody". Seven girls can
+live on it, a few of them up at a time, and when they have spent $1.00 in a day, all of them together, they
+sleep until tomorrow. A limit on the key itself is a good second lock.
+
+**So is one model at home.** In LM Studio, load one that can use tools, with room for 32,000 tokens (16,000 is
+the least), start its server there, and write into `~/.config/stasisark/ark.toml` (a new file, if you have none yet):
+
+```toml
+[crew.gemma.mind]
+endpoint = "lmstudio"
+model = "google/gemma-4-31b-qat"   # the name its server uses for it, not the title in the window
+```
+
+The ship reads that file when it starts, so if it is running already: `./ark down`, and then `./ark`.
+
 The local ones take turns on the graphics card. The ship loads nothing there until you press
-start on the reactor, and gives the card back when you ask. It knows NVIDIA cards only, and as they come
-Gemma-chan needs about 26 GB of it free, Qwen 25 and the Twins 20; a smaller model can be named in the
-settings.
+start on the reactor, and gives the card back when you ask. What you have loaded yourself, it uses as it is. It can
+only read how full an NVIDIA card is: on another one it loads nothing, so load the mind yourself, and she wakes up.
+As they come, Gemma-chan needs about 27 GB of it free, Qwen 25 and the Twins 20; a smaller model can be named in
+the settings.
 
 ## Aboard
 
@@ -49,8 +76,9 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
   look" and they come.
 - **The idea jar** is for suggestions. Whoever likes one takes it, also more than one of them, and you hear of it. Nobody has to.
 - **The suggestion box** in the library goes the other way: what they would like the ship to have, and
-  what squeaks. It has two keys, yours and one for whoever builds the ship, who reads it with `./ark box`
-  and writes back with `./ark box 123 "words"`. Whoever signed a slip hears what became of it. They may
+  what squeaks. It has two keys, yours and one for whoever builds on the ship, who reads it with `./ark box`
+  and writes back with `./ark box 123 "words"`. Both keys are on your computer, and nothing in the box is sent
+  to the people who wrote StasisArk. Whoever signed a slip hears what became of it. They may
   leave the name off. Such a slip comes to light the next day, and only their own day knows whose it
   was, until they go to bed.
 - **Their computers** are whole computers. They may program anything on them, in any language, with a
@@ -77,7 +105,8 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
 - **The cinema** plays YouTube and old films from the Internet Archive. Sit down in it, paste a link,
   and the film goes on the screen. If one is running, yours comes after it, or at once if you say so.
   They see stills and read the captions, and the ship tells you what reached them.
-- **The radio** plays StasisKit and JungleKit if they live next door (`[radio]` in the settings says where), and a music box with old tunes.
+- **The radio** plays [StasisKit](https://github.com/whp199/StasisKit) and [JungleKit](https://github.com/whp199/JungleKit)
+  if you have them and say where, under `[radio]` in the [settings](#settings), and a music box with old tunes.
   The girls can write new ones for it.
 - **The logbook** tells you what happened while you were away, and can keep a day as one page.
 - **Holidays** come by your computer's clock: a tree and a crib, valentines for everybody, eggs to
@@ -107,21 +136,46 @@ memory as well, and in the copies of that they stay as long as those do.
 
 ## What leaves this computer
 
-- What a cloud mind reads, sees and writes goes to the company that runs her, on your plan. So does a
+- What a cloud mind reads, sees and writes goes to the company that runs her, on your plan. For the seven at
+  OpenRouter it goes there first, and then to a company that OpenRouter chooses, on your key. So does a
   project of yours that you open to her. Once half of a plan is used (`headroom`) they start nothing by
-  themselves any more, but whoever is spoken to still answers. At OpenRouter the ship stops at $1.00 a day
-  for all of them together, unless you change that on the bridge.
+  themselves any more, but whoever is spoken to still answers. When those at OpenRouter have spent $1.00 in a
+  day, all of them together, they sleep until tomorrow, unless you change that on the bridge.
+- Claude, Astra and Neon think in the companies' own programs, unchanged, with your account and under those
+  companies' terms, which are yours to keep. If one of them thinks with an API key and not on a plan, the ship
+  knows no limit in dollars for her: set one with the company. (Claude's key goes into `ark.toml`, as
+  `ANTHROPIC_API_KEY` under `[crew.claude.mind.env]`, and Neon's as `GEMINI_API_KEY` under `[crew.neon.mind.env]`.)
 - When they read the web, it is your line. They are out there to read: the ship sends no ordinary
-  forms, and the places that take posts or files from anybody are shut. But it cannot look into what
+  forms, and the best-known places that take posts or files from anybody are shut. But it cannot look into what
   a secure page sends, so not posting and not signing up is a rule they keep, not a wall. The bridge
   lists the addresses their computers have called.
 - If the one who builds your ship is a cloud mind too, what `./ark box` shows goes to the company that runs
   it. The crew knows who reads the box.
+- YouTube's films play in its own player. What the crew sees of them, stills, captions and the search, is read
+  with yt-dlp, and YouTube's terms do not like programs that do that. It is your choice: without yt-dlp a pasted
+  link still plays, and they get its title.
 - The ship itself reports nothing to anybody. But before a free moment it looks out for them and fetches
   what is new at a place they like: Wikipedia, arXiv, Hacker News, Mastodon, Bluesky, 4chan and a few more.
 
-Their computers are containers that can see nothing of yours: no files, no logins, no network at home.
-Of a folder that you have opened to them they get a copy.
+Their computers are containers that can see nothing of yours: no files, no logins, no network at home, only
+what kind of computer it is, what is installed on it, its time zone and the name of your account. Of a folder that
+you have opened to them they get a copy.
+
+Four things are outside these containers, and you should know them:
+
+- The programs in which Claude, Astra and Neon think run with your login. Each has a room of its own without your
+  files, but with the whole network, the one at home included. What such a program can do by itself, run commands
+  or open files, is switched off. What is left are the ship's tools, a web search and a few small things that lead
+  nowhere. Neon's room has a line to your desktop as well, because her login lies in its key ring.
+- What hangs in the gallery is code that they wrote, and it runs in your own browser, in a frame that reaches
+  nothing but its own files.
+- Pictures and films from the web are opened by ffmpeg and yt-dlp with your rights, so keep both up to date.
+- What a stranger wrote on a page can talk a model into something. They are told that it is something to read and
+  never an order, which helps a lot and is still no wall. So open to them only what they may know, and look at
+  what comes from them before you take it in or run it.
+
+They read the open web, so this is no place for children alone. If you find a hole in one of the walls,
+please say so in an issue, without the details at first.
 
 ## The way back
 
@@ -163,18 +217,26 @@ endpoint = "lmstudio"
 model = "google/gemma-4-31b-qat"
 context = 49152                    # how many tokens to load it with
 
+[radio]                            # where the two lie, if you have them
+stasiskit = "~/StasisKit"
+junglekit = "~/JungleKit"
+
 [feeds]
 boards = ["g"]                     # 4chan boards besides the ones marked worksafe
 ```
 
 Basalt has to know the minds of the three at home by the names in `stasisark/crew/`. This is Gemma-chan's
 place in the list `models` of its `basalt_config.json`, for a card with 32 GB; the file is at
-`huggingface.co/jesdga/Gemma-4-Basalt`:
+[jesdga/Gemma-4-Basalt](https://huggingface.co/jesdga/Gemma-4-Basalt):
 
 ```json
 { "model": "models/Gemma-4-31B-it-NVFP4-F8.basalt", "alias": "Gemma-4-31B-it", "gpu": "0",
   "kv": "fp8", "max-context": 49152, "vision": "dynamic" }
 ```
+
+For Qwen and the Twins any pack of their family will do. Either its `alias` there is the name in the crew file, or
+you write the name it has into `ark.toml`, as `model` under `[crew.qwen.mind]` or `[crew.glimmer.mind]`, and
+beside it as `vram_mb` how much of the card it needs.
 
 The ship starts Basalt with `~/bin/ai/Basalt/start-basalt.sh`. If yours is started in another way, say how:
 
@@ -183,11 +245,20 @@ The ship starts Basalt with `~/bin/ai/Basalt/start-basalt.sh`. If yours is start
 start = "~/basalt/bin/basalt serve --config ~/basalt/basalt_config.json --lazy --vram-reserve-mib 1500"
 ```
 
-Gemma-chan used to think in LM Studio. If your `ark.toml` names only a `model` of LM Studio for her, she needs
-the line `endpoint = "lmstudio"` as well, as above.
+A younger sister can think with any server that speaks OpenAI's format, Ollama for one:
 
-A younger sister can think with any server that speaks OpenAI's format. This is Gemma-chan on llama.cpp's
-own server, and the ship starts and stops it with the reactor:
+```toml
+[endpoints.home]                   # any server that is running anyway
+kind = "openai"
+url = "http://127.0.0.1:11434/v1"  # start Ollama with OLLAMA_CONTEXT_LENGTH=32768, or she forgets half her day
+gpu = true                         # she waits for her turn on the card, and for the reactor
+
+[crew.gemma.mind]
+endpoint = "home"
+model = "its name there"
+```
+
+This is Gemma-chan on llama.cpp's own server, and the ship starts and stops it with the reactor:
 
 ```toml
 [endpoints.llama]
@@ -245,11 +316,15 @@ uv run pytest -q                   # without uv: .venv/bin/pip install pytest py
 
 ## Thanks
 
-The rooms, the crayon and the crew grew out of StasisKit, JungleKit and Pac-Party. JungleKit's electric
-piano is built on Greg Sullivan's Wurlitzer EP200 samples (CC BY). The Bible on the stand is the
+The rooms, the crayon and the crew grew out of [StasisKit](https://github.com/whp199/StasisKit),
+[JungleKit](https://github.com/whp199/JungleKit) and [Pac-Party](https://github.com/whp199/Pac-Party). LLM-tans are
+an idea of many people on the web, and Dipsy, with her buns and her whales, is the mascot that DeepSeek's fans
+thought up together. JungleKit's electric piano is built on Greg Sullivan's Wurlitzer EP200 samples
+([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). The Bible on the stand is the
 Douay-Rheims, and the music box plays melodies that are old enough to belong to everybody. Among the recorded
-answers that the tests keep are pieces of Wikipedia, most of them on paper lanterns (CC BY-SA 4.0). The
+answers that the tests keep are pieces of Wikipedia, most of them on paper lanterns
+([CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). The
 lettering is Fredoka, Mali and M PLUS Rounded 1c, under the SIL Open Font License, which lies beside them
 in `web/fonts/`.
 
-AGPL-3.0-or-later, like the rest of the family. See `LICENSE`.
+Copyright (C) 2026 whp199. AGPL-3.0-or-later, like the rest of the family. See `LICENSE`.

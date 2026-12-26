@@ -244,7 +244,7 @@ async def evening(ark, screen, monkeypatch):
 
 
 async def test_what_was_on_is_not_lost(evening, screen):
-    """25 December 2026: Qwen's film stood paused at eight seconds, and the captain had another one."""
+    """A film stood paused at eight seconds, and the captain had another one."""
     e = evening; await screen.plan(e.film(1), "qwen"); await screen.plan(e.film(2), "qwen"); await e.seen(8.4)
     await e.mine(3); assert e.on == "3" and screen.now["by"] == "captain" and e.later == ["1 qwen@8 aside", "2 qwen"] and e.last[-2:] == [("captain", "end", "1", True), ("captain", "invite", "3", False)]
     await e.seen(61, old=True); await e.mine(4); assert e.later == ["3 captain@61 aside", "1 qwen@8 aside", "2 qwen"]
@@ -388,7 +388,7 @@ async def test_a_film_in_one_file_that_goes_on_from_the_middle(ark, screen, monk
 
 
 async def test_only_its_own_player_tells_the_time(ark, screen, monkeypatch):
-    """The captain's film was running when Qwen's went on again. Its last tick was still on the way, and so hers began, at two seconds, with nobody near the button."""
+    """One film was running when the one from before went on again. Its last tick was still on the way, and so the other began, at two seconds, with nobody near the button."""
     film = await reels(ark, monkeypatch); tick = lambda *a, **k: web.VERBS["tick"](SimpleNamespace(cinema=screen), *a, **k); await screen.invite(film(1), "captain"); old = screen.now["reel"]; await tick(t=2, playing=True, reel=old); assert screen.now["t"] == 2
     await screen.invite(film(2), "qwen"); f, reel = screen.film, screen.now["reel"]; assert reel != old and reel < 2 ** 53, "a page can hold it"
     await tick(t=3, playing=True, reel=old); await web.VERBS["stuck"](SimpleNamespace(cinema=screen), code=150, reel=old); assert (f.t, f.begun, f.why, f.item.extra.get("embed", True)) == (0, False, "", True)

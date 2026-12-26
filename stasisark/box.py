@@ -456,7 +456,7 @@ def _why_not(trouble: str) -> str:
     log.warning("a box did not start: %s", trouble.strip()[-1500:])
     if "nknown option" in trouble: return "The bubblewrap on this system is too old for the girls' computers. Version 0.8 or newer is needed."
     if re.search(r"uid map|user namespace|clone.*(EPERM|not permitted)|No permissions|Operation not permitted", trouble, re.I):
-        return "This system does not let ordinary programs put up walls (user namespaces are off), so the girls cannot have computers yet. On Ubuntu, `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` allows it."
+        return "This system does not let ordinary programs put up walls (user namespaces are off), so the girls cannot have computers yet. On Ubuntu, `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` allows it, for every program on the computer and until it is started again."
     return f"The cabin's computer did not start: {(trouble.strip().splitlines() or ['no reason was given'])[-1][:200]}"
 
 

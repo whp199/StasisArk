@@ -159,6 +159,16 @@ async def test_the_daily_money_is_a_wall(ark, at):
         assert len(s.chats) == 1
 
 
+async def test_what_another_company_charges_does_not_send_them_to_bed(ark, at):
+    """Claude may think with a key of her own. That is money too, but not theirs."""
+    async with OpenAILike("openrouter", **{"a/b": Row()}) as s:
+        mind = at(s); ark.config.values["openrouter_daily_usd"] = .3; assert ark.seats["claude"].file.mind.harness != "loop"
+        ark.store.spend("claude", "free", 1, 10, 10, 1.2); s.answers = [say("Hi."), say("Hi.")]
+        assert (await ask(ark, mind))["text"] == "Hi." and ark.endpoints.booked() == pytest.approx(0)
+        ark.store.spend("dipsy", "free", 1, 10, 10, .4); assert ark.endpoints.booked() == pytest.approx(.4)
+        with pytest.raises(EndpointError): await ask(ark, mind)
+
+
 async def test_what_a_server_does_not_like_is_learned_once(ark, at):
     """It refuses everything it does not know, one thing at a time, as an old server would."""
     def picky(body):

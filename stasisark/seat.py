@@ -23,8 +23,8 @@ QUIET = {"", ".", "..", "...", "…", "nothing", "(nothing)", "(stays quiet)", "
 FILM = {"invite": "{who} suggests watching {film}. It is on the projector.", "plan": "{who} puts {film} on the programme, for later.", "drop": "{who} takes {film} off the programme.", "start": "{who} starts {film}.", "over": "{film} is over. The lights go up.", "end": "{who} ends {film}.", "aside": "{who} lays {film} aside for now. It goes on after the next one."}         # when a film has run out, nobody ends it
 def silent(text: str) -> bool: return text.strip().lower() in QUIET or not re.sub(r"[\s.…()\[\]*_`\x22'“”-]", "", text)          # "….", "(…)" and "*…*" as well
 MOOD = re.compile(r"^\s*[\(\[]([a-z]+(?: [a-z]+)?)[\)\]]\s*", re.I)
-LEAD = re.compile(r"^(?:…|\.{3})\s*(?=[(\[][a-z]+(?: [a-z]+)?[)\]])", re.I)          # "… (calm) Twenty minutes of nothing."
-MIDWAY = re.compile(rf"(?<=[.!?…~*\"”])[ \t]+[(\[](?:{'|'.join(words.MOODS)})[)\]](?=\s|$)", re.I)          # "It stays shut until the 25th. (bright) And happy birthday!"
+LEAD = re.compile(r"^(?:…|\.{3})\s*(?=[(\[][a-z]+(?: [a-z]+)?[)\]])", re.I)          # "… (calm) The kettle can wait."
+MIDWAY = re.compile(rf"(?<=[.!?…~*\"”])[ \t]+[(\[](?:{'|'.join(words.MOODS)})[)\]](?=\s|$)", re.I)          # "The lid stays on until noon. (bright) And mind the step!"
 MANNER = re.compile(r"[a-z]{2,}(?:ly|ing)|[a-z]+ (?:voice|tone|breath|laugh|giggle|chuckle|smile|grin|blush|wink|sigh|smirk)", re.I)       # how she says it: "(loudly)", "(small voice)"
 FACES = {m: m for m in words.MOODS} | {w: mood for mood, said in {          # what they write instead of the thirteen that are drawn
     "glee": "laugh laughs laughing laughter giggle giggles giggling happy delighted love loving joyful excited cheerful", "bright": "smile smiles smiling warm proud eager glad fond hopeful",
@@ -261,7 +261,7 @@ class Seat:
         return text
 
     def acts(self, what: str) -> None:
-        """What the others see her do. "Tucks my ribbons back" is how she thinks of it; they see that she tucks *her* ribbons back."""
+        """What the others see her do. "Ties my scarf again" is how she thinks of it; they see that she ties *her* scarf again."""
         t = self.they; seen = {"my": t.her, "mine": t.hers, "myself": t.self, "me": t.them} | ({"our": t.her, "ours": t.hers, "ourselves": t.self} if t is THEY else {})
         turn = lambda part: re.sub(r"\b(?:" + "|".join(seen) + r")\b", lambda m: seen[m[0].lower()], part, flags=re.I)
         self.ark.bus.emit("act", self.id, self.room, text="".join(p if i % 2 else turn(p) for i, p in enumerate(re.split(r'("[^"]*"|“[^”]*”)', what.strip()))))          # between quotes it is what she says or what is written there

@@ -196,11 +196,14 @@ class Endpoints:
                 return d if isinstance(d, dict) else {}
 
     # ---- money --------------------------------------------------------------------
+    def booked(self) -> float:
+        """OpenRouter dollars in today's book. Whoever thinks in a company's own program pays that company, and nobody sleeps for it here."""
+        st = self.ark.store; return st.spent()["usd"] - sum(st.spent(s.id)["usd"] for s in self.ark.seats.values() if s.file.mind.harness != "loop")
+
     async def spent_today(self) -> float:
         """OpenRouter dollars since midnight, with the turns that are still going on and not in the book yet."""
         if self._day != day(): self._day, self._usd = day(), 0.0
-        booked = self.ark.store.spent()["usd"]
-        self._usd = max(self._usd, booked)
+        self._usd = max(self._usd, self.booked())
         return self._usd
 
     # ---- the conversation -------------------------------------------------------------

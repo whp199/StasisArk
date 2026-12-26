@@ -199,7 +199,7 @@ async def test_a_paper_fish(tmp_path, monkeypatch, clock):
 
 
 async def test_pumpkins_leaves_and_lanterns(tmp_path, monkeypatch, clock):
-    async with ship(tmp_path, monkeypatch) as ark:
+    async with ship(tmp_path, monkeypatch, country="US") as ark:
         claude, gemma, astra = await crew(ark, "claude", "gemma", "astra"); call, F = caller(ark), ark.feasts
         clock(2027, 9, 15, 20); beat(ark); assert "goes up and stays there" in (await call(claude, "lantern", words="That the lemon tree makes it.")).text and claude.room == "garden"
         assert "That the lemon tree makes it" in (await ark.tools.call(claude, "look_around", {})).text and F.dress()["lantern"] == 1
@@ -294,7 +294,7 @@ async def test_the_cards_she_is_dealt(tmp_path, monkeypatch, clock):
 
 async def test_a_whole_year_goes_by(tmp_path, monkeypatch, clock):
     """Every day of a year once, by day and by night: nothing breaks, whatever is open says how it goes, and every room can be described."""
-    async with ship(tmp_path, monkeypatch) as ark:
+    async with ship(tmp_path, monkeypatch, country="US") as ark:
         claude, gemma, astra = await crew(ark, "claude", "gemma", "astra"); call, F, seen = caller(ark), ark.feasts, set()
         d = datetime.datetime(2026, 12, 23, 12)
         F.calendar.add("gemma", "Gemma-chan's birthday", 5, 4, whom="gemma")

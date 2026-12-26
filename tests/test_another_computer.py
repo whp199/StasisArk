@@ -163,7 +163,7 @@ async def test_what_is_missing_has_a_name(tmp_path, monkeypatch):
     async with ship(tmp_path, monkeypatch, chatter=0) as ark:
         from stasisark import harness
         c = ark.seats["claude"]; c.file.mind.harness = "claude"; monkeypatch.undo(); monkeypatch.setattr(cell, "find", lambda command: None); assert "is not installed here" in harness.missing(ark, c)
-    assert "Basalt is not installed here" in reactor.absent(Endpoint("b", "basalt", "http://127.0.0.1:1/v1", start="~/nowhere/start-basalt.sh --lazy")) and not reactor.absent(Endpoint("b", "basalt", "http://127.0.0.1:1/v1", start="sh -c true"))
+    assert "Basalt is not where the ship looks for it" in reactor.absent(Endpoint("b", "basalt", "http://127.0.0.1:1/v1", start="~/nowhere/start-basalt.sh --lazy")) and not reactor.absent(Endpoint("b", "basalt", "http://127.0.0.1:1/v1", start="sh -c true"))
 
 
 async def test_any_python_with_numpy_will_do(tmp_path, monkeypatch):

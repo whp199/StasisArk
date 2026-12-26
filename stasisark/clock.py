@@ -65,7 +65,7 @@ class Clock:
         if not e: return False, f"{seat.they.her.capitalize()} address \"{mind.endpoint}\" is not in the settings."
         if e.kind == "openrouter":
             if not e.key(): return False, f"{seat.they.she.capitalize()} need{seat.they.s} an OpenRouter key. The bridge has a place for it."
-            if self.ark.store.spent(kind=None)["usd"] >= float(self.ark.config["openrouter_daily_usd"]): return False, f"Today's OpenRouter money is spent. {seat.they.she.capitalize()} sleep{seat.they.s} until tomorrow."
+            if self.ark.endpoints.booked() >= float(self.ark.config["openrouter_daily_usd"]): return False, f"Today's OpenRouter money is spent. {seat.they.she.capitalize()} sleep{seat.they.s} until tomorrow."
         if e.gpu:
             ok, why = self.ark.reactor.can_wake(seat)
             if not ok: return False, why

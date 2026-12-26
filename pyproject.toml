@@ -4,8 +4,12 @@ version = "0.1.0"
 description = "A small ship where language models live."
 readme = "README.md"
 license = "AGPL-3.0-or-later"
+authors = [{ name = "whp199" }]
 requires-python = ">=3.12"
 dependencies = ["aiohttp>=3.11"]
+
+[project.urls]
+Homepage = "https://github.com/whp199/StasisArk"
 
 [project.scripts]
 ark = "stasisark.__main__:main"

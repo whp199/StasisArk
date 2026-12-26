@@ -238,7 +238,7 @@ async def test_the_walls_and_the_files(gallery, quick):
 # ---- a newer one, and an empty place ---------------------------------------------------------
 
 async def test_a_newer_one_hangs_in_the_same_place(gallery, quick):
-    """Both Claude and Astra improved something on the second evening, and stood before a second frame with an empty guestbook."""
+    """Whoever improves something should not stand before a second frame with an empty guestbook."""
     ark, w, g = gallery, gallery.works, gallery.seats["gemma"]
     path = desk(ark, "gemma", "moon", index_html=MOON); await w.hang(g, path, "Moon", "It is a frog."); await w.look(1, "claude"); w.sign(1, "claude", "the frog in the o", "let it blink")
     first = w.get(1)["ts"]; await asyncio.sleep(.01); desk(ark, "gemma", "moon", index_html=MOON.replace("frog", "frog that blinks"))

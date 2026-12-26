@@ -18,7 +18,7 @@ def found(ark, her, rng) -> int | None:
 
 async def test_more_than_one_of_them_can_take_the_same(tmp_path, monkeypatch):
     async with ship(tmp_path, monkeypatch, chatter=0) as ark:
-        press = pressing(ark); await awake(ark, "gemma", "astra", "claude"); n = (await press("suggest", text="Something fun in three.js? Multiple girls can take this idea."))["id"]; own = (await press("suggest", text="A rhythm game", to="gemma"))["id"]
+        press = pressing(ark); await awake(ark, "gemma", "astra", "claude"); n = (await press("suggest", text="A map of the ship, with a mouse hidden in it. More than one of you may take this."))["id"]; own = (await press("suggest", text="A rhythm game", to="gemma"))["id"]
         r = await call(ark, "astra", "take_idea", number=n, words="  I know just the thing!  "); assert r.ok and "took it as well" not in r.text
         r = await call(ark, "gemma", "take_idea", number=n); assert r.ok and "Astra took it as well: make one of your own, or ask whether you can join in." in r.text; await call(ark, "gemma", "take_idea", number=n, words="Mine is better."); await call(ark, "gemma", "take_idea", number=own)
         jar = {i["id"]: i for i in web.state(ark)["ideas"]}; assert jar[n]["taken"] == "astra,gemma" and jar[n]["said"] == {"astra": "I know just the thing!", "gemma": "Mine is better."} and jar[own]["taken"] == "gemma" and jar[own]["said"] == {}

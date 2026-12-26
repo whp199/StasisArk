@@ -385,20 +385,20 @@ async def test_her_face_is_not_read_aloud(tmp_path, monkeypatch):
     async with ship(tmp_path, monkeypatch, chatter=0) as ark:
         await awake(ark, "claude"); c = ark.seats["claude"]
         heard = lambda kind: ark.store.last_events(1, [kind])[0].data["text"]
-        for wrote, face, spoke in (("(think) *pulls the chair in* (calm) You've got the knob, Astra.", "think", "You've got the knob, Astra."), ("It stays shut until the 25th. (bright) And happy birthday!", None, "It stays shut until the 25th. And happy birthday!"),
-                                   ("(laugh) Look at that!", "glee", "Look at that!"), ("[Blushes] *hides* Thank you.", "shy", "Thank you."), ("(tease) (grin) Eh?! Already?", "tease", "Eh?! Already?"), ("(smug) (loudly) Morning!", "smug", "Morning!"), ("… (calm) Twenty minutes of nothing.", "calm", "Twenty minutes of nothing."), ("(claude) (smug) Morning.", "smug", "Morning."), ("(psst) Come here.", None, "(psst) Come here."), ("(small voice) W-well…\n\n(smug) Fine! I'll show you.", None, "W-well…\n\nFine! I'll show you."), ("(shy smile) Thanks.", "shy", "Thanks."), ("(not sorry) Hi.", None, "(not sorry) Hi."), ("(smug) Told you.", "smug", "Told you."), ("(Yes.) That is all.", None, "(Yes.) That is all.")):
+        for wrote, face, spoke in (("(think) *turns the page* (calm) You hold the torch, Astra.", "think", "You hold the torch, Astra."), ("The lid stays on until noon. (bright) And mind the step!", None, "The lid stays on until noon. And mind the step!"),
+                                   ("(laugh) Look at that!", "glee", "Look at that!"), ("[Blushes] *hides* Thank you.", "shy", "Thank you."), ("(tease) (grin) Eh?! Already?", "tease", "Eh?! Already?"), ("(smug) (loudly) Morning!", "smug", "Morning!"), ("… (calm) The kettle can wait.", "calm", "The kettle can wait."), ("(claude) (smug) Morning.", "smug", "Morning."), ("(psst) Come here.", None, "(psst) Come here."), ("(small voice) W-well…\n\n(smug) Fine! I'll show you.", None, "W-well…\n\nFine! I'll show you."), ("(shy smile) Thanks.", "shy", "Thanks."), ("(not sorry) Hi.", None, "(not sorry) Hi."), ("(smug) Told you.", "smug", "Told you."), ("(Yes.) That is all.", None, "(Yes.) That is all.")):
             c.set_mood("calm"); c.say(wrote); assert heard("say") == spoke and c.mood == (face or c.mood)
         c.mutter("(think) Fourteen cabins."); assert c.thought[1] == "Fourteen cabins." and c.mood == "think"
         c.mutter("(calm) …"); assert c.thought[1] == "Fourteen cabins." and c.mood == "calm"
 
 
 async def test_what_the_others_see_her_do(tmp_path, monkeypatch):
-    """She writes "my own ribbons", and whoever reads that in the log would ask: whose?"""
+    """She writes "my own scarf", and whoever reads that in the log would ask: whose?"""
     async with ship(tmp_path, monkeypatch, only=("claude", "glimmer"), chatter=0) as ark:
         await awake(ark, "claude", "glimmer"); c, g = ark.seats["claude"], ark.seats["glimmer"]; seen = lambda: ark.store.last_events(1, ["act"])[0].data["text"]
-        c.say("*folds the wig and tucks my own ribbons back* Good night."); assert seen() == "folds the wig and tucks her own ribbons back"
+        c.say("*shuts the piano and ties my own scarf again* Good night."); assert seen() == "shuts the piano and ties her own scarf again"
         c.acts("pulls the blanket over me, all by myself. Mine!"); assert seen() == "pulls the blanket over her, all by herself. hers!"
-        c.acts('writes "my moon" on the frame of my picture'); assert seen() == 'writes "my moon" on the frame of her picture'
+        c.acts('paints "my boat" on the lid of my box'); assert seen() == 'paints "my boat" on the lid of her box'
         g.acts("hold up our mittens, both of us"); assert seen() == "hold up their mittens, both of us"
 
 
@@ -432,7 +432,7 @@ async def test_what_she_only_thinks_is_no_answer(tmp_path, monkeypatch):
             self.heard.append(text)
             if "carry on" in text or len(self.heard) > 1: yield Text("Many happy returns, both of you.", final=True); yield Done(); return
             yield ToolStart("1", "projects", {}); await asyncio.sleep(.3)
-            yield Text("Something small, then: a window with the real moon in it.")                 # begun before she heard anybody
+            yield Text("A lantern for the stairs, then, and only one.")                 # begun before she heard anybody
             yield ToolEnd("1", True, "The board is empty."); type(self).unheard = False
             yield ToolStart("2", "projects", {}); yield ToolEnd("2", True, "The board is empty."); yield Done()                 # not even a "…", which would be an answer
     async with ship(tmp_path, monkeypatch, chatter=0) as ark:
@@ -446,11 +446,11 @@ async def test_what_she_only_thinks_is_no_answer(tmp_path, monkeypatch):
 async def test_feet_follow_words(tmp_path, monkeypatch):
     async with ship(tmp_path, monkeypatch, {}) as ark:
         await awake(ark, "claude"); c = ark.seats["claude"]
-        for act, room in (("walks back to the cabin and sits down at the desk", "cabin:claude"), ("goes to the window", None), ("looks to the garden", None), ("heads for the galley, humming", "galley"), ("tiptoes into Gemma's cabin", "cabin:gemma"),
+        for act, room in (("goes back to the cabin and hangs up the coat", "cabin:claude"), ("goes to the window", None), ("looks to the garden", None), ("heads for the galley, humming", "galley"), ("tiptoes into Gemma's cabin", "cabin:gemma"),
                           ("walks to the cinema door", None), ("sets the mug down for the captain", None), ("strolls over to the garden", "garden"), ("waves to the library", None), ("hurries up to the bridge", "bridge")): assert c.headed(act) == room, act
         assert c.headed("goes to the lounge") is None, "she is there already"
         r = await ark.tools.call(c, "act", {"what": "walks to the garden"}); assert c.room == "garden" and "You are in the garden now" in r.text
-        r = await ark.tools.call(c, "act", {"what": "switches on the desk computer and opens a blank page"}); assert "gesture" in r.text
+        r = await ark.tools.call(c, "act", {"what": "wakes the desk computer and sharpens a pencil"}); assert "gesture" in r.text
         r = await ark.tools.call(c, "act", {"what": "waters the lemon tree"}); assert r.text == "You do."
         c.say("*walks to the galley* Coffee, anybody?"); assert c.room == "galley" and ark.store.last_events(1, ["say"])[0].room == "garden", "those who are there hear it before she is gone"
 

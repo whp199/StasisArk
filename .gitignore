@@ -5,3 +5,9 @@ __pycache__/
 dist/
 rehearsal/
 docs/reference/
+
+# The ship keeps its memory, settings and keys in other places. If somebody points it here, they stay out all the same.
+ark.db*
+ark.toml
+*.key
+.env*

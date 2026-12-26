@@ -32,7 +32,7 @@ const tests = {
   },
   async 'another monitor is noticed'() { const { stage, glass, next } = await open(1200, 800, 1.5); assert.equal(glass.width, 1800); globalThis.devicePixelRatio = 1; next(); assert.equal(glass.width, 1200); assert.equal(stage.dpr, 1); assert.equal(glass.black, false); },
   async 'the store is told when all of the ship is in view'() { const { stage: { bank, cam }, next } = await open(1200, 800), all = []; bank.frame = whole => { all.push(whole); }; next(); cam.jump({ k: 3 }); next(); assert.deepEqual(all, [true, false]); },
-  // 24 December 2026, a window of 3840 × 2160: the view needed 52 million dots, the store held 48, and every room flickered.
+  // A window of 3840 × 2160: the view needed 52 million dots, the store held 48, and every room flickered.
   'a view that needs more than planned stays as it is'() {
     const b = store({ pixels: 10e6 }); look(b, 'room', 20, 1000, 1000); assert.equal(baked, 20);
     for (let i = 0; i < 50; i++) assert.equal(look(b, 'room', 20, 1000, 1000), 0); assert.equal(baked, 20, 'nothing is drawn twice'); assert.equal(b.pixels, 20e6);

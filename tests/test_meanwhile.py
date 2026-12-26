@@ -1,4 +1,4 @@
-"""Nobody stands about while somebody works. On the second evening with real minds the captain waited fifty seconds for an answer, because another sister had said "back in a minute" and gone to her desk."""
+"""Nobody stands about while somebody works. With real minds the captain once waited fifty seconds for an answer, because another sister had said "back in a minute" and gone to her desk."""
 
 from __future__ import annotations
 

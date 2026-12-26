@@ -357,7 +357,7 @@ async def test_an_evening_with_the_younger_sisters(tmp_path):
 
 
 async def test_start_wakes_the_minds_at_home_however_many_others_are_up(tmp_path):
-    """The captain's first morning with a key: the girls from outside had taken every place, start did nothing, and the pods still said "press start"."""
+    """The girls from outside had taken every place, start did nothing, and the pods still said "press start"."""
     from aboard import parts
     from stasisark import web
     from stasisark.ark import Ark

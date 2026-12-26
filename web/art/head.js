@@ -167,11 +167,10 @@ const HEADWEAR = {
     if (back) { sk.shape('M-104 -34C-130 -58-122 -112-66 -138C-8 -160 70 -150 108 -106C128 -80 122 -50 104 -42C72 -24 40 -18 0 -18C-42 -18-76 -22-104 -34Z', c, { ink: 1.15 }); sk.scribble(-30, -110, 40, 16, WHITE, { n: 5, lean: 1.4 }); return; }
     sk.shape('M-104 -34C-130 -58-122 -112-66 -138C-8 -160 70 -150 108 -106C128 -80 122 -50 104 -42C72 -66 40 -72 0 -72C-42 -72-76 -58-104 -34Z', c, { ink: 1.15 });
     sk.mark('M-92 -50C-60 -74-30 -84 4 -84C40 -84 72 -76 96 -58', WHITE, .55); sk.scribble(-44, -124, 34, 16, WHITE, { n: 5, lean: 1.4 });
-    if (it.badge) sk.at(-78, -66, .92, 0, 1, () => {
+    if (it.badge) sk.at(-78, -66, .92, 0, 1, () => {          // a cut gem, for Gemma
       sk.shape(circle(0, 0, 27), WHITE, { ink: .9 });
-      const arc = (a, b, col) => { const f = sk.fill; f.strokeStyle = col; f.lineWidth = 9; f.lineCap = 'butt'; f.beginPath(); f.arc(0, 0, 13.5, a, b); f.stroke(); };
-      sk.fill.save(); arc(-2.7, -.75, '#ea4335'); arc(2.55, 3.6, '#fbbc05'); arc(.75, 2.6, '#34a853'); arc(-.06, .8, '#4285f4'); sk.fill.restore();
-      sk.flat('M0 -4.5L17 -4.5L17 4.5L0 4.5Z', '#4285f4');
+      for (const [d, c] of [['M-17 -3L-9 -13L0 -13L0 -3Z', '#e8584c'], ['M0 -13L9 -13L17 -3L0 -3Z', '#f4bd3c'], ['M-17 -3L0 -3L0 16Z', '#4a90ee'], ['M0 -3L17 -3L0 16Z', '#4bad68']]) sk.flat(d, c);
+      sk.line('M-17 -3L-9 -13L9 -13L17 -3L0 16Z', .34); sk.line('M-17 -3L17 -3', .2);
     });
   },
   bow(sk, it) { ribbon(sk, it.x || 0, it.y || -112, it.scale || 1.05, it.color || WHITE); },

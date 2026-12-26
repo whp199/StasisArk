@@ -79,7 +79,7 @@ class Server:
 def absent(e: Endpoint) -> str:
     """Her server cannot be started because it is not on this computer. As a sentence, or nothing."""
     first = os.path.expanduser((shlex.split(e.start) or [""])[0])
-    return "" if shutil.which(first, path=_env()["PATH"]) else f"{SERVERS[e.kind]} is not installed here ({first} is missing)."
+    return "" if shutil.which(first, path=_env()["PATH"]) else f"{SERVERS[e.kind]} is not where the ship looks for it ({first} is missing). If you have it somewhere else, ark.toml can say so: `start`, under endpoints.{e.id}."
 
 
 async def look_at_card() -> Card:
@@ -190,7 +190,7 @@ class Reactor:
         until, why = self._sour.get((e.id, mind.model), (0, ""))
         if isinstance(rows, EndpointError):
             if rows.kind != "down": return "no", rows.sentence
-            if not self.opened or not e.start: return "no", f"{server} is not running. Press start on the reactor, or start it yourself." if e.start else f"{server} is not running."
+            if not self.opened or not e.start: return "no", (absent(e) or f"{server} is not running. Press start on the reactor, or start it yourself.") if e.start else f"{server} is not running."
             return ("no", why) if until > time.time() else not changing and self._room(mind, None) or ("start", "")
         m = self._find(mind)
         if not m: return "no", f"{server} has no model called {mind.model}." + next((f" {SERVERS[self.ark.config.endpoints[id].kind]} has it: put `endpoint = \"{id}\"` beside `model` in ark.toml, under crew." for id, there in self.seen.items() if isinstance(there, list) and any(mind.model.lower() in (o.id.lower(), o.instance.lower()) for o in there)), " It reads its list only when it starts." if e.kind == "basalt" else "")

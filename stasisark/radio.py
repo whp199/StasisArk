@@ -101,7 +101,7 @@ def _stations(ark) -> dict[str, Station]:
            Station("junglekit", "JungleKit", "Drum and bass by a DJ who writes the records too.", Path(where.get("junglekit", "~/bin/ai/JungleKit")).expanduser(), [*GENRES, *MOODS]),
            MusicBox(ark)]
     for s in out:
-        if s.id != "musicbox" and not (s.folder / s.id / "audio" / "engine.py").is_file(): s.ok, s.why = False, f"{s.name} is not in {s.folder}. Its place can be set in ark.toml, under [radio]."
+        if s.id != "musicbox" and not (s.folder / s.id / "audio" / "engine.py").is_file(): s.ok, s.why = False, f"{s.name} is not in {s.folder}. It is at github.com/whp199/{s.name}, and its place can be set in ark.toml, under [radio]."
         elif not shutil.which("ffmpeg"): s.ok, s.why = False, "The radio needs the program ffmpeg, and it is not on this computer."
     return {s.id: s for s in out}
 

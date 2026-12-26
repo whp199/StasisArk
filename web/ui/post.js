@@ -5,6 +5,7 @@ import { clock, face, h, icon, link, listed, madeThing, once, rich, when } from 
 import { FILM } from './film.js';
 import { theirs, yours } from './harbour.js';
 import { Pad } from './pad.js';
+import { run, runnable } from './play.js';
 
 const cap = s => s[0].toUpperCase() + s.slice(1);
 
@@ -52,8 +53,8 @@ function enclosure(app, l, who) {
   const look = async (name, b) => { if (!text.hidden && text.dataset.name === name) { text.hidden = true; return; } try { text.textContent = (await call('enclosed', { id: l.id, name })).text || '(empty)'; text.dataset.name = name; text.hidden = false; b.closest('li')?.append(text); } catch (e) { app.toast(e.message, 'warn'); } };
   return h('section.enclosed', null, h('h3', null, it.folder ? `In it: ${it.name}` : 'In it'), pic ? h('img.print2', { src, alt: it.name }) : sound ? h('audio', { src, controls: true }) : null,
     h('p.row', null, h('a.button', { href: src, download: '' }, icon('gift', 26), it.folder ? 'Save it as a zip' : `Save ${it.name}`), h('small', null, ` ${it.folder ? `${it.files} file${it.files === 1 ? '' : 's'}, ` : ''}${size(it.bytes)}`)),
-    pic || sound ? null : it.folder ? h('details', { open: it.list.length < 14 }, h('summary', null, 'Look inside'), h('ul.plain.files', null, it.list.map(f => h('li', null, h('button.plain2', { type: 'button', onclick: e => look(f.name, e.currentTarget) }, f.name), h('small', null, ` ${size(f.bytes)}`)))), it.files > it.list.length ? h('p.quiet', null, `And ${it.files - it.list.length} more.`) : null) : h('ul.plain.files', null, h('li', null, h('button.plain2', { type: 'button', onclick: e => look(it.name, e.currentTarget) }, 'Read it here'))),
-    h('p.quiet', null, it.program && l.sender !== 'captain' ? `${app.ship.name(who)} made this in a box of ${app.ship.seat(who)?.bodies > 1 ? 'their' : 'her'} own. On your computer a program may do whatever you may, so look through it before you run it. ` : '', 'It lies in ', h('code', null, it.at)));
+    runnable(it.runs, name => run(app, { letter: l.id, name }, name)), pic || sound ? null : it.folder ? h('details', { open: it.list.length < 14 }, h('summary', null, 'Look inside'), h('ul.plain.files', null, it.list.map(f => h('li', null, h('button.plain2', { type: 'button', onclick: e => look(f.name, e.currentTarget) }, f.name), h('small', null, ` ${size(f.bytes)}`)))), it.files > it.list.length ? h('p.quiet', null, `And ${it.files - it.list.length} more.`) : null) : h('ul.plain.files', null, h('li', null, h('button.plain2', { type: 'button', onclick: e => look(it.name, e.currentTarget) }, 'Read it here'))),
+    h('p.quiet', null, it.program && l.sender !== 'captain' ? `${app.ship.name(who)} made this in a box of ${app.ship.seat(who)?.bodies > 1 ? 'their' : 'her'} own. ${it.runs?.length ? 'The button runs it in a sealed computer of its own. ' : ''}On your computer, outside of the ship, a program may do whatever you may, so look through it before you run it there. ` : '', 'It lies in ', h('code', null, it.at)));
 }
 const carry = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ name: f.webkitRelativePath || f.name, data: r.result.slice(r.result.indexOf(',') + 1) }); r.onerror = () => no(new Error(`${f.name} could not be read. If it is a folder, put it in with “A whole folder”.`)); r.readAsDataURL(f); });
 export function write(app, { to, subject = '', files = [] } = {}, o) {

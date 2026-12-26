@@ -29,6 +29,7 @@ from aiohttp.helpers import content_disposition_header
 
 from . import __version__, albums, crayons, holidays, logbook, made, mcp, memory, mirror, places, prayers, slips, words
 from . import patterns as cuts
+from . import play as plays
 from .bus import HALF
 from .cinema import Already
 from .config import OPEN
@@ -346,6 +347,34 @@ async def work(ark, id: int):
     if not w: raise No("That frame is empty.")
     if not w.get("wrapped"): ark.works.visit(id, "captain")
     return {**w, "guests": ark.store.rows("select * from guestbook where work=? order by id", id)}
+
+
+@verb
+async def run_it(ark, work: int | None = None, letter: int | None = None, name: str = "", code: str = "", lang: str = "", words: str = "", wide: int = 100, tall: int = 30):
+    """A program from the gallery, from a letter or from between the words, run where the captain can watch it: in a computer with nothing on it (play.py)."""
+    if work is not None:
+        w = ark.works.get(work)
+        if not w or w.get("wrapped"): raise No("That frame is empty.")
+        if (name := name or next(iter(w["runs"]), "")) not in w["runs"]: raise No("That is nothing that can be run.")
+        files = ark.works.with_it(work)
+    elif letter is not None:
+        l = _open_to_captain(ark, letter); files = ark.enclosed.files(l) if l else {}
+        if name not in plays.runs(files): raise No("That is nothing that can be run.")
+    else:
+        if not (end := plays.CALLED.get(lang.lower())) or not code.strip(): raise No("That is nothing that can be run.")
+        name = "Main.java" if end == ".java" else f"snippet{end}"; files = {name: code[:200_000].encode("utf-8", "replace")}
+    return await ark.play.start(files, name, words[:2000], wide, tall)
+
+
+@verb
+async def playing(ark, id: int, do: list[list] | None = None, n: int | None = None):
+    """The captain's keys and mouse in it, and a sign every few seconds that somebody still looks."""
+    if (seen := ark.play.hands(id, do or (), n)) is None: raise No("That program has been put away.")
+    return seen
+
+
+@verb
+async def enough(ark, id: int): await ark.play.stop(id)
 
 
 @verb
@@ -901,6 +930,21 @@ def make_app(ark) -> web.Application:
         finally: flowing.discard(me); stop()
         return r
 
+    async def window(request):
+        """The window that a program of theirs has opened, as it moves, while the captain watches it."""
+        p = ark.play.now
+        if not p or p.id != int(request.match_info["n"]) or p.off: return web.Response(status=404)
+        wake, me = asyncio.Event(), asyncio.current_task(); p.eyes.add(wake); flowing.add(me); wake.set()
+        r = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame", "Cache-Control": "no-store"})
+        try:
+            await r.prepare(request)
+            while not p.off:
+                await wake.wait(); wake.clear()
+                if b := p.picture: await r.write((b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(b)).encode() + b"\r\n\r\n" + b + b"\r\n") * 2)          # Chrome shows a picture only when the next one begins
+        except (ConnectionError, asyncio.CancelledError): pass
+        finally: flowing.discard(me); p.eyes.discard(wake)
+        return r
+
     async def glass(request):
         """The picture on her screen, while it is there and she lets the captain see it."""
         s = ark.seats.get(request.match_info["who"])
@@ -919,7 +963,7 @@ def make_app(ark) -> web.Application:
     app.router.add_get("/api/state", get_state); app.router.add_get("/api/stream", stream); app.router.add_post("/api/{verb}", do)
     app.router.add_get("/scene/{ticket}", scene); app.router.add_get("/made", drawings); app.router.add_get(r"/made/{name:[0-9a-f]+\.\w+}", made_picture)
     app.router.add_get("/seen/{name}", seen); app.router.add_get(r"/pic/{n:\d+}", pic); app.router.add_get(r"/thumb/{n:\d+}", thumb); app.router.add_get(r"/enclosed/{n:\d+}", carried)
-    app.router.add_get("/shoulder/{who}", shoulder); app.router.add_get("/glass/{who}/{name}", glass); app.router.add_get("/radio", music)
+    app.router.add_get("/shoulder/{who}", shoulder); app.router.add_get("/glass/{who}/{name}", glass); app.router.add_get("/radio", music); app.router.add_get(r"/window/{n:\d+}", window)
     app.router.add_route("*", "/mcp", mcp.handler(ark))
     return app
 

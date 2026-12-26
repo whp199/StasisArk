@@ -313,6 +313,7 @@ The page itself opens for the captain's own account only: the kernel says whose 
 |---|---|
 | `made.py`, `crayons.py` | Clothes, furniture and pictures drawn by hand as small SVGs, checked, and redrawn with the page's crayon. A thing never changes; a gift is a copy. |
 | `works.py` | The gallery. A finished page, picture, sound, film, text or small program; copied, opened once to see that it works, served from its own origin (port + 1) with a strict policy. A newer version can take the place of an older one, what came out of one project hangs in one frame, and what has had its time rests in the storeroom. The girls open works in their own browsers at `gallery.ark`, a name that only exists aboard. |
+| `play.py`, `player.py` | "Run it": a program from the gallery, from a letter or from between the words, in a box of its own (`Computer` with no home, no door to the web and nothing shared) while the captain watches. `play.py` knows how a file or a project is run and keeps what is to be seen; `player.py` sits in the box with a terminal in colour, films the window if there is one, opens a browser if the program serves a page, and passes on keys and mouse. One at a time; it ends when the captain puts it away or the page has said nothing for half a minute. |
 | `albums.py` | Photographs and albums. A photograph is what there was to see, written down: the page and the darkroom draw it again. A picture of a common room is everybody's; one of a cabin is for whoever is in it, took it or lives there, and for the captain, unless the door was shut; and only whoever lives there puts it where others see it. |
 | `enclosed.py` | Files and whole folders in letters, to a sister or to the captain. This is how a program that needs a server is handed over. |
 | `slips.py` | The suggestion box: wishes and trouble from the crew, for the captain and for whoever builds the ship (`ark box`). An answer is told once to whoever signed. |
@@ -378,6 +379,7 @@ decides what of it the window hears.
 | `shows` `seat` `knock` | whom her screen is turned to, how she looks now, somebody at a door | live |
 | `term` `screen` `tool` `mutter` `stream` | her screen; only to whoever may look | live |
 | `thinking` `mind` `cinema` `chapel` `feasts` `settings` | dots over a head, the film's clock, what the day wears | live |
+| `play` | what has changed in the program that the captain is running: lines, the cursor, its window, its end. Numbered (`n`), so that a page that missed one asks for all of it | live |
 
 A `react` never causes a reply. `bus.emit(type, who, room, live=False, **data)`; the keys in
 `data` may not be called `who`, `room` or `type`.

@@ -17,7 +17,7 @@ from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
-from . import snap, words
+from . import play, snap, words
 from .egress import Aboard
 from .harness.base import Image
 from .tools import Oops, Result
@@ -25,14 +25,14 @@ from .tools.social import when
 
 NAME = "gallery.ark"                    # what the girls type to open a work on their own computers
 MOST = 64 << 20                         # bytes
-FILES = 1000
+FILES = 3000
 LONG = 6000                             # letters of a text that a visitor gets to read
 FULL = 5                                # frames of one girl, before the ship says a word about it
 AGAIN = 6 * 3600                        # seconds before the captain can ask everybody once more to tidy up
 WRAPPED = "a wrapped present"
 FAMILY = {"image": "picture", "audio": "sound", "video": "film"}
 PROSE = {"", ".txt", ".md", ".markdown", ".rst", ".org", ".csv", ".json", ".log"}
-CALLED = {"page": "a page", "picture": "a picture", "sound": "a sound", "film": "a film", "text": "a text", "program": "a small program"}
+CALLED = {"page": "a page", "picture": "a picture", "sound": "a sound", "film": "a film", "text": "a text", "program": "a program"}
 HANDS = {"page": "This is one moment of it. `browse` {at} opens it on your own computer, where you can click and type in it like the captain does.", "program": "If you want to run it: `curl -LO http://{at}/{file}` on your own computer.",
          "sound": "If you want to know more of it: `curl -LO http://{at}/{file}` on your own computer, and `look_at` it there.", "film": "If you want to see more of it: `curl -LO http://{at}/{file}` on your own computer, and `look_at` it there."}
 UNREADABLE = {"picture": "A browser cannot open that picture. PNG, JPEG, WebP, GIF, AVIF and SVG hang well.", "sound": "A browser cannot play that sound. MP3, OGG, Opus, FLAC and WAV hang well.", "film": "A browser cannot play that film. MP4 (H.264) and WebM hang well."}
@@ -63,19 +63,20 @@ IN_FRAME = {"picture": ON_EASEL["picture"], "sound": ON_EASEL["sound"] + """<aud
 
 def _kind(path: Path) -> str | None:
     family = snap.type_of(path).split("/")[0]
-    return FAMILY.get(family) or (("text" if path.suffix.lower() in PROSE else "program") if snap.is_text(path) else None)
+    return FAMILY.get(family) or ("program" if play.ready(path.name, path) or path.suffix.lower() == ".love" else ("text" if path.suffix.lower() in PROSE else "program") if snap.is_text(path) else None)
 
 
 def _what(files: dict[str, Path]) -> tuple[str, str]:
     """What kind of thing this is, and which file to open first."""
     top = [n for n in files if "/" not in n]
+    if whole := next((n for n in play.WHOLE if n in top and not (n == "package.json" and "index.html" in files)), None): return "program", whole          # a project of Godot, Node, Cargo or Go
     pages = [n for n in top if n.lower().endswith((".html", ".htm"))]
     first = next((n for n in pages if n.lower().startswith("index.")), pages[0] if len(pages) == 1 else None)
     if first: return "page", first
     if pages: raise Oops(f"There are several pages in there: {words.listed(sorted(pages)[:5])}. Call the one that opens first index.html.")
     first = next(iter(files)) if len(files) == 1 else next((n for stem in ("main", "app", "readme") for n in top if Path(n).stem.lower() == stem), None)
     kind = _kind(files[first]) if first else None
-    if not kind: raise Oops("The gallery takes a page (a folder with an index.html), one picture, one sound, one film, one text, or a small program that begins in a file called main. This is none of those. A whole project can go to somebody in a letter instead (write_letter, enclose).")
+    if not kind: raise Oops("The gallery takes a page (a folder with an index.html), one picture, one sound, one film, one text, or a program: a single file, a folder that begins in a file called main, or a project with its project.godot, package.json, Cargo.toml or go.mod. This is none of those. A whole project can go to somebody in a letter instead (write_letter, enclose).")
     return kind, first
 
 
@@ -103,7 +104,7 @@ class Works:
             sealed, note = sealed or was["sealed"], note or was["note"] or ""
         with tempfile.TemporaryDirectory(prefix=".new-", dir=at) as d:
             room = Path(d) / "room"
-            try: await self.ark.computers[seat.id].take_out(path, room, limit=MOST, whole=False)
+            try: await self.ark.computers[seat.id].take_out(path, room, limit=MOST, skip=("__pycache__",), whole=False)
             except FileNotFoundError: raise Oops(f"There is nothing at {path}.") from None
             except OSError as e: raise Oops(f"{path} cannot be carried out: {e.strerror}." if e.strerror else str(e)) from None
             files = snap.files_in(room)
@@ -123,7 +124,7 @@ class Works:
         shut = self._wrapped({"id": id, "sealed": sealed})
         self.ark.bus.emit("work", seat.id, "gallery", id=id, title=WRAPPED if shut else title, kind="wrapped" if shut else kind, again=True if was else None)
         self.unwrap()
-        return {**self._view(self._row(id), seat.id), "remarks": shot.notes if shot else []}
+        return {**self._view(self._row(id), seat.id), "remarks": (shot.notes if shot else []) + ([f"Only the {entry} hangs there. If it tells about a program, hang the folder with both in it, and instead_of: {id}: then the captain can run it right there."] if len(files) == 1 and Path(entry).stem.lower() == "readme" else [])}
 
     def take_down(self, id: int, who: str) -> dict:
         """What she has shown is hers to take back."""
@@ -265,7 +266,16 @@ class Works:
         v = self._view(w)
         if v["wrapped"]: return v
         room = self.ark.paths.works / str(id)
-        return {**v, "files": sorted(snap.files_in(room)), "text": _read(room / w["entry"], 40_000) if w["kind"] in ("text", "program") else None}
+        return {**v, "files": sorted(snap.files_in(room)), "runs": self.runs(w), "text": _read(room / w["entry"], 40_000) if w["kind"] in ("text", "program") else None}
+
+    def runs(self, w: dict) -> list[str]: return play.runs(snap.files_in(self.ark.paths.works / str(w["id"])), w["entry"]) if w["kind"] in ("text", "program") else []
+
+    def with_it(self, id: int) -> dict[str, Path]:
+        """The files of a piece, and those of the other programs by the same hand or from the same project: one often needs another, and where it was made they lay side by side."""
+        w, at = self._row(id), self.ark.paths.works; out = dict(snap.files_in(at / str(id)))
+        for o in self.ark.store.rows("select * from works where kind in ('text', 'program') and id<>? and (who=? or project=?) order by id desc limit 60", id, w["who"], w["project"]):
+            if not self._wrapped(o): out = {**snap.files_in(at / str(o["id"])), **out}
+        return out
 
     def thumb(self, id: int) -> Path | None:
         w = self.get(id)
@@ -372,6 +382,7 @@ def together(ark, rows: list[dict]) -> tuple[list[tuple[dict, list[dict]]], list
 
 
 def _read(path: Path, most: int) -> str:
+    if not snap.is_text(path): return "(This one is for the computer to read.)"
     with open(path, encoding="utf-8", errors="replace") as f: return f.read(most)
 
 

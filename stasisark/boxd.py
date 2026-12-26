@@ -442,7 +442,14 @@ async def browser(ask: dict, reader, writer) -> None:
     os.close(log)
 
 
-ANSWERS = {"run": run, "read": read, "write": write, "ls": ls, "pack": pack, "screen": screen, "browser": browser}
+async def play(ask: dict, reader, writer) -> None:
+    """A program that somebody watches. As with the browser, this line is handed on: `player.py` starts the program, and the ship talks to that one from here on."""
+    await screen_.on(); writer.transport.pause_reading(); writer.write(frame(b"J", {})); await writer.drain()
+    fd, null = writer.get_extra_info("socket").fileno(), os.open("/dev/null", os.O_WRONLY); os.set_blocking(fd, True)
+    spawn(["/usr/bin/python3", "-I", "/run/bin/player"], null, fds={3: fd}); os.close(null)
+
+
+ANSWERS = {"run": run, "read": read, "write": write, "ls": ls, "pack": pack, "screen": screen, "browser": browser, "play": play}
 
 
 async def serve(line: socket.socket) -> None:

@@ -9,8 +9,8 @@ from ..works import FULL, together
 from . import Oops, tool
 
 
-@tool("hang", "Hang something finished in the gallery, where everybody including the captain can open it: a page, a picture, a sound, a text, a small program. The ship keeps a copy, so it stays as it is now. Look at it first.",
-      {"path": "string: the file, or the folder with an index.html", "title": "string: its name", "note": "string?: the card next to it, a line or two", "project": "integer?: number, if it came out of a project. What belongs to one project hangs together",
+@tool("hang", "Hang something finished in the gallery, where everybody including the captain can open it: a page, a picture, a sound, a text, or a program in any language, up to a whole project of Godot, Node, Cargo or Go. The captain can run a program right there, in an empty computer without internet: in a terminal, or with its window, or with the page it serves, and what else you have hung lies beside it. The ship keeps a copy, so it stays as it is now. Look at it first.",
+      {"path": "string: the file, or the folder it all lies in (it begins with an index.html, a main, a project.godot, a package.json…)", "title": "string: its name", "note": "string?: the card next to it, a line or two", "project": "integer?: number, if it came out of a project. What belongs to one project hangs together",
        "sealed": "string?: a date like 2027-01-01 to keep it wrapped until then, or \"together\" to unwrap it when everybody in the project has hung theirs",
        "instead_of": "integer?: for a newer version, the number of your older one. It takes its place, and the guestbook stays"}, group="hang", label="hanging something in the gallery")
 async def hang(ctx, path, title, note="", project=None, sealed=None, instead_of=None):

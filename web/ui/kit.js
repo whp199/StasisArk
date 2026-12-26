@@ -34,15 +34,17 @@ function inline(line) {
   for (const m of line.matchAll(INLINE)) { if (m.index > at) out.push(line.slice(at, m.index)); at = m.index + m[0].length; out.push(m[1] ? h('code', null, m[1].slice(1, -1)) : m[2] ? h('strong', null, m[2].slice(2, -2)) : m[3] ? h('em', null, m[3].slice(1, -1)) : link(m[4], brief(m[4].replace(/^https?:\/\/(www\.)?/, '')))); }
   if (at < line.length) out.push(line.slice(at)); return out;
 }
+const RUNS = /^(python3?|py|javascript|js|node|typescript|ts|bash|sh|shell|lua|perl|ruby|fortran|f90|c|cpp|c\+\+|rust|go|java)$/i;          // play.py knows how
+const piece = code => { const text = code.join('\n'); return [h(code.tag, null, text), RUNS.test(code.lang) && text.trim() ? h('button.plain2.run', { type: 'button', onclick: e => e.target.dispatchEvent(new CustomEvent('run', { bubbles: true, detail: { code: text, lang: code.lang } })) }, 'Run it') : null].filter(Boolean); };
 export function rich(text) {
   const out = []; let list = null, code = null, gap = false;          // gap: there was an empty line before this one
   for (const line of String(text ?? '').replace(/\r/g, '').split('\n')) {
     const apart = gap; gap = !line.trim();
-    if (/^\s*```/.test(line)) { if (code) { out.push(h(code.tag, null, code.join('\n'))); code = null; } else code = Object.assign([], { tag: apart ? 'pre.gap' : 'pre' }); list = null; continue; }
+    if (/^\s*```/.test(line)) { if (code) { out.push(...piece(code)); code = null; } else code = Object.assign([], { tag: apart ? 'pre.gap' : 'pre', lang: line.trim().slice(3).trim().split(/\s/)[0] }); list = null; continue; }
     if (code) { code.push(line); continue; } const item = line.match(/^\s*([-*•]|\d+[.)])\s+(.*)/), head = line.match(/^#{1,6}\s+(.*)/);
     if (item) { if (!list) out.push(list = h(apart ? 'ul.gap' : 'ul')); list.append(h('li', /\d/.test(item[1]) ? { 'data-n': item[1] } : null, inline(item[2]))); continue; } list = null; if (head) out.push(h(apart ? 'h4.gap' : 'h4', null, inline(head[1]))); else if (line.trim()) out.push(h(apart ? 'p.gap' : 'p', null, inline(line)));
   }
-  if (code) out.push(h(code.tag, null, code.join('\n'))); return out;
+  if (code) out.push(...piece(code)); return out;
 }
 
 // ---- drawings that sit between words -------------------------------------------

@@ -13,6 +13,8 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+from . import play
+
 MOST = 64 << 20                                                 # bytes, from the crew
 FROM_CAPTAIN = 8 << 20                                          # and from the page, which sends it in one piece
 LEFT_OUT = ("node_modules", "__pycache__")                      # whoever gets it can have these again with one command
@@ -77,7 +79,9 @@ class Enclosed:
         """For the captain's page: what there is, and the names of the files."""
         it = self._of(l)
         if not it: return None
-        files = _files(self.folder(l)); return {**it, "list": [{"name": n, "bytes": f.stat().st_size} for n, f in list(files.items())[:400]], "at": _tilde(self.folder(l) if it["folder"] else self.folder(l) / it["name"])}
+        files = _files(self.folder(l)); return {**it, "list": [{"name": n, "bytes": f.stat().st_size} for n, f in list(files.items())[:400]], "runs": play.runs(files), "at": _tilde(self.folder(l) if it["folder"] else self.folder(l) / it["name"])}
+
+    def files(self, l: dict) -> dict[str, Path]: return _files(self.folder(l))
 
     def text(self, l: dict, name: str, most: int = 200_000) -> str | None:
         """One of the files, if it can be read."""

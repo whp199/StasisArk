@@ -9,6 +9,7 @@ import { h, icon, lend, once, voices } from './kit.js';
 import { door, girl, mine, shoulder } from './people.js';
 import { feeds, fridge, ideas, item, letters, project, projects, read, sketch, slips, table, write } from './post.js';
 import { berth, offer, pull, tell, waiting } from './harbour.js';
+import { run } from './play.js';
 import { bill, cinema, gallery, projector, radio, work } from './shows.js';
 import { album, forget, photo, photobook } from './album.js';
 import { away, bridge, hello, reactorCard } from './bridge.js';
@@ -118,6 +119,7 @@ addEventListener('keydown', e => {
 });
 // A field that is full cuts off the rest of what is pasted, and says nothing. So the page says it.
 addEventListener('paste', e => { const t = e.target, most = t.maxLength, more = e.clipboardData?.getData('text').replace(/\r\n/g, '\n').trimEnd().length; if (most > 0 && more && t.value.length - (t.selectionEnd - t.selectionStart) + more > most) app.toast(`Only ${most} letters fit in there, so the end is missing.`, 'warn'); });
+addEventListener('run', e => run(app, e.detail, 'A piece of code'));          // the button under a piece of code between somebody's words
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); const f = [...e.dataTransfer.files].find(x => x.type.startsWith('image/')), url = e.dataTransfer.getData('text/uri-list'); if (f) talk.picture(f); else if (url) talk.link(url.split(/\r?\n/)[0]); else if (e.dataTransfer.files.length) write(app, { files: [...e.dataTransfer.files] }); });
 addEventListener('resize', () => edges()); matchMedia(`(min-width: ${NARROW}px)`).addEventListener('change', () => { side(); edges(); });

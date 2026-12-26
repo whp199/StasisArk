@@ -24,7 +24,7 @@ MOON = "<!doctype html><meta charset='utf-8'><title>Moon</title><body style='bac
 class Desk:
     """Her computer, as far as the gallery cares: a folder that things are copied out of."""
     def __init__(self, home): self.home = home
-    async def take_out(self, path, dest, *, limit=64 << 20, whole=True):
+    async def take_out(self, path, dest, *, limit=64 << 20, skip=(), whole=True):
         src = self.home / path.removeprefix("~/")
         if not src.exists(): raise FileNotFoundError(path)
         files = [src] if src.is_file() else [p for p in src.rglob("*") if p.is_file() and not p.name.startswith(".")]
@@ -138,11 +138,11 @@ async def test_a_refusal_says_what_to_do(gallery, quick):
     async def refusal(path="~/ok", title="t", **more):
         with pytest.raises(Oops) as e: await w.hang(g, path, title, **more)
         return str(e.value)
-    desk(ark, "gemma", "ok", index_html=MOON); desk(ark, "gemma", "two", a_html="a", b_html="b"); desk(ark, "gemma", "none"); desk(ark, "gemma", "many", **{f"f{i}": "x" for i in range(1001)})
+    desk(ark, "gemma", "ok", index_html=MOON); desk(ark, "gemma", "two", a_html="a", b_html="b"); desk(ark, "gemma", "none"); desk(ark, "gemma", "many", **{f"f{i}": "x" for i in range(3001)})
     with open(g.home / "big.wav", "wb") as f: f.truncate(65 << 20)
     assert "name" in await refusal(title=" ")
     assert await refusal("~/nowhere") == "There is nothing at ~/nowhere."
-    assert "a.html and b.html" in await refusal("~/two") and "There is nothing in" in await refusal("~/none") and "1001 files" in await refusal("~/many")
+    assert "a.html and b.html" in await refusal("~/two") and "There is nothing in" in await refusal("~/none") and "3001 files" in await refusal("~/many")
     assert await refusal("~/big.wav") == "That is too much to carry: more than 64 MB. Leave out what is not needed."
     p = project(ark, "claude")
     assert "no project 99" in await refusal(project=99) and "not part of \"Winter windows\"" in await refusal(project=p)
@@ -445,3 +445,17 @@ async def test_she_can_try_what_her_sister_made(gallery, tmp_path):
         assert "Lamp" in (await c.browser.open("http://gallery.ark/")).text
         r = await c.run("curl -sLO http://gallery.ark/1/lamp.mjs && cat lamp.mjs; curl -s https://gallery.ark/1"); assert "bright as day" in r.out and "a plain one: http://gallery.ark/" in r.out, r.out
     finally: await c.down(); await w.close()
+
+
+async def test_programs_of_every_kind(gallery, quick):
+    ark = gallery; w, g = ark.works, ark.seats["gemma"]; home = g.home
+    def put(**files):
+        for n, b in files.items(): f = home / n.replace("__", "/").replace("_DOT_", "."); f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(b)
+    put(boat__project_DOT_godot=b"config_version=5\n", boat__main_DOT_gd=b"extends Node\n"); r = await w.hang(g, "~/boat", "The boat"); assert (r["kind"], r["entry"], w.get(r["id"])["runs"]) == ("program", "project.godot", ["project.godot"])
+    put(srv__package_DOT_json=b"{}", srv__s_DOT_js=b"1"); r = await w.hang(g, "~/srv", "The server"); assert w.get(r["id"])["runs"] == ["package.json", "s.js"]
+    put(web__package_DOT_json=b"{}", web__index_DOT_html=b"<p>hi"); assert (await w.hang(g, "~/web", "The page"))["kind"] == "page"
+    put(made=b"\x7fELF\x01\x02\x00\xff"); r = await w.hang(g, "~/made", "Made already"); assert r["kind"] == "program" and w.get(r["id"])["text"] == "(This one is for the computer to read.)" and "for the computer" in (await w.look(r["id"], "astra")).text
+    put(clock__README_DOT_md=b"# A clock", clock__clock_DOT_py=b"import helper\n", helper_DOT_py=b"x = 1\n"); alone = await w.hang(g, "~/clock/README.md", "A clock"); assert w.get(alone["id"])["runs"] == [] and f"instead_of: {alone['id']}" in alone["remarks"][-1]
+    r = await w.hang(g, "~/clock", "A clock", instead_of=alone["id"]); assert not any("instead_of" in x for x in r["remarks"]) and w.get(r["id"])["runs"] == ["clock.py"]
+    h = await w.hang(g, "~/helper.py", "A helper"); assert "helper.py" in w.with_it(r["id"]) and w.with_it(h["id"])["helper.py"].parent.name == str(h["id"])          # what she has hung besides lies next to it
+    put(secret_DOT_py=b"y = 2\n"); await w.hang(g, "~/secret.py", "A secret", sealed=time.strftime("%Y-%m-%d", time.localtime(time.time() + 5 * 86400))); assert "secret.py" not in w.with_it(r["id"])

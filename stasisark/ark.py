@@ -83,8 +83,9 @@ class Ark:
         self.tools = Toolbox(self)
         self.chapel, self.feasts, self.enclosed = Chapel(self), Feasts(self), Enclosed(self)
         self.floor, self.clock = Floor(self), Clock(self)
+        from .play import Play
         from .show import Show
-        self.show = Show(self)
+        self.show, self.play = Show(self), Play(self)
         self.stay = True                # keep running with no window open
         self.stopping = asyncio.Event()
         self.started = self._looked = 0.0
@@ -181,7 +182,7 @@ class Ark:
         if self.radio: jobs.append(shut("the radio", lambda: self.radio.tune(None)))
         if self.cinema: jobs.append(shut("the cinema", self.cinema.close))
         if hasattr(self.works, "close"): jobs.append(shut("the gallery", self.works.close))
-        jobs.append(shut("git.ark", self.given.close))
+        jobs.append(shut("git.ark", self.given.close)); jobs.append(shut("what the captain watches", self.play.stop))
         if hasattr(self.feeds, "close"): jobs.append(shut("the feeds", self.feeds.close))
         if self.reactor: jobs.append(shut("the reactor", self.reactor.close if hasattr(self.reactor, "close") else self.reactor.give_back))
         await asyncio.gather(*jobs)
@@ -195,7 +196,7 @@ class Ark:
         """Keeps the honest record of when the ship was on, and sees the captain out. Nothing that goes wrong on the way may stop it."""
         while True:
             await asyncio.sleep(5)
-            for job in (self._pulse, self._see_out, self._unwrap, self._still, self._room, self.given.beat, self.chapel.beat, self.feasts.beat):
+            for job in (self._pulse, self._see_out, self._unwrap, self._still, self._room, self.given.beat, self.chapel.beat, self.feasts.beat, self.play.beat):
                 try: job()
                 except Exception: log.exception("the heart stumbled")
 

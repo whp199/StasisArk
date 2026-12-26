@@ -29,7 +29,7 @@ from glob import glob
 from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Iterable, Iterator
 
-from . import boxd, press, terminal
+from . import boxd, player, press, terminal
 from .boxd import LONGEST, PIECE, carries, frame, hear
 from .browser import Browser, ComputerError, chrome
 from .egress import Egress
@@ -124,9 +124,9 @@ def plain(data: bytes) -> str:
 
 
 class Computer:
-    def __init__(self, who: str, home: Path, *, shared: Path | None, run: Path, egress: Egress | None, person: str | None = None, harness: Path | None = None, captains: Path | None = None):
+    def __init__(self, who: str, home: Path | None, *, shared: Path | None, run: Path, egress: Egress | None, person: str | None = None, harness: Path | None = None, captains: Path | None = None):
         if not NAME.fullmatch(who): raise ValueError(f"{who!r} cannot be the name of a user")
-        self.who, self.home, self.shared, self.folder = who, Path(home), Path(shared) if shared else None, Path(run) / who
+        self.who, self.home, self.shared, self.folder = who, Path(home) if home else None, Path(shared) if shared else None, Path(run) / who
         self.egress, self.harness, self.captains = egress, harness, captains          # captains: copies of what the captain lets her read (given.py)
         self.person = re.sub(r"[^\w .'-]", "", person or who)
         self.inside = f"/home/{who}"
@@ -149,7 +149,7 @@ class Computer:
             for need, why in ((has("bwrap"), "bubblewrap (bwrap)"), (has("python3"), "python3 in /usr/bin")):
                 if not need: raise ComputerError(f"The cabin's computer needs {why}, and this machine does not have it. The captain can install it.")
             if self.harness and any(self.harness.resolve().is_relative_to(d.resolve()) for d in (self.home, self.shared) if d): raise ComputerError("The files of the harness lie where the shell could see them. They need a folder of their own.")
-            for d in (self.home, self.folder, *((self.shared, self.shared / "library") if self.shared else ())): d.mkdir(parents=True, exist_ok=True)
+            for d in (*([self.home] if self.home else []), self.folder, *((self.shared, self.shared / "library") if self.shared else ())): d.mkdir(parents=True, exist_ok=True)
             self.folder.chmod(0o700)
             if self.egress: await self.egress.door(self.who, self.folder)
             here, there = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
@@ -231,11 +231,11 @@ class Computer:
             "[pull]\n\trebase = false\n[push]\n\tautoSetupRemote = true\n[branch]\n\tautoSetupMerge = simple\n[url \"http://git.ark/\"]\n" + "".join(f"\tinsteadOf = {x}\n" for x in ("https://git.ark/", "git@git.ark:", "git@git.ark:/", "ssh://git@git.ark/", "ssh://git.ark/", "git://git.ark/")))          # she types what she is used to, and it works. A branch that begins at origin/main belongs to itself: otherwise git will not push it, and says HEAD:main instead
         for f in ("/etc/profile", "/etc/bash.bashrc", "/etc/bash/bashrc"): a += text(f, "PS1='\\u@\\h:\\w\\$ '\n")          # systems disagree about where bash looks
         a += ["--proc", "/proc", "--dev", "/dev", *drawer("/tmp", "1777", 1024), *drawer("/var/tmp", "1777", 256), *drawer("/run/user/1000", "0700", 64), *see("/var/cache/fontconfig")]
-        a += ["--bind", str(self.home.resolve()), home]
+        a += ["--bind", str(self.home.resolve()), home] if self.home else drawer(home, "0755", 512)          # a computer for one program (play.py) has a home of memory, and somebody who shows what goes on in it
         if self.shared: a += ["--bind", str(self.shared.resolve()), "/ark/shared", "--ro-bind", str((self.shared / "library").resolve()), "/ark/shared/library"]
         if self.captains: a += see(str(self.captains.resolve()), "/ark/captain")
         if self.egress: a += see(str(self.folder.resolve()), "/run/ark")
-        a += text("/run/boxd.py", Path(boxd.__file__).read_text()) + text("/run/bin/press", Path(press.__file__).read_text(), "0555") + text("/run/bin/terminal", Path(terminal.__file__).read_text(), "0555")
+        a += text("/run/boxd.py", Path(boxd.__file__).read_text()) + text("/run/bin/press", Path(press.__file__).read_text(), "0555") + text("/run/bin/terminal", Path(terminal.__file__).read_text(), "0555") + ([] if self.home else text("/run/bin/player", Path(player.__file__).read_text(), "0555"))
         for k, v in self._env().items(): a += ["--setenv", k, v]
         if wall := boxd.wall_filter(): fds.append(_paper(wall)); a += ["--seccomp", str(fds[-1])]
         return [*a, "--chdir", home, "--remount-ro", "/"]

@@ -3,6 +3,7 @@
 import { call } from './ship.js';
 import { h, icon, listed, once, portrait, rich, when } from './kit.js';
 import { feeds, foremost, framed, older, project, shown } from './post.js';
+import { SEALED, player, runnable } from './play.js';
 
 const relist = (card, app, build) => card.hear(ev => { if (ev.type === 'lists' && !card.body.contains(document.activeElement?.closest('form'))) app.cards.refresh(build); });
 const KIND = { page: 'something to open', picture: 'a picture', sound: 'something to hear', film: 'a film', text: 'something to read', program: 'a program', wrapped: 'still wrapped' };
@@ -39,7 +40,7 @@ export function storeroom(app, o) {
   }, { wide: true, ...o });
 }
 export function work(app, id, o) {
-  const { ship, cards } = app, from = w => { const p = w.project && !w.wrapped && ship.S.projects.find(p => p.id === w.project); return p ? h('small', null, ' · from ', h('button.plain2', { type: 'button', onclick: () => project(app, p.id, { back: true }) }, `“${p.title}”`)) : null; };
+  const { ship, cards } = app, from = w => { const p = w.project && !w.wrapped && ship.S.projects.find(p => p.id === w.project); return p ? h('small', null, ' · from ', h('button.plain2', { type: 'button', onclick: () => project(app, p.id, { back: true }) }, `“${p.title}”`)) : null; }; let on = null;          // the program that runs here just now
   return cards.show(`work:${id}`, 'In the gallery', async function build(card) {
     const w = await call('work', { id }), said = n => card.body.querySelector(`form [name=${n}]`)?.value || ''; card.title(w.title);
     if (!card.set) { card.set = true; card.hear(ev => {                                 // while the captain stands before it
@@ -49,8 +50,9 @@ export function work(app, id, o) {
     }); } const src = w.path && `${ship.S.gallery}${w.path}`, solid = ['page', 'picture', 'sound', 'film'].includes(w.kind);
     const loved = h('textarea.hand', { name: 'loved', rows: 2, required: true, maxlength: 600, 'aria-label': 'What you loved', placeholder: 'What I loved…' }), change = h('input', { name: 'change', maxlength: 600, 'aria-label': 'One thing you would change', placeholder: 'One thing I would change (only if you like)' }); loved.value = said('loved'); change.value = said('change');          // what the captain had begun stays when a newer one is hung
     const large = !w.wrapped && w.kind !== 'sound'; card.el.classList.toggle('exhibit', large);          // the piece gets the room there is, and what is said about it lies beside it, or below if the window is narrow
-    return [w.wrapped ? h('p.wrapping', null, icon('letter', 90), h('span', null, `Still wrapped. It opens ${w.opens === 'together' ? 'when everybody in the project has hung theirs' : when(w.opens)}.`)) : solid ? h('iframe.work', { src, title: w.title, sandbox: 'allow-scripts allow-pointer-lock', allow: 'autoplay; fullscreen', referrerpolicy: 'no-referrer' }) : h('pre.work', { tabindex: 0, 'aria-label': w.title }, w.text || ''),
-      h('div.beside', null, h('p', null, h('b', null, ship.name(w.who)), h('small', null, ` · ${KIND[w.kind] || w.kind}, ${when(w.ts)} `), solid && !w.wrapped ? h('button.plain2', { type: 'button', onclick: () => card.el.querySelector('iframe').requestFullscreen?.() }, 'Fill the screen') : null, from(w), w.stored ? h('small', null, ' · It rests in the storeroom.') : null), w.note ? h('blockquote', null, rich(w.note)) : null,
+    const go = name => { on?.stop(); on = player(app, card, { work: id, name }, () => { on = null; cards.refresh(build); }); const mine = on; cards.refresh(build).then(() => mine.start()); };
+    return [on ? on.el : w.wrapped ? h('p.wrapping', null, icon('letter', 90), h('span', null, `Still wrapped. It opens ${w.opens === 'together' ? 'when everybody in the project has hung theirs' : when(w.opens)}.`)) : solid ? h('iframe.work', { src, title: w.title, sandbox: 'allow-scripts allow-pointer-lock', allow: 'autoplay; fullscreen', referrerpolicy: 'no-referrer' }) : h('pre.work', { tabindex: 0, 'aria-label': w.title }, w.text || ''),
+      h('div.beside', null, h('p', null, h('b', null, ship.name(w.who)), h('small', null, ` · ${KIND[w.kind] || w.kind}, ${when(w.ts)} `), solid && !w.wrapped ? h('button.plain2', { type: 'button', onclick: () => card.el.querySelector('iframe').requestFullscreen?.() }, 'Fill the screen') : null, from(w), w.stored ? h('small', null, ' · It rests in the storeroom.') : null), on ? h('p.quiet', null, SEALED) : runnable(w.runs, go), w.note ? h('blockquote', null, rich(w.note)) : null,
       h('section', null, h('h3', null, 'Guestbook'), w.guests.length ? h('ul.replies', null, w.guests.map(g => h('li', null, portrait(ship.seat(g.who) || { id: 'captain', look: ship.S.captain.look, mood: 'calm' }, 34), h('div', null, h('b', null, ship.name(g.who)), g.ts < w.ts ? h('small', null, ' of the one that hung here before') : null, g.crossed ? h('p.crossed', null, h('s', null, g.crossed)) : null, rich(g.loved), g.change ? h('p.change', null, `One thing: ${g.change}`) : null)))) : h('p.quiet', null, 'Nobody has written in it yet.'),
         w.wrapped ? null : h('form', { onsubmit: async e => { e.preventDefault(); try { await call('sign', { id, loved: loved.value, change: change.value || null }); loved.value = change.value = ''; await cards.refresh(build); app.toast(`${ship.name(w.who)} will find it there.`); } catch (x) { app.toast(x.message, 'warn'); } } }, loved, h('div.row', null, change, h('button', null, 'Sign')))))];
   }, { wide: true, ...o });

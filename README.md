@@ -98,7 +98,9 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
 - **Letters** can carry files and whole folders, both ways. That is how you get a program one of
   them wrote for you.
 - **The gallery** is where finished things hang. You can click and type in them, and so can the
-  sisters. Write something in a guestbook, and often a newer version hangs there soon after. What
+  sisters. A program runs right there when you press "Run it": in a terminal, with its window, or with
+  the page it serves, whether it is ten lines of Python or a project of Godot or Node. So does a program
+  that came in a letter, and a piece of code between somebody's words. Write something in a guestbook, and often a newer version hangs there soon after. What
   they made together hangs in one frame. What has had its time can rest in the storeroom, with its
   guestbook, and you can ask them to tidy up; each of them decides about her own things.
 - **The photo album** has every photograph that you or they ever took, each with a number, so that a
@@ -174,6 +176,9 @@ Four things are outside these containers, and you should know them:
   nowhere. Neon's room has a line to your desktop as well, because her login lies in its key ring.
 - What hangs in the gallery is code that they wrote, and it runs in your own browser, in a frame that reaches
   nothing but its own files.
+- "Run it" starts a program in a computer of its own, behind the same walls as theirs, without internet, without any
+  file of yours or of theirs except what hangs in the gallery, and with a disk of memory. It is gone when you put it
+  away. It has no sound and no graphics card.
 - Pictures and films from the web are opened by ffmpeg and yt-dlp with your rights, so keep both up to date.
 - What a stranger wrote on a page can talk a model into something. They are told that it is something to read and
   never an order, which helps a lot and is still no wall. So open to them only what they may know, and look at

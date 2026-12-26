@@ -329,11 +329,12 @@ class Works:
 
 A view is `id ts who project title note kind entry thumb bytes signed stored path wrapped sealed opens`: `kind` is `page picture sound film text program`, `thumb` a path below
 `ark.paths.cache`, `signed` how many have written in the guestbook, `path` what comes after the gallery's origin (`/<id>/`), `opens` a time or `"together"`. `get` adds
-`files` and, for a text or a program, `text`. Of a wrapped work everybody but the maker sees the paper: title "a wrapped present", kind `wrapped`, no note, project, thumb or path;
+`files` and, for a text or a program, `text` and `runs`: which of the files can be run (`play.py`). Of a wrapped work everybody but the maker sees the paper: title "a wrapped present", kind `wrapped`, no note, project, thumb or path;
 `get` and `list` always show it that way.
 
 Copies out of her computer with `take_out`, so a finished thing never changes. A thing is a page (`index.html` or one `.html`), a picture, a
-sound, a film, a text, or a program (shown as text). It must open: pages are loaded in a box without internet, a picture is taken, script errors
+sound, a film, a text, or a program: one file, a folder that begins in `main`, or a project with its `project.godot`, `package.json`, `Cargo.toml` or `go.mod`. It is shown as text, and the captain can run it
+(`play.py`); with it in that box lie the other texts and programs by the same hand or from the same project (`with_it`), because one often needs another. It must open: pages are loaded in a box without internet, a picture is taken, script errors
 and blank pages are reported to her as a sentence and the work is not hung. At most 64 MB. `sealed="2026-12-24T18:00"` or `sealed="together"` keeps
 it wrapped until then, or until every member of the project has hung theirs. Hanging emits `work` (without the title while it is wrapped), opening
 emits `work` with the title and `action="opened"`, signing emits `guest`. Signing needs a visit: `visited:<who>` in the store, written by `look`, by `visit`, and for

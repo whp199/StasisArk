@@ -43,6 +43,13 @@ const tests = {
     }
     const app = aboard({ works: [], reply: () => ({ ...WALK, log: [] }) }); await project(app, 1); assert.doesNotMatch(body(app).textContent, /made of it|storeroom/, 'nothing yet');
   },
+  // A long guestbook squeezed a text to one line, and no page was ever higher than 620 dots.
+  async 'the piece gets the room, and what is said about it lies beside it'() {
+    const app = aboard({ reply: (v, { id }) => ({ ...HERS[0], id, kind: { 1: 'text', 2: 'page', 3: 'sound', 4: 'wrapped' }[id], wrapped: id === 4, text: 'Once.', guests: [{ who: 'qwen', loved: 'The stairs.', ts: 2000 }] }) }), one = q => body(app).querySelector(q);
+    for (const [id, large, what] of [[1, true, 'pre.work'], [2, true, 'iframe.work'], [3, false, 'iframe.work'], [4, false, 'p.wrapping']]) { await work(app, id); assert.ok(one(what), what); assert.equal(app.cards.open.el.className.split(' ').includes('exhibit'), large, what); assert.match(one('.beside').textContent, /Gemma.*Guestbook.*Qwen.*The stairs/); }
+    await work(app, 1); one('pre.work').scrollTop = 300; one('.beside').scrollTop = 90; await one('form').fire('submit'); await soon(); assert.deepEqual(app.did.map(d => d[0]).slice(-2), ['sign', 'work']); assert.deepEqual([one('pre.work').scrollTop, one('.beside').scrollTop], [300, 90], 'whoever signs keeps their place');
+    const css = readFileSync(new URL('../web/ark.css', import.meta.url), 'utf8'); assert.match(css, /\.card \.body \{[^}]*grid-auto-rows: max-content/); assert.match(css, /\.exhibit \.work \{ height: 100%; max-height: none \}/);
+  },
   async 'what is leafed to finds its place in the frame'() {
     const many = Array.from({ length: 60 }, (_, i) => piece(100 + i, 'qwen', `No. ${100 + i}`, i === 5 ? { project: 1 } : {})).reverse(), app = aboard({ works: many, reply: () => [piece(9, 'gemma', 'Ants'), piece(8, 'gemma', 'My lantern', { project: 1 })] });
     await gallery(app); assert.equal(names(app).length, 60); await button(app, /^Older ones$/).fire('click'); await soon(); assert.deepEqual(app.did, [['older', { what: 'works', before: 100 }]]); assert.equal(names(app).length, 61, 'sixty, one of them two pieces now, and one more'); assert.ok(names(app).includes('The Lantern Walk')); assert.ok(!names(app).includes('My lantern'));

@@ -23,9 +23,9 @@ export class Cards {
   async #look(card, silent) {
     if (this.open !== card) return; let done, kids; card.looking = new Promise(r => { done = r; }); card.looks = (card.looks || 0) + 1;
     try {
-      const at = card.body.scrollTop, all = () => [...card.body.querySelectorAll('button, input, select, textarea, summary')], on = document.activeElement, i = all().indexOf(on);
+      const reach = () => [card.body, ...card.body.querySelectorAll('pre.work, .beside')], at = reach().map(e => e.scrollTop), all = () => [...card.body.querySelectorAll('button, input, select, textarea, summary')], on = document.activeElement, i = all().indexOf(on);
       try { kids = await card.build(card); } catch (e) { if (silent(e)) return; kids = h('p.sorry', null, e.message); }
-      if (this.open !== card || !kids) return; card.body.replaceChildren(...[kids].flat(4).filter(Boolean)); card.body.scrollTop = at;
+      if (this.open !== card || !kids) return; card.body.replaceChildren(...[kids].flat(4).filter(Boolean)); reach().forEach((e, n) => { e.scrollTop = at[n] || 0; });
       if (i >= 0) [on, on.dataset.key && card.body.querySelector(`[data-key="${CSS.escape(on.dataset.key)}"]`), all()[i], card.h].find(e => e?.checkVisibility())?.focus({ preventScroll: true }); return true;
     } finally { card.looking = null; done(); }
   }

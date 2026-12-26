@@ -20,11 +20,94 @@ async function open(w, h, dpr = 1, more = {}) {
   const root = Object.assign(el(), { clientWidth: w, clientHeight: h }), of = root.querySelector; root.querySelector = q => (q === 'canvas' ? glass : of(q)); let sized, frame, t = 1000;
   Object.assign(globalThis, { devicePixelRatio: dpr, ResizeObserver: class { constructor(fn) { sized = fn; } observe() {} }, requestAnimationFrame: fn => { frame = fn; }, matchMedia: () => ({ matches: false }), addEventListener() {}, setInterval() {} });
   const make = document.createElement; document.createElement = n => (n === 'canvas' ? make(n) : el()); const { Stage } = await import('../web/stage/stage.js'), stage = new Stage(root, {});
-  await stage.open({ seats: [], ship: 'Ark', captain: { name: 'Captain', room: 'lounge', look: 'cap' }, rooms: {}, works: [], table: [], radio: {}, reactor: {}, ...more }); const next = () => frame(t += 40); next();
+  await stage.open({ seats: [], ship: 'Ark', captain: { name: 'Captain', room: 'lounge', look: 'cap' }, rooms: {}, works: [], table: [], radio: {}, reactor: {}, ...more }); const next = (ms = 40) => frame(t += ms); next();
   return { stage, glass, next, pull(w, h) { root.clientWidth = w; root.clientHeight = h; sized(); } };
 }
 
+// Words over heads, on a window of 1600 × 900. `heads`: where everybody's head is, by name; `now` goes on by itself. Every bubble says where it stands.
+async function speaking(heads, { calm = false, edge = { t: 0, r: 0, b: 0, l: 0 }, film = null } = {}) {
+  const node = () => ({ style: { setProperty() {} }, classList: { add() {}, toggle() {} }, kids: [], append(...k) { this.kids.push(...k); }, remove() {}, textContent: '', offsetWidth: 300, offsetHeight: 80 }), make = document.createElement; document.createElement = node; globalThis.matchMedia = () => ({ matches: calm });
+  const { Bubbles } = await import('../web/stage/bubbles.js'), b = new Bubbles(node(), { head: id => heads[id], talk() {} }, { W: 1600, H: 900, k: 1 }); let now = performance.now() / 1000;
+  const at = () => Object.fromEntries([...b.all].map(([id, v]) => { const [x, y] = v.el.style.translate.match(/-?\d+/g).map(Number); return [id, { x, y, bottom: y + v.h }]; }));
+  return { b, at, say: (id, text) => { b.say(id, text, { cps: 40 }); }, on(seconds, each) { for (let i = 0; i < Math.round(seconds * 60); i++) { now += 1 / 60; b.step(now); b.place(1, film, edge); each?.(at()); } }, end() { document.createElement = make; } };
+}
+
 const tests = {
+  // Three friends on one sofa. Whoever stood lower used to be served first: an answer hung above its question, and when the lowest went, all the others fell down in the middle of a word.
+  async 'what was said last stands at the speaker, and the older words above it'() {
+    const s = await speaking({ a: { x: 700, y: 520 }, b: { x: 760, y: 500 }, c: { x: 820, y: 540 } }); s.say('a', 'I have counted all the stars in the garden pond, and there are nine of them tonight.'); s.on(1); assert.equal(s.at().a.bottom, 520 - 12);
+    s.say('b', 'Ten. One of them is a carp, and it would like to be left out of this.'); s.on(1); s.say('c', 'The carp counts itself.'); s.on(.8); const { a, b, c } = s.at(); assert.equal(c.bottom, 540 - 12, 'the last word is at her own head'); assert.ok(b.bottom < c.y && a.bottom < b.y, JSON.stringify({ a, b, c })); s.end();
+  },
+  // The third pushed the answer up, and the question, free again, sank down through it to her own head.
+  async 'a question does not sink through its answer'() {
+    const s = await speaking({ a: { x: 500, y: 520 }, b: { x: 727, y: 520 }, c: { x: 954, y: 520 } }); s.say('a', 'Has anybody seen the small brown teapot, the one with the crooked lid and the painted moon?'); s.on(1); s.say('b', 'It is in the garden. It wanted to see the stars, and I could not say no to it.'); s.on(1);
+    s.say('c', 'It is a good teapot.'); s.on(1.5, now => assert.ok(now.a.bottom <= now.b.y + 40, `${now.a.bottom} against ${now.b.y}`)); const { a, b, c } = s.at(); assert.ok(a.bottom < b.y && b.bottom < c.y, JSON.stringify({ a, b, c })); s.end();
+  },
+  async 'two that begin in the same moment stand in their order as well'() { const s = await speaking({ a: { x: 700, y: 520 }, b: { x: 760, y: 520 } }); s.say('a', 'Shall we?'); s.say('b', 'We shall.'); s.on(.4); const { a, b } = s.at(); assert.ok(a.bottom < b.y, JSON.stringify({ a, b })); s.end(); },
+  // "Nothing may ever be in front of a film": a bubble that fitted under the picture was pushed up into it by the next one.
+  async 'no words are ever in front of a film'() {
+    const film = { x: 300, y: 60, w: 1000, h: 500, rest: 740 }, s = await speaking({ a: { x: 620, y: 660 }, b: { x: 700, y: 660 }, c: { x: 780, y: 660 } }, { film }), free = now => { for (const [id, { x, y, bottom }] of Object.entries(now)) assert.ok(bottom <= film.y || y >= film.y + film.h || x >= film.x + film.w || x + 300 <= film.x, `${id} at ${x}, ${y}`); };
+    s.say('a', 'I know this one. The lighthouse is not really a lighthouse at all.'); s.on(.6, free); const was = s.at().a; s.say('b', 'Do not tell me!'); s.on(.6, free); s.say('c', 'It is a very tall cat.'); s.on(1, free); assert.ok(was.y >= film.y + film.h); s.end();
+  },
+  async 'and under it whoever speaks keeps her place when the next one begins'() {
+    const film = { x: 300, y: 60, w: 1000, h: 540, rest: 740 }, s = await speaking({ a: { x: 620, y: 640 }, b: { x: 700, y: 640 } }, { film }); s.say('a', 'Look at the small one in the back, with the umbrella.'); s.on(.5); const was = s.at().a; assert.equal(was.y, 740); s.say('b', 'Oh, the umbrella!'); s.on(.5, now => assert.deepEqual(now.a, was)); assert.equal(s.at().b.y, 740); s.end();
+  },
+  async 'who comes back into view has her words at her head at once'() {
+    const heads = { a: { x: 700, y: 520 }, b: { x: 760, y: 500 } }, s = await speaking(heads), a = heads.a; s.say('a', 'This is a long story about a lantern, a ladder and a very small door, and it takes its time.'); s.on(.5); s.say('b', 'Oh!'); s.on(.5); assert.ok(s.at().a.bottom < 440); heads.a = null; s.on(2.2); heads.a = a; assert.ok(!s.at().b); s.on(1 / 60); assert.equal(s.at().a.bottom, 508); s.end();
+  },
+  // The ship is painted twenty times a second, and they were placed only then: they hopped.
+  async 'words glide in every frame, also where nothing is painted'() { const { stage, next } = await open(1200, 800); let n = 0; Object.defineProperty(stage.bubbles, 'busy', { get: () => true }); stage.bubbles.place = () => { n++; }; for (let i = 0; i < 12; i++) next(8); assert.equal(n, 12); },
+  async 'and nobody has to look for the line again'() {
+    const s = await speaking({ a: { x: 700, y: 520 }, b: { x: 760, y: 500 } }); let was = {}, up = 0, down = 0; const each = now => { for (const id in now) if (was[id]) { up = Math.max(up, was[id].y - now[id].y); down = Math.max(down, now[id].y - was[id].y); } was = now; };
+    s.say('a', 'This is a long story about a lantern, a ladder and a very small door, and it takes its time to be told, as good stories do.'); s.on(1, each); s.say('b', 'Oh!'); s.on(3, each); assert.ok(!s.at().b && s.at().a, 'the short word is gone, the long one still there'); s.on(1.2, each); assert.ok(up > 5 && up < 20, `up by ${up} dots in one picture`); assert.ok(down > 0 && down < 6, `down by ${down}`); assert.ok(Math.abs(s.at().a.bottom - 508) < 12, 'and back at her head in the end'); s.end();
+  },
+  async 'who wants no movement gets none'() { const s = await speaking({ a: { x: 700, y: 520 }, b: { x: 760, y: 500 } }, { calm: true }); s.say('a', 'Good evening, everybody.'); s.on(.5); const before = s.at().a.y; s.say('b', 'Good evening!'); s.on(1 / 30); const after = s.at().a.y; assert.ok(before - after > 60, `${before} → ${after}`); s.on(.2); assert.equal(s.at().a.y, after); s.end(); },
+  async 'words stay on the glass while the view moves'() {
+    const heads = { a: { x: 700, y: 400 } }, s = await speaking(heads, { edge: { t: 40, r: 0, b: 90, l: 0 } }); s.say('a', 'Look, there is the whole ship, and there we are.'); s.on(.2); s.on(1, now => { heads.a.y -= 30; assert.ok(now.a.y >= 44, `${now.a.y}`); }); heads.a.y = 400; s.on(1, now => { heads.a.y += 30; assert.ok(now.a.bottom <= 810, `${now.a.bottom}`); }); s.end();
+  },
+  // The mouth is open in every other ninth of a second. A line that ended early in one of those opened it once more, for a single picture.
+  async 'the last word is not followed by half a one'() {
+    const { People } = await import('../web/stage/people.js'), p = new People(null, null), f = {}; p.all.set('a:0', f);
+    for (let i = 0; i < 400; i++) { p.now = 10 + i * .0371; const end = p.now + .3 + i * .0173; p.talk('a', 0, end - p.now); const n = f.talks * 9; assert.ok(Math.abs(n - Math.round(n)) < 1e-6 && Math.round(n) % 2 === 1, `${n}`); assert.ok(f.talks <= end + 1e-9 && f.talks > end - 2 / 9 - 1e-9, `${end - f.talks}`); }
+  },
+  // For one single picture the finished sign hung there already, and then it fell: the curtain is smoothed, and was "quite closed" a hair before it was.
+  async 'the sign on a shut door falls onto its nail, and is not there before'() {
+    const { stage, next } = await open(1200, 800, 1, { seats: [{ id: 'claude', name: 'Claude', state: 'awake', boarded: 1, room: 'lounge', look: {}, style: {}, mind: {}, color: '#c2562e' }], doors: {} }); let seen = [];
+    stage.bank.get = stage.bank.any = key => ({ img: key }); Object.defineProperty(stage.bank, 'waiting', { get: () => 1, set() {} }); stage.ctx = new Proxy({}, { get: (_, k) => (k === 'drawImage' ? key => { seen.push(String(key)); } : anything), set: () => true });
+    const look = step => { seen = []; next(step); return ['all', 'board'].find(k => seen.some(s => s.startsWith(`cloth:${k}:`))) || (seen.some(s => s.startsWith('cloth:left')) ? 'moving' : 'open'); };
+    for (const step of [1000 / 60, 10, 25, 50, 1000 / 144, 40]) for (let round = 0; round < 12; round++) {          // it hung on the last digit of the clock
+      stage.S.doors = {}; while (look(step) !== 'open'); stage.S.doors = { 'cabin:claude': { sign: 'Counting my hoard.' } }; const was = []; for (let i = 0; i < 1200 / step; i++) was.push(look(step));
+      assert.deepEqual(was.filter((k, i) => k !== was[i - 1]), ['moving', 'board', 'all'], `${step}`); assert.ok(was.filter(k => k === 'board').length >= Math.floor(300 / step), 'and it takes its time');
+    }
+  },
+  // On a screen that shows sixty pictures a second it moved in twenty.
+  async 'a curtain that moves is painted in every frame, and one that hangs is not'() {
+    const { stage, next } = await open(1200, 800, 1, { seats: [{ id: 'claude', name: 'Claude', state: 'awake', boarded: 1, room: 'lounge', look: {}, style: {}, mind: {}, color: '#c2562e' }], doors: {} }); stage.bank.get = stage.bank.any = key => ({ img: key }); Object.defineProperty(stage.bank, 'waiting', { get: () => 0, set() {} }); stage.people.step = () => false; stage.cam.step = () => false;
+    let n = 0; const frame = stage.bank.frame; stage.bank.frame = (...a) => { n++; return frame.call(stage.bank, ...a); }; const over = s => { n = 0; const all = Math.round(s * 60); for (let i = 0; i < all; i++) next(1000 / 60); return n / all; }; over(1); assert.ok(over(1) < .4); stage.S.doors = { 'cabin:claude': { sign: '' } }; over(.1); assert.ok(over(.7) > .95, 'while it closes and while the sign falls'); over(.3); assert.ok(over(1) < .4, 'and then she rests again');
+  },
+  // Hers is the cabin. The window had slept while she shut her door, and when it woke the curtain only began to close: she could be seen for half a second, an hour after she wanted to be alone.
+  async 'a window that slept does not show a cabin that was shut meanwhile'() {
+    const { stage, next } = await open(1200, 800, 1, { seats: [{ id: 'claude', name: 'Claude', state: 'awake', boarded: 1, room: 'cabin:claude', look: {}, style: {}, mind: {}, color: '#c2562e' }], doors: {} }); let seen = [], rooms = []; stage.bank.get = stage.bank.any = key => ({ img: key }); stage.scenery.room = (ctx, cam, r) => { rooms.push(r.id); };
+    stage.ctx = new Proxy({}, { get: (_, k) => (k === 'drawImage' ? key => { seen.push(String(key)); } : anything), set: () => true }); for (let i = 0; i < 20; i++) next(); assert.ok(rooms.includes('cabin:claude'), 'the door is open'); stage.S.doors = { 'cabin:claude': { sign: 'Writing.' } }; seen = []; rooms = []; next(3600_000);
+    assert.ok(!rooms.includes('cabin:claude'), 'not even once'); assert.ok(seen.some(s => s.startsWith('cloth:all:Writing.')), 'and the curtain is closed');
+  },
+  // Her lamp went out while the sign was falling: nothing of the curtain had been painted in that light yet, and the whole cabin was a hole in the ship for a moment.
+  async 'the curtain does not go when her lamp goes out'() {
+    const her = { id: 'claude', name: 'Claude', state: 'awake', boarded: 1, room: 'lounge', look: {}, style: {}, mind: {}, color: '#c2562e' }, { stage, next } = await open(1200, 800, 1, { seats: [her], doors: { 'cabin:claude': { sign: 'Asleep, or nearly.' } } }); let seen = []; const painted = new Set();
+    const cloth = key => key.startsWith('cloth:'); stage.bank.any = key => (!cloth(key) || painted.has(key) ? { img: key } : null); stage.bank.get = key => (!cloth(key) || key.endsWith(':true') ? painted.add(key) && { img: key } : null); stage.ctx = new Proxy({}, { get: (_, k) => (k === 'drawImage' ? key => { seen.push(String(key)); } : anything), set: () => true });
+    for (let i = 0; i < 30; i++) next(); her.state = 'asleep'; for (let i = 0; i < 5; i++) { seen = []; next(); assert.ok(seen.some(s => s.startsWith('cloth:all:')), 'the bright one hangs there until the dark one is painted'); }
+  },
+  // In a window 1707 dots wide the whole ship rests at a size at which their screens stood a quarter faded in, for good.
+  async 'what is on their screens is there or not there, at whatever size one stays'() {
+    const { stage, next } = await open(1200, 800); for (const k of [.1, .29, .31, .33, .38, .5, 2]) { stage.cam.k = k; stage.cam.step = () => false; for (let i = 0; i < 30; i++) next(); assert.equal(stage.near, k < .3 ? 0 : 1, `${k}`); }
+    stage.cam.k = .1; next(); assert.ok(stage.near > .5 && stage.near < 1, 'but it goes softly');
+  },
+  // "Nothing may ever be in front of a film": a captain's cap was, and the curl of somebody in the back row.
+  async 'no head reaches the picture in the cinema'() {
+    const { FEET, G } = await import('../web/stage/places.js'), cast = await import('../web/art/cast.js'), { spots, screens: { main }, frontY } = ROOMS.cinema(anything, 504, 384, null, {}), end = main.y + main.h, reach = b => (FEET + (b.hair.ahoge === 'curl' || b.horns ? 186 : b.ears === 'cat' ? 156 : 135)) * G * (b.size || 1) + 6;
+    const tall = Math.max(...Object.values(cast.CAST).flat().map(reach)); for (const p of [...spots.seat, ...spots.stand]) assert.ok(p.y - tall >= end, `a girl by ${end - p.y + tall}`); for (const [look, [b]] of Object.entries(cast.CAPTAINS).map(([k, v]) => [k, [v].flat()])) assert.ok(spots.captain.y - (FEET + (look === 'cap' ? 160 : 135)) * G * (b.size || 1) - 6 >= end, `the captain (${look})`);
+    for (const p of [...spots.seat, spots.captain]) assert.ok(p.y < frontY, 'and they still sit on the sofa, not in front of it'); for (const p of spots.stand) assert.ok(p.y > frontY, 'and whoever finds no seat stands');
+  },
   async 'a window of another size is drawn on at once, with room for its pictures'() {
     const { stage, glass, pull } = await open(1200, 800); assert.equal(glass.black, false); const small = stage.cam.min; pull(3840, 2160); assert.equal(glass.width, 3840); assert.equal(glass.black, false, 'it would flash black until the next frame');
     assert.ok(stage.bank.max > 70e6, `${stage.bank.max}`); assert.ok(stage.cam.min > small * 2.5, 'the smallest zoom follows the window'); pull(1200, 800); assert.ok(Math.abs(stage.cam.min - small) < 1e-9, 'both ways');

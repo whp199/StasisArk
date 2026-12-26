@@ -55,7 +55,7 @@ export class People {
   }
 
   // ---- small things that happen ------------------------------------------------
-  talk(id, body, seconds) { const f = this.figure(id, body); if (f) f.talks = this.now + seconds; }
+  talk(id, body, seconds) { const f = this.figure(id, body); if (f) f.talks = (2 * Math.floor((9 * (this.now + seconds) - 1) / 2) + 1) / 9; }          // the mouth opens four and a half times a second (see below), and not once more for the blink of an eye at the end
   act(id, text) {
     const a = gesture(text), it = itemIn(text); for (const f of this.of(id).slice(0, 1)) { if (a) { f.arms = a; f.armsTill = this.now + 3.2; } if (it) { f.item = it; f.itemTill = this.now + 26; } }
   }

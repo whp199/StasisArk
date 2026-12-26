@@ -43,10 +43,10 @@ export function leafy(s, points, { sag = 14, size = 21, gap = 15, color = LEAF, 
 // White and yellow in turns, the colours of Easter.
 const inTurns = (s, at, r) => { blossoms(s, at.filter((_, i) => i % 2).map(([x, y]) => [x, y, r]), YELLOW, '#ff9a3c'); blossoms(s, at.filter((_, i) => i % 2 === 0).map(([x, y]) => [x, y, r])); };
 
-// A paper ribbon with a word on it: `half` as wide as it is long, the letters `size` tall.
-export function banner(s, x, y, half, word, size, { paper = WHITE, tails = YELLOW, ink = '#a8741a', weight = .75 } = {}) {
+// A paper ribbon with a word on it: `half` as wide as it is long, the letters `size` tall, or `tall` and a little lower, where something has to stand over them.
+export function banner(s, x, y, half, word, size, { paper = WHITE, tails = YELLOW, ink = '#a8741a', weight = .75, tall = size } = {}) {
   const k = size / 11, tail = d => `M${x + d * (half - 4 * k)} ${y - 5 * k}L${x + d * (half + 16 * k)} ${y + k}L${x + d * (half + 7 * k)} ${y + 10 * k}L${x + d * (half + 16 * k)} ${y + 21 * k}L${x + d * (half - 10 * k)} ${y + 16 * k}Z`;
-  s.shape(tail(-1) + tail(1), tails, { ink: .6 }); s.shape(`M${x - half} ${y - 11 * k}Q${x} ${y + 3 * k} ${x + half} ${y - 11 * k}L${x + half} ${y + 11 * k}Q${x} ${y + 25 * k} ${x - half} ${y + 11 * k}Z`, paper, { ink: .7 }); write(s, word, x, y + 6 * k, size, ink, weight);
+  s.shape(tail(-1) + tail(1), tails, { ink: .6 }); s.shape(`M${x - half} ${y - 11 * k}Q${x} ${y + 3 * k} ${x + half} ${y - 11 * k}L${x + half} ${y + 11 * k}Q${x} ${y + 25 * k} ${x - half} ${y + 11 * k}Z`, paper, { ink: .7 }); write(s, word, x, y + 6 * k + (size - tall) * .8, tall, ink, weight);
 }
 
 // ---- eggs -----------------------------------------------------------------------------------

@@ -11,7 +11,7 @@ import { need, newer } from '../art/made.js';
 import { EMOTES } from '../art/icons.js';
 import { ogive } from '../art/chapel.js';
 import { DOME } from '../art/rooms.js';
-import { curtain, half, rail } from '../art/curtain.js';
+import { board, curtain, half, rail } from '../art/curtain.js';
 
 const HOT = { radio: 'The radio', table: 'What lies on the table', notes: 'The notes on the fridge', letters: 'The letter rack', slips: 'The suggestion box', board: 'The project board', panel: 'The reactor panel', core: 'The reactor', console: 'The console', candles: 'The little candles', rosary: 'Our Lady, and the rosary', book: 'The Bible on its stand', calendar: 'The wall calendar', tree: 'The Christmas tree', presents: 'The presents', cards: 'The Christmas cards', box: 'The valentine box', envelopes: 'The red envelopes', basket: 'The egg basket', pumpkins: 'The pumpkins', words: 'Words for the new year', leaves: 'What everybody is thankful for', lanterns: 'The paper lanterns', cake: 'The cake' };
 const fine = () => Math.min(2, devicePixelRatio || 1);          // dots of the screen for each pixel of the page
@@ -118,11 +118,13 @@ export class Stage {
   #frame = ms => {
     requestAnimationFrame(this.#frame); if (fine() !== this.dpr) this.#resize();                 // on another monitor
     const now = ms / 1000, flying = this.cam.step(ms), walking = this.people.step(now); this.bubbles.step(now);
-    if (flying || walking || this.bank.waiting || ms - this.last >= 38) this.#paint(ms);
+    if (flying || walking || this.stirs || this.bank.waiting || ms - this.last >= 38) this.#paint(ms); else this.#words();
   };
-  #paint(ms) { this.last = ms; this.bank.frame(this.cam.k < this.#whole().k * 1.1); this.#draw(ms / 1000); this.#follow(); this.bubbles.place(this.dpr, this.film.hidden || this.focus !== 'cinema' ? null : this.screen, this.edge); }
+  #paint(ms) { this.last = ms; this.stirs = false; this.bank.frame(this.cam.k < this.#whole().k * 1.1); this.#draw(ms / 1000); this.#follow(); this.#words(); }
+  #words() { if (this.bubbles.busy) this.bubbles.place(this.dpr, this.film.hidden || this.focus !== 'cinema' ? null : this.screen, this.edge); }          // in every frame, also in those in which nothing is painted: they glide
   #draw(now) {
-    const { ctx, cam, scenery: Sc, people, bank } = this, S = this.S; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; Sc.space(ctx, cam, now, this.dpr); Sc.outside(ctx, cam, now);
+    const { ctx, cam, scenery: Sc, people, bank } = this, S = this.S; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; Sc.space(ctx, cam, now, this.dpr); Sc.outside(ctx, cam, now); const close = +(cam.k >= .3 * this.dpr);
+    this.near = Math.abs(close - (this.near ??= close)) < .02 ? close : this.near + (close - this.near) * .25;          // what is on their screens can be seen or not, and only comes and goes softly: with the size alone it stood half faded in a window where the whole ship rests in between
     if (Sc.lamps.length) { const [a, b] = cam.screen(0, 0); lamps(ctx, Sc.lamps, a, b, cam.k, now); }          // before the rooms: where a room hides a bulb it hides its light as well
     for (const r of Sc.plan.rooms) {
       const cloth = r.owner ? this.#closed(r.id, now) : 0; if (cloth === 1) { this.#curtain(r, 1); continue; }
@@ -140,25 +142,30 @@ export class Stage {
     for (const n of this.notes || []) { const t = (now - n.t) / 3.4, r = Sc.plan.by[n.room], at = r && Sc.spot(n.room).hot.radio; if (t > 1 || !at) continue; const p = bank.get('emote:music', level(cam.k) * .62, 96, 96, s => { s.move(48, 48); EMOTES.music(s); }) || bank.any('emote:music'); if (!p) continue; const [x, y] = cam.screen(r.x + at[0] + at[2] * (.2 + n.x * .6) + Math.sin(t * 9) * 5, r.y + at[1] - t * 58), z = 30 * cam.k; ctx.globalAlpha = Math.min(1, (1 - t) * 2.4) * .9; ctx.drawImage(p.img, x - z / 2, y - z / 2, z, z); ctx.globalAlpha = 1; }
     people.emotes(ctx, cam, f => !this.shut(f.room));
   }
-  // How far the curtain is drawn: 0 open, 1 closed. It takes half a second.
+  // How far the curtain is drawn: 0 open, 1 closed. It takes half a second. If the window slept meanwhile it is closed at once: what she shut an hour ago is not to be seen for another half a second.
   #closed(id, now) {
     const d = this.shut(id), to = d ? 1 : 0; let c = this.cloth.get(id); if (!c) this.cloth.set(id, c = { t: to, now }); if (d) c.d = d;
-    if (c.t !== to) c.t = matchMedia('(prefers-reduced-motion: reduce)').matches ? to : Math.max(0, Math.min(1, c.t + (to || -1) * Math.min(.1, now - c.now) / .55)); c.now = now; return c.t * c.t * (3 - 2 * c.t);
+    if (c.t !== to) { const still = now - c.now > 1 || matchMedia('(prefers-reduced-motion: reduce)').matches; this.stirs ||= !still; c.t = still ? to : Math.max(0, Math.min(1, c.t + (to || -1) * Math.min(.1, now - c.now) / .55)); if (c.t > .9999) c.t = 1; if (c.t === 1 && !still) c.shut = now; } c.now = now; return c.t * c.t * (3 - 2 * c.t);
   }
+  // While it closes the light behind it grows warm, and when it is closed the sign drops onto its nail.
   #curtain(r, t) {
-    const { ctx, cam, bank } = this; if (!cam.sees(r.x - 20, r.y - 20, r.w + 40, r.h + 40)) return; const s = this.S.seats.find(q => q.id === r.owner), up = s && ['awake', 'resting'].includes(s.state), o = { color: s?.color || '#4a62a8', light: !!up, sign: this.cloth.get(r.id).d?.sign || '' }, k = level(cam.k), [x, y] = cam.screen(r.x, r.y), w = r.w * cam.k, h = r.h * cam.k;
-    const get = (key, W, draw) => { const p = bank.get(`cloth:${key}:${o.color}:${o.light}`, k, W, r.h, draw) || bank.any(`cloth:${key}:${o.color}:${o.light}`); return p?.img; }, whole = t === 1 && get(`all:${o.sign}`, r.w, q => curtain(q, r.w, r.h, o));
-    if (whole) ctx.drawImage(whole, x, y, w, h); else {
-      const W = r.w / 2 + 8, left = get('left', W, q => half(q, r.w, r.h, -1, o)), right = get('right', W, q => { q.move(-(r.w - W), 0); half(q, r.w, r.h, 1, o); }), a = W * cam.k * (.1 + .9 * t); if (t === 1) { const b = get('rail', r.w, q => rail(q, r.w, r.h, o)); if (b) ctx.drawImage(b, x, y, w, h); }
-      if (left) ctx.drawImage(left, x, y, a, h); if (right) ctx.drawImage(right, x + w - a, y, a, h);
+    const { ctx, cam, bank } = this; if (!cam.sees(r.x - 20, r.y - 20, r.w + 40, r.h + 40)) return; const c = this.cloth.get(r.id), s = this.S.seats.find(q => q.id === r.owner), up = s && ['awake', 'resting'].includes(s.state), o = { color: s?.color || '#4a62a8', light: !!up, sign: c.d?.sign || '' }, k = level(cam.k), [x, y] = cam.screen(r.x, r.y), w = r.w * cam.k, h = r.h * cam.k;
+    const any = key => bank.any(`cloth:${key}:${o.color}:${o.light}`) || bank.any(`cloth:${key}:${o.color}:${!o.light}`), get = (key, W, draw) => (bank.get(`cloth:${key}:${o.color}:${o.light}`, k, W, r.h, draw) || any(key))?.img;          // when her lamp goes out the bright one hangs there until the dark one is painted
+    if (t === 1 && !any(`board:${o.sign}`)) c.shut = undefined;          // a sign that is not painted yet hangs there at once later, and does not fall after all
+    const whole = t === 1 && get(`all:${o.sign}`, r.w, q => curtain(q, r.w, r.h, o)), hung = Math.min(1, (c.now - (c.shut ?? -1e9)) / .34); this.stirs ||= hung < 1;          // a curtain that moves is painted in every frame
+    if (whole && hung === 1) ctx.drawImage(whole, x, y, w, h); else {
+      const W = r.w / 2 + 8, left = get('left', W, q => half(q, r.w, r.h, -1, o)), right = get('right', W, q => { q.move(-(r.w - W), 0); half(q, r.w, r.h, 1, o); }), a = W * cam.k * (.1 + .9 * t), back = (t > .5 || c.d) && get('rail', r.w, q => rail(q, r.w, r.h, o));
+      if (back && t > .5) { ctx.globalAlpha = t * 2 - 1; ctx.drawImage(back, x, y, w, h); ctx.globalAlpha = 1; } if (left) ctx.drawImage(left, x, y, a, h); if (right) ctx.drawImage(right, x + w - a, y, a, h);
+      const sign = (t === 1 || c.d) && get(`board:${o.sign}`, r.w, q => board(q, r.w, r.h, o)); if (sign && t === 1) { const q = 1 - (1 - hung) ** 3; ctx.globalAlpha = Math.min(1, hung * 3); ctx.drawImage(sign, x, y - h * .16 * (1 - q) + h * .02 * Math.sin(Math.PI * hung), w, h); ctx.globalAlpha = 1; }
     }
     if (s && !up) { ctx.fillStyle = 'rgba(22,27,66,.4)'; ctx.fillRect(x, y, w, h); }
   }
   // What is on her screen, as much of it as one sees from across the room.
   #monitor(r, m, s, now) {
-    const { ctx, cam } = this; if (cam.k < .3 * this.dpr) return; const [x, y] = cam.screen(r.x + m.x, r.y + m.y), w = m.w * cam.k, h = m.h * cam.k, up = s && ['awake', 'resting'].includes(s.state), kind = up ? s.screen?.kind : null, seed = (s?.screen?.title || '').length; if (!kind) return;
-    const dark = kind === 'term' || kind === 'file'; ctx.fillStyle = { term: '#16301f', file: '#232a4d', page: '#fffdf5', image: '#fff6e0' }[kind] || '#dff1fb'; ctx.fillRect(x, y, w, h); const c = dark ? ['#8ff0a4', '#ffe58a', '#8fd8ff'] : ['#6b7bb0', '#e2584f', '#4aa365'];
+    const { ctx, cam } = this, near = this.near; if (near < .02) return; const [x, y] = cam.screen(r.x + m.x, r.y + m.y), w = m.w * cam.k, h = m.h * cam.k, up = s && ['awake', 'resting'].includes(s.state), kind = up ? s.screen?.kind : null, seed = (s?.screen?.title || '').length; if (!kind) return;
+    ctx.globalAlpha = near; const dark = kind === 'term' || kind === 'file'; ctx.fillStyle = { term: '#16301f', file: '#232a4d', page: '#fffdf5', image: '#fff6e0' }[kind] || '#dff1fb'; ctx.fillRect(x, y, w, h); const c = dark ? ['#8ff0a4', '#ffe58a', '#8fd8ff'] : ['#6b7bb0', '#e2584f', '#4aa365'];
     for (let i = 0; i < 6; i++) { ctx.fillStyle = c[(i + seed) % 3]; const l = ((i * 37 + seed * 13) % 60 + 25) / 100, on = i < 5 || !dark || Math.floor(now * 2) % 2; if (on) ctx.fillRect(x + w * (.08 + (dark && i % 3 === 1 ? .08 : 0)), y + h * (.12 + i * .135), w * l * (i === 5 && dark ? .12 : .86), Math.max(1, h * .055)); }
+    ctx.globalAlpha = 1;
   }
   #core(r, c, now) { const { ctx, cam, S } = this, busy = S.reactor.holder || S.seats.some(s => s.thinking && s.mind.harness === 'loop' && s.mind.endpoint !== 'openrouter'), [x, y] = cam.screen(r.x + c.x, r.y + c.y), a = c.r * cam.k * 1.35, g = ctx.createRadialGradient(x, y, a * .1, x, y, a), o = (S.reactor.open || busy ? .36 : .1) + (busy ? .22 : .06) * (1 + Math.sin(now * (busy ? 4 : 1.1))); g.addColorStop(0, `rgba(160,235,255,${o})`); g.addColorStop(1, 'rgba(160,235,255,0)'); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.fillRect(x - a, y - a, a * 2, a * 2); ctx.restore(); }
 }

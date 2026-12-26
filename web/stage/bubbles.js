@@ -36,7 +36,7 @@ export class Bubbles {
   #put(key, b) {
     this.#away(key); const el = document.createElement('div'); el.className = `bubble${b.dots ? ' dots' : ''}${b.soft ? ' soft' : ''}`;
     if (b.dots) el.append(...[0, 1, 2].map(() => document.createElement('i'))); else { b.told = document.createElement('span'); b.rest = document.createElement('span'); b.rest.className = 'rest'; b.rest.textContent = b.t; b.box = document.createElement('p'); b.box.append(b.told, b.rest); el.append(b.box); el.onclick = () => this.#skip(key); }
-    this.layer.append(el); this.all.set(key, { ...b, el, n: 0, shown: 0, w: 0, h: 0, born: this.now }); return this.all.get(key);
+    this.layer.append(el); this.all.set(key, { ...b, el, n: 0, shown: 0, w: 0, h: 0, born: this.now, nr: this.nr = (this.nr ?? 0) + 1 }); return this.all.get(key);
   }
   #away(key) { const b = this.all.get(key); if (b) { this.all.delete(key); b.el.classList.add('gone'); setTimeout(() => b.el.remove(), 220); } }
   #skip(id) { const b = this.all.get(id); if (!b) return; if (b.n < b.t.length) b.n = b.t.length; else b.until = 0; }
@@ -57,17 +57,19 @@ export class Bubbles {
   }
 
   // `off`: a part of the glass that must stay free (a film), and where words go instead: `rest`. Everything here is in CSS pixels.
+  // What was said last stands right over a head, and what is older makes room above it: so the words read from top to bottom in the order in which they were said. They glide up, and more slowly down again, because somebody is reading them.
   place(dpr, off, edge) {
-    const W = this.cam.W / dpr, H = this.cam.H / dpr, put = [], far = this.cam.k / dpr < .62; this.layer.classList.toggle('far', far);
-    const heads = [...this.all.values()].map(b => ({ b, at: this.people.head(b.id, b.body, this.cam) })); heads.sort((p, q) => (q.at?.y ?? 0) - (p.at?.y ?? 0));
-    for (const { b, at } of heads) {
-      if (!at) { b.el.style.visibility = 'hidden'; continue; }
-      if (!b.w || b.far !== far) { b.far = far; b.w = b.el.offsetWidth; b.h = b.el.offsetHeight; }
-      const hx = at.x / dpr, hy = at.y / dpr, l = edge.l + 6, r = W - edge.r - b.w - 6; let x = Math.max(l, Math.min(r, hx - b.w / 2)), y = hy - b.h - 12, below = false;
-      if (off && y < off.y + off.h && y + b.h > off.y && x < off.x + off.w && x + b.w > off.x) { y = off.rest; below = true; }
-      for (let i = 0; i < 12; i++) { const hit = put.find(p => x < p.x + p.w + GAP && x + b.w + GAP > p.x && y < p.y + p.h + GAP && y + b.h + GAP > p.y); if (!hit) break; if (below) { x = hit.x + hit.w + GAP; if (x > r) { x = l; y = hit.y + hit.h + GAP; } } else y = hit.y - b.h - GAP; }
-      y = Math.max(edge.t + 4, Math.min(H - edge.b - b.h, y)); put.push({ x, y, w: b.w, h: b.h });
-      const tail = Math.max(16, Math.min(b.w - 16, hx - x)); b.el.style.visibility = hx < edge.l - 30 || hx > W - edge.r + 30 ? 'hidden' : 'visible'; b.el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`; b.el.style.setProperty('--tail', `${Math.round(tail)}px`); b.el.classList.toggle('below', below);
+    const W = this.cam.W / dpr, H = this.cam.H / dpr, put = [], far = this.cam.k / dpr < .62, dt = Math.max(0, this.now - (this.placed ?? this.now)), still = matchMedia('(prefers-reduced-motion: reduce)').matches, ease = pace => (still ? 1 : 1 - Math.exp(-pace * dt)), film = (x, y, b) => off && y < off.y + off.h && y + b.h > off.y && x < off.x + off.w && x + b.w > off.x; this.placed = this.now; this.layer.classList.toggle('far', far);
+    const heads = [...this.all.values()].map(b => ({ b, at: this.people.head(b.id, b.body, this.cam) })); heads.sort((p, q) => !!p.b.dots - !!q.b.dots || (q.b.nr - p.b.nr) * (off ? -1 : 1));          // under a film they stand side by side, and there whoever was first keeps her place
+    for (const [i, { b, at }] of heads.entries()) {
+      if (!at) { b.el.style.visibility = 'hidden'; b.up = undefined; continue; } b.el.style.zIndex = i + 1;          // what is still on its way up stays readable, over what has just come
+      if (!b.w || b.far !== far) { b.far = far; b.w = b.el.offsetWidth; b.h = b.el.offsetHeight; b.up = undefined; }
+      const hx = at.x / dpr, hy = at.y / dpr, l = edge.l + 6, r = W - edge.r - b.w - 6, own = hy - b.h - 12, on = y => Math.max(edge.t + 4, Math.min(H - edge.b - b.h, y)); let x = Math.max(l, Math.min(r, hx - b.w / 2)), y = own, below = false;
+      if (film(x, y, b)) { y = off.rest; below = true; }
+      for (let i = 0; i < 12; i++) { const hit = put.find(p => x < p.x + p.w + GAP && x + b.w + GAP > p.x && y < p.y + p.h + GAP && y + b.h + GAP > p.y); if (!hit) break; if (below) { x = hit.x + hit.w + GAP; if (x > r) { x = l; y = hit.y + hit.h + GAP; } } else if (film(x, y = hit.y - b.h - GAP, b)) { y = off.rest; below = true; } }
+      put.push({ x, y: on(y), w: b.w, h: below ? b.h : on(own) + b.h - on(y) });          // the way up to there is taken as well, or an older word would sink through this one
+      if (!below) { const up = own - y; b.up = b.up === undefined ? up : b.up + (up - b.up) * ease(up > b.up ? 9 : 2.5); y = own - b.up; } y = on(y);
+      const tail = Math.max(16, Math.min(b.w - 16, hx - x)); b.el.style.visibility = hx < edge.l - 30 || hx > W - edge.r + 30 ? 'hidden' : 'visible'; b.el.style.translate = `${Math.round(x)}px ${Math.round(y)}px`; b.el.style.setProperty('--tail', `${Math.round(tail)}px`); b.el.classList.toggle('below', below);
     }
   }
 }

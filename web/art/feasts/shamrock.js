@@ -89,7 +89,7 @@ export const shamrock = {
     // on the window sill: two sheep, one of them already done, and a pot of the real thing
     sheep(s, 236, S, 1); sheep(s, 306, S, 1, '#8ee07f', -1); for (const [a, b, c] of [[-26, -36, DEEP], [24, -38, DEEP], [-1, -48, GREEN], [-15, -27, FRESH], [14, -27, GREEN]]) { s.line(`M770 ${S - 14}Q${770 + a * .3} ${S + b * .7} ${770 + a} ${S + b}`, .7, DEEP); s.shape(clover(770 + a, S + b, 13, a * .012), c, { ink: .5 }); } s.shape(`M752 ${S - 17}L788 ${S - 17}L783 ${S}L757 ${S}Z`, ORANGE, { ink: .8 });
     // "welcome", as they write it in Ireland, and the drum that goes with every song
-    banner(s, 98, 82, 60, 'Failte', 15, { tails: GREEN, ink: DEEP, weight: 1.100 }); s.line('M74 78l5 -4', .95, DEEP); s.shape(circle(98, 150, 32), '#a86f42', { ink: .95 }); s.shape(circle(98, 150, 26), '#fbeed2', { ink: .6 }); shamrocks(s, [[98, 152, 15]], GREEN, .45); s.pen([[124, 128], [140, 160], [148, 174]], 1.300, 1.500, '#8a5a3a');
+    banner(s, 98, 82, 60, 'Failte', 15, { tails: GREEN, ink: DEEP, weight: 1.100, tall: 12.500 }); s.line('M78.800 81.900l3.600 -3.100', .95, DEEP); s.shape(circle(98, 150, 32), '#a86f42', { ink: .95 }); s.shape(circle(98, 150, 26), '#fbeed2', { ink: .6 }); shamrocks(s, [[98, 152, 15]], GREEN, .45); s.pen([[124, 128], [140, 160], [148, 174]], 1.300, 1.500, '#8a5a3a');
     saint(s, w - 96, 122); hat(s, 146, F - 99, .72, -.12); harp(s, w - 63, F + 46, .9); return { lamps, taken: [[w - 150, w]] };
   },
   galley(s, w, h) {

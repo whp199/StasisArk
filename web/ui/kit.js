@@ -35,13 +35,14 @@ function inline(line) {
   if (at < line.length) out.push(line.slice(at)); return out;
 }
 export function rich(text) {
-  const out = []; let list = null, code = null;
+  const out = []; let list = null, code = null, gap = false;          // gap: there was an empty line before this one
   for (const line of String(text ?? '').replace(/\r/g, '').split('\n')) {
-    if (/^\s*```/.test(line)) { if (code) { out.push(h('pre', null, code.join('\n'))); code = null; } else code = []; list = null; continue; }
-    if (code) { code.push(line); continue; } const item = line.match(/^\s*(?:[-*•]|\d+[.)])\s+(.*)/), head = line.match(/^#{1,6}\s+(.*)/);
-    if (item) { if (!list) out.push(list = h('ul')); list.append(h('li', null, inline(item[1]))); continue; } list = null; if (head) out.push(h('h4', null, inline(head[1]))); else if (line.trim()) out.push(h('p', null, inline(line)));
+    const apart = gap; gap = !line.trim();
+    if (/^\s*```/.test(line)) { if (code) { out.push(h(code.tag, null, code.join('\n'))); code = null; } else code = Object.assign([], { tag: apart ? 'pre.gap' : 'pre' }); list = null; continue; }
+    if (code) { code.push(line); continue; } const item = line.match(/^\s*([-*•]|\d+[.)])\s+(.*)/), head = line.match(/^#{1,6}\s+(.*)/);
+    if (item) { if (!list) out.push(list = h(apart ? 'ul.gap' : 'ul')); list.append(h('li', /\d/.test(item[1]) ? { 'data-n': item[1] } : null, inline(item[2]))); continue; } list = null; if (head) out.push(h(apart ? 'h4.gap' : 'h4', null, inline(head[1]))); else if (line.trim()) out.push(h(apart ? 'p.gap' : 'p', null, inline(line)));
   }
-  if (code) out.push(h('pre', null, code.join('\n'))); return out;
+  if (code) out.push(h(code.tag, null, code.join('\n'))); return out;
 }
 
 // ---- drawings that sit between words -------------------------------------------

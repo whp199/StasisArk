@@ -92,7 +92,7 @@ function cinema(s, w, h) {
   let d = `M0 0L${w} 0L${w} 6`; for (let i = 0; i < 11; i++) d += `Q${w - (i + .5) * w / 11} 24 ${w - (i + 1) * w / 11} 6`; s.shape(d + 'Z', '#d9545a');
   // Everybody sits below the picture: nothing may ever be in front of a film.
   const back = (t, y) => ({ x: w * t, y: h + y, pose: 'back', clip: true });
-  return { spots: { seat: [.36, .51, .21, .66].map(t => back(t, 88)), stand: [.44, .29, .59, .12, .74, .9, .04].map(t => back(t, 130)), captain: back(.78, 100) }, screens: { main: { x: 60, y: 24, w: w - 120, h: 216 } }, floor: f, front: 'sofa', frontY: h + 110, sofa: f + 12 };
+  return { spots: { seat: [.36, .51, .21, .66].map(t => back(t, 104)), stand: [.44, .29, .59, .12, .74, .9, .04].map(t => back(t, 130)), captain: back(.78, 124) }, screens: { main: { x: 60, y: 24, w: w - 120, h: 216 } }, floor: f, front: 'sofa', frontY: h + 126, sofa: f + 12 };
 }
 export function sofaBack(s, w, h) { const f = h - FLOOR; s.shape(box(54, f + 6, w - 108, 74, 18), '#5b77c9'); for (const t of [.29, .435, .585, .735]) s.line(`M${w * t} ${f + 12}L${w * t} ${f + 58}`, .5, '#33488f'); s.shape(box(38, f + 18, 34, 60, 13), '#6f8bdc'); s.shape(box(w - 72, f + 18, 34, 60, 13), '#6f8bdc'); }
 

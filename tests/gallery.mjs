@@ -1,6 +1,7 @@
 // The captain's gallery and the idea jar, without a browser: what hangs together, what rests in the storeroom, and what the page does while the ship behind it is still yesterday's.
 // test_gallery_page.py runs this. usage: node gallery.mjs NAME
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { El, answers } from './window.mjs';
 
 Object.assign(globalThis, { ResizeObserver: class { observe() {} } });
@@ -19,6 +20,14 @@ function aboard({ works = HERS, more = {}, reply = () => ({}) } = {}) {
 const body = app => app.cards.open.body, names = app => body(app).querySelectorAll('li').map(l => l.querySelector('b')?.textContent).filter(Boolean), button = (app, words) => body(app).querySelectorAll('button').find(b => words.test(b.textContent) || words.test(b.attrs['aria-label'] || ''));
 
 const tests = {
+  // Every line of a letter is a paragraph, and between two of them there was a whole empty line: a poem fell into single verses.
+  async 'what was written line under line stays together in a letter'() {
+    const { rich } = await import('../web/ui/kit.js'), css = readFileSync(new URL('../web/ark.css', import.meta.url), 'utf8'), of = t => rich(t).map(e => [e.tag, e.className, ...(e.tag === 'ul' ? [e.children.length] : [])].filter(Boolean).join(' '));
+    assert.deepEqual(of('Dear Captain,\n\nthe pond is still,\nthe carp are up,\n \nand somebody\nhas left a cup.\n\n\nYours,\nQwen'), ['p', 'p gap', 'p', 'p gap', 'p', 'p gap', 'p']); assert.deepEqual(of('We need:\n- tea\n- a ladder\n\n- luck\nand time'), ['p', 'ul 2', 'ul gap 1', 'p']);
+    assert.deepEqual(of('# The hold\nthree boxes\n\n## The lamp\n```\nring()\n\nwait()\n```\nand\n\n```\nstop()\n```'), ['h4', 'p', 'h4 gap', 'pre', 'p', 'pre gap']); assert.deepEqual(rich('First:\n3. oil\n4) wick\n- a match')[1].children.map(e => e.getAttribute('data-n')), ['3.', '4)', null], 'what has a number keeps it');
+    const [, size, high] = css.match(/\.letter p, \.letter li \{ font: 500 ([\d.]+)px\/([\d.]+) /).map(Number), rule = +css.match(/div\.letter \{ background: repeating-linear-gradient\([^)]*?27px, #\w+ 27px (\d+)px\)/)[1], gap = +css.match(/\.letter \* \+ \.gap \{ margin-top: (\d+)px \}/)[1];
+    assert.ok(Math.abs(size * high - rule) < .01, 'one line of writing is one line of the paper'); assert.equal(gap, rule, 'and so is an empty one'); for (const what of [/div\.letter h4 \{ line-height: (\d+)px \}/, /\.letter pre \{ margin: 0; padding: 0 9px; line-height: (\d+)px \}/]) assert.equal(+css.match(what)[1], rule, 'and headings and code are no higher');
+  },
   'what came out of one project hangs in one frame'() {
     const { ship } = aboard(), all = frames(ship, HERS); assert.deepEqual(all.map(f => f.w ? f.w.id : f.p.title), ['The Lantern Walk', 9, 6], 'what was hung last comes first, and one alone is a frame like any other');
     assert.equal(all[0].n, 3); assert.deepEqual(all[0].mine.map(w => w.id), [7, 5, 8], 'in front the one that is called like it, and then the newest');

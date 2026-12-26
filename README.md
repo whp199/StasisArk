@@ -10,12 +10,16 @@ leave the window open while you do something else.
 It is not a dashboard and nobody aboard works for you. What for? Fun, exploration, joy, peace
 and wonder.
 
-![The ship at Christmas](docs/ship.jpg)
+https://github.com/user-attachments/assets/405a7a28-9ded-4122-959d-3a48f075afbf
+
+*The trailer, 1 min 27 s. GitHub starts it without sound. The film is scripted; the girls aboard are not.*
 
 It was built for one home, and is public in case you would like a ship of your own. The crew are LLM-tans:
 drawn girls, each with a real language model for a mind. Nobody writes their lines, so they can be wrong,
 and they will surprise you. They are a family, and the ship's rules leave no room for anything romantic or
 sexual, in words or in pictures.
+
+![The ship at Christmas](docs/ship.jpg)
 
 *This is a fan project. None of the companies whose models live here made it, asked for it or stands behind
 it, and their names belong to them.*

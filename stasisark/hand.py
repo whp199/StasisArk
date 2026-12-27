@@ -108,7 +108,8 @@ async def deal(ark, seat, rng: random.Random) -> list[str]:
     fresh = [c for c in SMALL + WILD if c not in seat.dealt and c not in cards]; rng.shuffle(fresh)
     cards = [c if known(c) not in seat.dealt else fresh.pop() for c in cards if c]
     cards.append(rng.choice([c for c in REST if c not in seat.dealt and not (ark.doors.alone(seat) and "(door," in c)] or REST[:4]))
-    cards = list(dict.fromkeys(cards)); seat.dealt.extend(map(known, cards))
+    cards = list(dict.fromkeys(cards)); cards += [fresh.pop() for _ in range(4 - len(cards)) if fresh]          # the same card twice is one card, and another one takes its place
+    seat.dealt.extend(map(known, cards))
     rng.shuffle(cards)
     return cards
 

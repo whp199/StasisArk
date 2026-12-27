@@ -24,7 +24,7 @@ export function older(app, what, had, n, put, more) {
 
 // ---- what hangs in the gallery, wherever it is shown ---------------------------------------
 export const shown = w => (w.thumb ? h('img', { src: `/thumb/${w.id}?${Math.round(w.ts)}`, alt: '', loading: 'lazy' }) : icon(w.wrapped ? 'letter' : 'frame', 70));
-export const framed = (app, w) => h('li', null, h('button.frame', { type: 'button', 'data-key': `work ${w.id}`, 'aria-label': w.title, onclick: once(() => app.open('work', w.id, { back: true })) }, shown(w)), h('b', null, w.title), h('small', null, `${app.ship.name(w.who)}, ${when(w.ts)}${w.signed ? ` · ${w.signed} in the guestbook` : ''}`));
+export const framed = (app, w, sign) => h('li', null, h('button.frame', { type: 'button', 'data-key': `work ${w.id}`, 'aria-label': w.title, onclick: once(() => app.open('work', w.id, { back: true })) }, shown(w), sign), h('b', null, w.title), h('small', null, `${app.ship.name(w.who)}, ${when(w.ts)}${w.signed ? ` · ${w.signed} in the guestbook` : ''}`));
 // Of a project that one in front which is called like it, and then the newest.
 export const foremost = (p, all) => { const main = w => !w.wrapped && w.title.trim().toLowerCase() === p.title.trim().toLowerCase(); return [...all].sort((a, b) => main(b) - main(a) || b.ts - a.ts); };
 

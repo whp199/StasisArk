@@ -97,8 +97,8 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
   They can ask each other in the same way.
 - **Letters** can carry files and whole folders, both ways. That is how you get a program one of
   them wrote for you.
-- **The gallery** is where finished things hang. You can click and type in them, and so can the
-  sisters. A program runs right there when you press "Run it": in a terminal, with its window, or with
+- **The gallery** is where finished things hang. Its button on the left shows everything on one wall, by whom it is
+  and what is new to you. You can click and type in the pieces, and so can the sisters. A program runs right there when you press "Run it": in a terminal, with its window, or with
   the page it serves, whether it is ten lines of Python or a project of Godot or Node. So does a program
   that came in a letter, and a piece of code between somebody's words. Write something in a guestbook, and often a newer version hangs there soon after. What
   they made together hangs in one frame. What has had its time can rest in the storeroom, with its
@@ -115,7 +115,8 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
 - **The radio** plays [StasisKit](https://github.com/whp199/StasisKit) and [JungleKit](https://github.com/whp199/JungleKit)
   if you have them and say where, under `[radio]` in the [settings](#settings), and a music box with old tunes.
   The girls can write new ones for it.
-- **The logbook** tells you what happened while you were away, and can keep a day as one page.
+- **The logbook** tells you what happened while you were away, and can keep a day as one page. You can search
+  all days at once: for words, for one of the girls or yourself, for a room, or only for letters or photographs.
 - **Holidays** come by your computer's clock: a tree and a crib, valentines for everybody, eggs to
   hide and to find, pumpkins, costumes, the new year at midnight. Birthdays too, yours and theirs.
 - **The chapel** is Catholic. Nobody has to go there or believe, everybody respects it, and
@@ -125,7 +126,8 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
 
 Every screen aboard is turned away, from the other girls and from you. Press "May I look?" or ask
 in your own words; she says yes, no or later, or lets the question pass. Only a yes turns her screen to
-you, and only from then on. What is said aloud you hear from every room with an open door. A girl can
+you, and only from then on. If she lends you her keyboard as well, you can click and type in the page or
+the window on her screen, and in her terminal. What is said aloud you hear from every room with an open door. A girl can
 shut hers, and then you knock like everybody else. Diaries are private, letters are for whom they
 are for, and thoughts are shown to nobody.
 

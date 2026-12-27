@@ -11,7 +11,7 @@ import re
 import sqlite3
 import time
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 
 from .bus import Event
 
@@ -138,6 +138,15 @@ class Store:
         if since: sql += " and ts>=?"; args.append(since)
         if until: sql += " and ts<?"; args.append(until)
         return [self._event(r) for r in self.db.execute(sql + " order by id limit ?", (*args, limit))]
+
+    def backwards(self, types: Iterable[str], who: str | None = None, since: float | None = None, before: int | None = None, words: Iterable[str] = (), beyond: Iterable[str] = ()) -> Iterator[Event]:
+        """From the newest to the oldest, one at a time, for somebody who is looking for something and stops when they have it. `words`: only what has all of these in it somewhere, a rough sieve. `beyond`: kinds that go through it unasked."""
+        types, beyond = list(types), list(beyond); sql, args = f"select * from events where type in ({','.join('?' * len(types))})", types
+        if who: sql += " and who=?"; args.append(who)
+        if since: sql += " and ts>=?"; args.append(since)
+        if before: sql += " and id<?"; args.append(before)
+        for w in words: sql += f" and (type in ({','.join('?' * len(beyond))}) or instr(lower(data),?))"; args += [*beyond, w]
+        return (self._event(r) for r in self.db.execute(sql + " order by id desc", args))
 
     def last_events(self, n: int, types: Iterable[str] | None = None, room: str | None = None, before: int | None = None) -> list[Event]:
         """The newest `n`, oldest first."""

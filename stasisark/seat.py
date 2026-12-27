@@ -190,14 +190,14 @@ class Seat:
         if self.doing == (new := {"kind": kind, "label": label[:80]}): return
         self.doing = new; self.ark.bus.emit("doing", self.id, self.room, **new)
 
-    def show(self, kind: str, title: str = "", picture: bytes | None = None, *, browser: bool = True, **what) -> None:
-        """What is on her screen now. It is hers: never kept, not even a picture, and doors.py decides who is told. Not `browser`: only the words of a search, a feed or an item."""
-        if memory.hers(title, what.get("url"), what.get("text") if kind == "term" else None) or memory.quotes(self, what.get("text")): kind, title, picture, what, self.paged = "blank", "something private", None, {}, 0.0        # a page of her diary or her notes: whoever may look sees a dark screen
+    def show(self, kind: str, title: str = "", picture: bytes | None = None, *, browser: bool = True, moves: bool = False, **what) -> None:
+        """What is on her screen now. It is hers: never kept, not even a picture, and doors.py decides who is told. Not `browser`: only the words of a search, a feed or an item. `moves`: this picture is a page that stands in her browser just now, so whoever may look sees that one, as it moves."""
+        if memory.hers(title, what.get("url"), what.get("text") if kind == "term" else None) or memory.quotes(self, what.get("text")): kind, title, picture, what, moves, self.paged = "blank", "something private", None, {}, False, 0.0        # a page of her diary or her notes: whoever may look sees a dark screen
         self.picture = (secrets.token_urlsafe(9), picture) if picture else None
-        self.live = browser and kind == "page"
+        self.live = browser and (kind == "page" or moves)
         if self.live: self.paged = time.time()
         if self.picture: what["image"] = f"/glass/{self.id}/{self.picture[0]}"
-        self.screen = {"kind": kind, "title": title[:120], **{k: v for k, v in what.items() if v is not None}}
+        self.screen = {"kind": kind, "title": title[:120], **{k: v for k, v in what.items() if v is not None}, **({"moves": self.live} if self.live or kind == "page" else {})}
         self.ark.bus.emit("screen", self.id, self.cabin, live=True, **self.screen)
 
     def _aside(self, type: str, room: str, **data) -> None:

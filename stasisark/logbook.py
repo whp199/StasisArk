@@ -16,6 +16,9 @@ from .harbour import HIDDEN
 
 CARDS = 3
 SEEN = ("say", "act", "share", "work", "photo", "album", "watch", "guest", "note", "gift", "candle", "feast", "project", "pull", "letter", "tidy")
+KINDS = {"said": ("say", "act"), "made": ("work", "guest", "tidy", "project", "pull"), "photos": ("photo", "album"), "letters": ("letter",), "shown": ("share", "watch"), "small": ("note", "gift", "candle", "feast")}          # what one can look for
+WHERE = {"work": "gallery", "guest": "gallery", "tidy": "gallery", "pull": "workshop"}          # under which heading it stands (web/ui/logbook.js)
+READ = ("title", "text", "comment", "note", "loved", "change", "name", "subject", "caption", "on", "by", "project")          # what of it can be read there
 OPENLY = {"ornament", "open", "word", "thanks", "lantern", "cake", "found", "basket", "pumpkin", "wish", "written", "slice", "candles"}      # what is done before everybody's eyes
 
 
@@ -29,14 +32,36 @@ def days(ark, n: int = 400) -> list[dict[str, Any]]:
 def day(ark, date: str) -> dict[str, Any]:
     """One day as it was, to read again: what was said aloud and what anybody could see.
     No diaries, no sealed presents, nobody else's mail, nothing from behind a shut door, and nothing from the chapel but its candles."""
-    d = datetime.date.fromisoformat(date); start = lambda x: datetime.datetime.combine(x, datetime.time()).timestamp() - holidays.AHEAD.total_seconds()
+    d, start, told = datetime.date.fromisoformat(date), _begins, _teller(ark)
     events = [e for e in ark.store.events(since=start(d), until=start(d + datetime.timedelta(1)), types=SEEN, limit=8000) if _openly(e)]
+    return {"date": date, "name": f"{d:%A}, {d.day} {d:%B %Y}", "feasts": [k.name for k in ark.feasts.calendar.on(d)], "line": day_line(ark, [e for e in events if e.who != "captain" or e.type != "say"] + _tunes(ark, start(d), start(d + datetime.timedelta(1)))), "events": [told(e) for e in events]}
+
+
+def _begins(d: datetime.date) -> float: return datetime.datetime.combine(d, datetime.time()).timestamp() - holidays.AHEAD.total_seconds()
+
+
+def _teller(ark):
+    """How something that happened stands on the page."""
     hung = {w["id"]: w for w in ark.works.list(9999, stored=None)}
     def told(e):
         w = hung.get(e.data.get("work") if e.type == "guest" else e.data.get("id") if e.type == "work" else None)
         if e.type == "gift": return ark.doors.told(e)
         return {**e.dict(), "data": {**e.data, "title": e.data.get("title") or w["title"], "thumb": w["thumb"] and w["ts"]}} if w else e.dict()
-    return {"date": date, "name": f"{d:%A}, {d.day} {d:%B %Y}", "feasts": [k.name for k in ark.feasts.calendar.on(d)], "line": day_line(ark, [e for e in events if e.who != "captain" or e.type != "say"] + _tunes(ark, start(d), start(d + datetime.timedelta(1)))), "events": [told(e) for e in events]}
+    return told
+
+
+def find(ark, said: str = "", who: str = "", room: str = "", kind: str = "", days: int = 0, before: int = 0, most: int = 50) -> dict[str, Any]:
+    """Leafing through all days at once for some words, for somebody, for a room or for a kind of thing, the newest first.
+    It finds what stands on the pages and nothing else, and it looks only at what can be read there: otherwise a hit would tell what is in a present."""
+    want = [(a or b).casefold() for a, b in re.findall(r'"([^"]+)"|([^\s"]+)', said)][:12]; told, out = _teller(ark), []
+    since = _begins(holidays.now().date() - datetime.timedelta(days - 1)) if days > 0 else None
+    for e in ark.store.backwards(KINDS.get(kind, SEEN), who or None, since, before or None, [w for w in want if re.fullmatch(r"[\w .,!?'-]+", w, re.A)], beyond=("work", "guest")):          # these two have their title from the wall
+        if not _openly(e) or e.data.get("off") or room and WHERE.get(e.type, e.room or "lounge") != room or not (t := told(e)): continue
+        d = t["data"]; there = " ".join(str(d[k]) for k in READ if d.get(k) and not (k == "text" and d.get("what") == "open")).casefold()          # what was written in a present the page keeps to itself
+        if not all(w in there for w in want): continue
+        if len(out) == most: return {"events": out, "more": True}
+        out.append({**t, "room": WHERE.get(e.type, e.room or "lounge"), "day": str(datetime.date.fromtimestamp(e.ts + holidays.AHEAD.total_seconds()))})
+    return {"events": out, "more": False}
 
 
 def _openly(e) -> bool:

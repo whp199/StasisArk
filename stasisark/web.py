@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import inspect
 import json
 import logging
@@ -17,6 +18,7 @@ import os
 import random
 import re
 import secrets
+import shlex
 import socket
 import sqlite3
 import struct
@@ -478,6 +480,12 @@ async def logbook_(ark, date: str = ""):
 
 
 @verb
+async def search_log(ark, words: str = "", by: str = "", room: str = "", kind: str = "", days: int = 0, before: int = 0):
+    """All days of the logbook at once: who said what, and where."""
+    return logbook.find(ark, words, by, room, kind, days, before)
+
+
+@verb
 async def ask_to_look(ark, who: str, hands: bool = False):
     """May I see your screen? `hands`: and use your keyboard? The answer is hers, and comes by itself."""
     if ark.captain.room == "chapel": raise No(f"Not from in here. Ask {ark.seats[who].they.them} when you are outside.")
@@ -516,8 +524,38 @@ async def hand(ark, who: str, kind: str = "", x: float = 0, y: float = 0, dy: fl
     if not (b and b.current and ark.doors.page("captain", s)): raise No(f"{s.name} has no page open.")
     if kind: await b.pointer(kind, x, y, dy)
     if text or key: await b.key(text, key)
-    now, was = time.time(), ark.hands.get(who, 0)
-    if now - was > 90 and kind != "wheel": ark.hands[who] = now; s.touched(f"{ark.captain.Called} has a hand on your mouse and keyboard, in the page you have open: {b.current[1] or b.current[0]}")
+    if kind not in ("wheel", "move"): _at_it(ark, s, f"in the page you have open: {b.current[1] or b.current[0]}")
+
+
+def _at_it(ark, s, where: str) -> None:
+    now = time.time()
+    if now - ark.hands.get(s.id, 0) > 90: ark.hands[s.id] = now; s.touched(f"{ark.captain.Called} has a hand on your mouse and keyboard, {where}")
+
+
+@verb
+async def her_window(ark, who: str, do: list | None = None):
+    """The captain's hand in a window that a program of hers has opened: a click, a drag, keys. Then the picture is taken again, for that window does not move by itself. Nothing in `do`: only look again."""
+    from .boxd import SCREEN
+    from .tools import Oops
+    from .tools.computer import window
+    s, c, (wide, tall) = ark.seats[who], ark.computers[who], map(int, SCREEN.split("x"))
+    if not ark.doors.types("captain", s): raise No(f"The mouse is {s.they.hers}. You can ask {s.they.them} for it.")
+    if not (c.running and s.screen.get("window")): raise No(f"{s.name} has no window open.")
+    place, line = lambda x, y: f"{round(max(0, min(1, float(x))) * (wide - 1))},{round(max(0, min(1, float(y))) * (tall - 1))}", []
+    for what, *more in (do or [])[:60]:
+        if what in ("click", "double", "rightclick", "move") and len(more) == 2: line += [what, place(*more)]
+        elif what == "drag" and len(more) == 4: line += [what, place(*more[:2]), place(*more[2:])]
+        elif what == "wheel" and len(more) == 3: line += ["wheelup" if more[0] < 0 else "wheeldown", place(*more[1:])] * min(5, abs(int(more[0])))
+        elif what == "keys": line += [str(k)[:20] for k in more[:200]]
+    if line:
+        _at_it(ark, s, "in the window on your screen")
+        with memory.put_away(s): r = await c.run("/run/bin/press " + shlex.join(line), timeout=20, guest=True)
+        if r.code: raise No(r.out.strip()[:300] or "Her screen does not answer just now.")
+        await asyncio.sleep(.2)
+        if not ark.doors.types("captain", s): raise No(f"{s.name} {s.they.have} turned {s.they.her} screen away in the meantime.")
+        if not s.screen.get("window"): return                # she has something else on her screen by now
+    try: await window(s, c)
+    except Oops: raise No("That window is closed now.") from None
 
 
 @verb
@@ -925,16 +963,17 @@ def make_app(ark) -> web.Application:
         if not c or not c.running or not may(): return web.Response(status=404)
         q: asyncio.Queue[bytes] = asyncio.Queue(2)
         def frame(b: bytes) -> None:
+            if not may(): return                       # asked now, and not when it is sent: by then she may have closed her diary again
             if q.full(): q.get_nowait()
             q.put_nowait(b)
         stop = c.browser.watch(frame)
-        r, me = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame", "Cache-Control": "no-store"}), asyncio.current_task(); flowing.add(me)
+        r, me, b = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame", "Cache-Control": "no-store"}), asyncio.current_task(), b""; flowing.add(me)
         try:
             await r.prepare(request)
             while True:
-                b = await asyncio.wait_for(q.get(), 600)
-                if not may(): break
-                await r.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(b)).encode() + b"\r\n\r\n" + b + b"\r\n")
+                with contextlib.suppress(asyncio.TimeoutError): b = await asyncio.wait_for(q.get(), 600)          # nothing new for ten minutes: the same picture again, or the line would break off under the captain's hand
+                if not ark.doors.looks("captain", ark.seats[who]): break
+                await r.write((b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(b)).encode() + b"\r\n\r\n" + b + b"\r\n") * 2)          # twice, as in `window` below: Chrome shows a picture only when the next one begins, and after a click there may be none for a long time
         except (ConnectionError, asyncio.CancelledError, asyncio.TimeoutError): pass
         finally: flowing.discard(me); stop()
         return r

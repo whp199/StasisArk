@@ -1,7 +1,7 @@
 // The logbook: any day again, the way it was said and done.
 
 import { call } from './ship.js';
-import { clock, h, icon } from './kit.js';
+import { clock, h, icon, once, portrait } from './kit.js';
 import { Lines } from './talk.js';
 import { happened } from './feasts.js';
 import { round, those } from './post.js';
@@ -39,7 +39,7 @@ function told(ship, { type, who, data: d }) {
   }
 }
 
-function scene(app, s, see) {
+function scene(app, s, see, spot) {
   const { ship } = app, list = h('ol.lines2'), lines = new Lines(ship, { girl: id => app.open('girl', id, { back: true }), openItem: id => app.open('item', id, { back: true }) }, list, s.room);
   const aside = (e, text, then) => { lines.add({ ...e, type: 'act', data: { text } }); if (then) list.lastChild.append(' ', then); };
   const mail = s.events.filter(e => e.type === 'letter').map(e => ({ id: e.id, ts: e.ts, sender: e.who, recipient: e.data.to, subject: e.data.subject }));
@@ -51,21 +51,50 @@ function scene(app, s, see) {
     else if (e.type === 'photo') { const c = h('canvas.print2', { ...shape(620, e.room), 'data-id': d.id, role: 'img', 'aria-label': d.caption || 'A photograph' }); see(c); list.append(h('li.shot', null, h('button.look', { type: 'button', 'aria-label': `Look at number ${d.id}`, onclick: () => app.open('photo', d.id, { back: true }) }, c), h('small', null, `No. ${d.id} · ${d.caption ? `${d.caption} · ` : ''}${ship.name(e.who)}, ${clock(e.ts)}`))); lines.last = null; }
     else if (e.type === 'work') { aside(e, told(ship, e)); if (d.thumb) list.append(h('li.shot', null, h('button.look', { type: 'button', 'aria-label': `Look at “${d.title}”`, onclick: () => app.open('work', d.id, { back: true }) }, h('img.print2', { src: `/thumb/${d.id}?${Math.round(d.thumb)}`, alt: d.title, loading: 'lazy' })))); }
     else { const text = told(ship, e); if (text) aside(e, text, e.type === 'letter' && d.to === 'captain' ? h('button.plain2', { type: 'button', onclick: () => app.open('letter', d.id, { back: true }) }, 'Read it') : null); }
+    if (e.id === spot) [...(lines.last?.body || list).children].at(-1)?.classList.toggle('spot', true);          // this is what somebody has looked for
   }
   return list.children.length ? h('section.scene', null, h('h3', null, `${cap(ship.place(s.room))}, ${clock(s.from)}`), list) : null;
 }
 
+// What was found, as one reads it: a piece of it around the first word, and the words marked.
+const KINDS = { said: 'Said and done', made: 'Made', photos: 'Photographs', letters: 'Letters to and from you', shown: 'Films and finds', small: 'Notes, gifts and candles' }, SPANS = { 1: 'Today', 7: 'The last seven days', 31: 'The last month' };
+const sought = said => [...said.matchAll(/"([^"]+)"|([^\s"]+)/g)].map(m => m[1] || m[2]);
+function words(ship, e) {
+  const d = e.data; if (e.type === 'say') return d.text || ''; if (e.type === 'act') return `${ship.name(e.who)} ${d.text}`; if (e.type === 'share') return [d.comment, `“${d.title || 'something'}”`].filter(Boolean).join(' · '); if (e.type === 'photo') return `Photograph no. ${d.id}${d.caption ? `: ${d.caption}` : ''}`;
+  if (e.type === 'watch') return d.action === 'over' ? `“${d.title}” is over.` : `The film begins: “${d.title}”`; if (e.type === 'letter' && e.who === 'captain') return `writes to ${ship.name(d.to)}: “${d.subject}”`; return told(ship, e);
+}
+export function around(text, said) {
+  const want = sought(said), re = want.length && new RegExp(`(${want.sort((a, b) => b.length - a.length).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi'), first = re ? Math.max(0, text.search(re)) : 0, from = first > 120 ? text.lastIndexOf(' ', first - 70) + 1 : 0, piece = `${from ? '…' : ''}${text.slice(from, from + 330)}${text.length > from + 330 ? '…' : ''}`;
+  return re ? piece.split(re).map((t, i) => (i % 2 ? h('mark', null, document.createTextNode(t)) : document.createTextNode(t))) : [document.createTextNode(piece)];
+}
+const dated = day => new Date(`${day}T12:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
 export async function logbook(app, date, o) {
   const { ship, cards } = app, all = await call('logbook'); let at = Math.max(0, all.findIndex(d => d.day === date));
-  return cards.show('logbook', 'The logbook', async function build(card) {
-    if (!all.length) return h('p.quiet', null, 'Nothing has happened yet. It fills by itself.');
+  // Looking for something: `q` is what for, `found` what came of it. `spot`: what the captain has opened from there, to read the day around it.
+  const q = { words: '', by: '', room: '', kind: '', days: 0 }, asked = () => !!(q.words.trim() || q.by || q.room || q.kind || q.days), found = h('div.found2'); let hits = [], more = false, trouble = '', spot = 0, place = 0, n = 0, soon = null, body = null;
+  const search = async older => { const me = ++n; let r; trouble = ''; try { r = await call('search_log', { ...q, words: q.words.trim(), before: older ? hits.at(-1).id : 0 }); } catch (e) { r = { events: [], more: false, trouble: e.message }; } if (me !== n) return; hits = older ? [...hits, ...r.events] : r.events; more = r.more; trouble = r.trouble || ''; paint(); if (!older && body) body.scrollTop = 0; if (!found.isConnected) await cards.refresh(build); };
+  const change = wait => { clearTimeout(soon); spot = 0; n++; chips.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-by') === q.by))); if (asked()) soon = setTimeout(search, wait); else cards.refresh(build); };
+  const go = e => { place = body.scrollTop; spot = e.id; at = all.findIndex(d => d.day === e.day); if (at < 0) { all.push({ day: e.day }); all.sort((a, b) => (a.day < b.day ? 1 : -1)); at = all.findIndex(d => d.day === e.day); } cards.refresh(build).then(() => body.querySelector('.spot')?.scrollIntoView({ block: 'center' })); };
+  const paint = () => {
+    const days = [...hits.reduce((m, e) => m.set(e.day, [...(m.get(e.day) || []), e]), new Map())];
+    found.replaceChildren(h('p.quiet', { role: 'status' }, trouble || (hits.length ? `${hits.length}${more ? ' and more' : ''}, the newest first.` : 'Nothing like that stands in the logbook.')), ...days.map(([day, es]) => h('section', null, h('h3', null, dated(day)), h('ul.plain', null, es.map(e => { const s = ship.seat(e.who), text = words(ship, e); return text ? h('li', null, h('button.project', { type: 'button', 'data-key': `hit ${e.id}`, onclick: once(() => go(e)) }, portrait(s || { id: 'captain', look: ship.S.captain.look, made: ship.S.captain.wears || {}, mood: 'calm' }, 34), h('span', null, h('b', null, e.who ? ship.name(e.who) : 'Somebody'), h('small', null, `${ship.place(e.room)}, ${clock(e.ts)}`), h('span.piece', null, around(text, q.words))))) : null; })))), ...(more ? [h('p', null, h('button', { type: 'button', onclick: once(() => search(true)) }, 'Older ones'))] : []));
+  };
+  const who = (id, ...what) => h('button', { type: 'button', 'data-by': id, 'aria-pressed': String(id === q.by), onclick: () => { q.by = id; change(0); } }, what), choose = (key, label, any, list) => h('select', { 'aria-label': label, onchange: e => { q[key] = key === 'days' ? +e.target.value : e.target.value; change(0); } }, h('option', { value: '' }, any), list.map(([v, t]) => h('option', { value: v }, t)));
+  const chips = h('div.chips.makers', { role: 'group', 'aria-label': 'Who' }, who('', 'Everybody'), ship.S.seats.filter(s => s.boarded !== null).map(s => who(s.id, portrait(s, 26), s.name)), who('captain', 'You'));
+  const tools = h('form.search', { role: 'search', onsubmit: e => { e.preventDefault(); clearTimeout(soon); if (asked()) { spot = 0; search(); } } }, h('input', { type: 'search', 'aria-label': 'Search the logbook', placeholder: 'Search the logbook: a word, or "several in a row"', autocomplete: 'off', oninput: e => { q.words = e.target.value; change(250); } }), h('div.row', null,
+    choose('room', 'Where', 'Everywhere', [...Object.entries(ship.S.rooms || {}).filter(([k]) => k !== 'chapel').map(([k, r]) => [k, r.name]), ...ship.S.seats.map(s => [`cabin:${s.id}`, ship.place(`cabin:${s.id}`)]), ['cabin:captain', ship.place('cabin:captain')]]), choose('kind', 'What', 'Everything', Object.entries(KINDS)), choose('days', 'When', 'Any day', Object.entries(SPANS))), chips);
+  async function build(card) {
+    body = card.body; if (!all.length) return h('p.quiet', null, 'Nothing has happened yet. It fills by itself.');
+    if (asked() && !spot) { card.title('The logbook'); if (place) { const to = place; place = 0; setTimeout(() => { body.scrollTop = to; }); } return [tools, found]; }
     const d = await call('logbook', { date: all[at].day }), turn = async n => { at = Math.max(0, Math.min(all.length - 1, n)); await cards.refresh(build); card.body.scrollTop = 0; }; card.title(d.name);
     const eye = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { eye.unobserve(e.target); develop(e.target, +e.target.dataset.id); } }), { root: card.body }); card.leave = () => eye.disconnect();
-    const paper = h('article.day', null, h('p.sum', null, [d.feasts.length ? `${d.feasts.join('. ')}.` : '', d.line].filter(Boolean).join(' ')), scenes(d.events).map(s => scene(app, s, c => eye.observe(c))));
+    const paper = h('article.day', null, h('p.sum', null, [d.feasts.length ? `${d.feasts.join('. ')}.` : '', d.line].filter(Boolean).join(' ')), scenes(d.events).map(s => scene(app, s, c => eye.observe(c), spot)));
     const pick = h('select', { 'aria-label': 'Which day', onchange: () => turn(+pick.value) }, all.map((x, i) => { const p = h('option', { value: i }, new Date(`${x.day}T12:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' })); if (i === at) p.selected = true; return p; }));
-    return [h('div.row.turn', null, h('button', { type: 'button', disabled: at >= all.length - 1, onclick: () => turn(at + 1) }, 'The day before'), pick, h('button', { type: 'button', disabled: !at, onclick: () => turn(at - 1) }, 'The day after'),
+    return [tools, spot ? h('p.tofound', null, h('button', { type: 'button', onclick: () => { spot = 0; cards.refresh(build); } }, icon('back', 20), 'Back to what was found')) : null, h('div.row.turn', null, h('button', { type: 'button', disabled: at >= all.length - 1, onclick: () => turn(at + 1) }, 'The day before'), pick, h('button', { type: 'button', disabled: !at, onclick: () => turn(at - 1) }, 'The day after'),
       h('button.act', { type: 'button', title: 'Save this day as a page of its own, to keep outside the ship', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { save(`${ship.S.ship} ${d.date}.html`, await page(ship, d, paper)); } catch (x) { app.toast(`That did not work: ${x.message}`, 'warn'); } b.disabled = false; } }, icon('clip', 24), 'Keep this day')), paper];
-  }, { wide: true, ...o });
+  }
+  return cards.show('logbook', 'The logbook', build, { wide: true, ...o });
 }
 
 // ---- a page of its own, with everything in it ---------------------------------------------------

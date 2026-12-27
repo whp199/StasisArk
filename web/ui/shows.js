@@ -1,8 +1,8 @@
 // The gallery, the radio and what is on in the cinema.
 
 import { call } from './ship.js';
-import { h, icon, listed, once, portrait, rich, when } from './kit.js';
-import { feeds, foremost, framed, older, project, shown } from './post.js';
+import { emote, h, icon, listed, once, portrait, rich, when } from './kit.js';
+import { feeds, foremost, framed, older, project, projects, shown } from './post.js';
 import { SEALED, player, runnable } from './play.js';
 
 const relist = (card, app, build) => card.hear(ev => { if (ev.type === 'lists' && !card.body.contains(document.activeElement?.closest('form'))) app.cards.refresh(build); });
@@ -21,15 +21,29 @@ async function long(app, card, build, what, first, lay, none) {
   let on = W.length >= 60; for (let i = 0; on && i < (card.leafed || 0); i++) on = await page(); if (!W.length) return none; const wall = h('ul.wall', null, lay(W));
   return [wall, on ? older(app, what, W, 60, next => { card.leafed = (card.leafed || 0) + 1; if (card.looks !== look) return app.cards.refresh(build); W.push(...next); wall.replaceChildren(...lay(W)); }) : null];
 }
+// What the captain has not seen yet: hung after `since`, and not opened since it was hung. This browser remembers it. On the very first day the last day counts.
+const memo = () => { let m; try { m = JSON.parse(localStorage.getItem('gallery')); } catch { /* not a word of it can be read, so it begins anew */ } if (!m?.since) { m = { since: Date.now() / 1000 - 86400, seen: {} }; localStorage.setItem('gallery', JSON.stringify(m)); } return m; };
+export const unseen = W => { const m = memo(); return W.filter(w => !w.wrapped && w.ts > m.since && !(m.seen[w.id] >= w.ts)); };
+function saw(app, w) { const m = memo(); if (!unseen([w]).length) return; m.seen[w.id] = w.ts; localStorage.setItem('gallery', JSON.stringify(m)); app.changed?.('gallery'); }
+// Every wall there is, on one sheet: what hangs together, what is new, or what one of them has made. It is laid down whole, so that nobody has to walk there and leaf.
 export function gallery(app, o) {
-  const { ship, cards } = app;
+  const { ship, cards } = app; let pick = 'all', find = '', place = 0;          // whoever comes back from a piece stands where they stood
   return cards.show('gallery', 'The gallery', async function build(card) {
-    if (!card.set) { card.set = true; relist(card, app, build); }
-    const makers = mine => { const who = [...new Set(mine.map(w => w.who))]; return who.length > 3 ? `${who.length} of them` : listed(who.map(x => ship.name(x))); };
-    const hung = W => frames(ship, W).map(f => f.w ? framed(app, f.w) : h('li.set', null, h('button.frame', { type: 'button', 'data-key': `project ${f.p.id}`, 'aria-label': `${f.p.title}, ${f.n} pieces`, onclick: once(() => project(app, f.p.id, { back: true, mine: f.mine })) }, shown(f.mine[0])), h('b', null, f.p.title), h('small', null, `${f.n} pieces${f.mine.length < f.n ? '' : ` by ${makers(f.mine)}`}, ${when(f.at)}`)));
-    const wall = await long(app, card, build, 'works', ship.S.works, hung, h('p.quiet', null, ship.S.storeroom?.n ? 'Empty walls: everything rests in the storeroom.' : 'White walls and empty frames. When one of them finishes something, it hangs here.')), T = ship.S.storeroom;
-    return [T ? h('div.acts', null, h('button.act', { type: 'button', onclick: () => storeroom(app, { back: true }) }, icon('crate', 26), `The storeroom${T.n ? `, ${T.n}` : ''}`), h('button.act', { type: 'button', onclick: once(() => call('tidy').then(who => app.toast(`${who.length > 3 ? `${who.length} of them` : listed(who.map(x => ship.name(x)))} will read it: whoever is up with the next turn, and the others when they wake.`), e => app.toast(e.message, 'warn'))) }, icon('broom', 26), 'Ask them to tidy up'),
-      T.broom ? h('small.broom', null, `The golden broom is with ${ship.name(T.broom.who)}, who tidied last, ${when(T.broom.ts)}.`) : null) : null, wall];
+    if (!card.set) { card.set = true; relist(card, app, build); card.el.classList.toggle('hall', true); card.leave = () => { place = card.body.scrollTop; }; } const at = card.looks === 1 && place;
+    const W = [...ship.S.works], T = ship.S.storeroom, P = ship.S.projects.length; for (let n = W.length; n >= 60;) { const next = await call('older', { what: 'works', before: Math.min(...W.map(w => w.id)) }); W.push(...next); n = next.length; }
+    const news = new Set(unseen(W).map(w => w.id)), makers = mine => { const who = [...new Set(mine.map(w => w.who))]; return who.length > 3 ? `${who.length} of them` : listed(who.map(x => ship.name(x))); }, sign = n => (n ? h('i.new', null, n === true ? 'new' : `${n} new`) : null);
+    const one = w => framed(app, w, sign(news.has(w.id))), set = f => h('li.set', null, h('button.frame', { type: 'button', 'data-key': `project ${f.p.id}`, 'aria-label': `${f.p.title}, ${f.n} pieces`, onclick: once(() => project(app, f.p.id, { back: true, mine: f.mine })) }, shown(f.mine[0]), sign(f.mine.filter(w => news.has(w.id)).length)), h('b', null, f.p.title), h('small', null, `${f.n} pieces${f.mine.length < f.n ? '' : ` by ${makers(f.mine)}`}, ${when(f.at)}`));
+    const wall = h('ul.wall'), none = h('p.quiet', { role: 'status' }), who = ship.S.seats.filter(s => W.some(w => w.who === s.id)), chips = h('div.chips.makers', { role: 'group', 'aria-label': 'Whose' });
+    const lay = () => {
+      if (pick === 'new' && !news.size) pick = 'all'; const words = find.trim().toLowerCase(), some = [...W].sort((a, b) => b.ts - a.ts).filter(w => (pick === 'all' || (pick === 'new' ? news.has(w.id) : w.who === pick)) && (!words || w.title.toLowerCase().includes(words)));
+      wall.replaceChildren(...(pick === 'all' && !words ? frames(ship, W).map(f => (f.w ? one(f.w) : set(f))) : some.map(one))); wall.hidden = !some.length; none.hidden = !!some.length; none.textContent = W.length ? 'Nothing here is called that.' : T?.n ? 'Empty walls: everything rests in the storeroom.' : 'White walls and empty frames. When one of them finishes something, it hangs here.';
+      chips.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.getAttribute('data-pick') === pick)));
+    }, chip = (key, ...what) => h('button', { type: 'button', 'data-pick': key, 'data-key': `pick ${key}`, onclick: () => { pick = key; lay(); } }, what);
+    chips.append(chip('all', `Everything, ${W.length}`), ...(news.size ? [chip('new', `New, ${news.size}`)] : []), ...who.map(s => chip(s.id, portrait(s, 26), `${s.name}, ${W.filter(w => w.who === s.id).length}`))); lay(); if (at) setTimeout(() => { card.body.scrollTop = at; });
+    return [W.length ? h('form.row.find', { role: 'search', onsubmit: e => e.preventDefault() }, h('input', { type: 'search', value: find, 'aria-label': 'Look for a title', placeholder: 'Look for a title', autocomplete: 'off', oninput: e => { find = e.target.value; lay(); } })) : null, W.length ? chips : null,
+      h('div.acts', null, news.size ? h('button.act', { type: 'button', onclick: () => { localStorage.setItem('gallery', JSON.stringify({ since: Math.max(Date.now() / 1000, ...W.map(w => w.ts)), seen: {} })); app.changed?.('gallery'); cards.refresh(build); } }, emote('sparkle', 26), 'I have seen the new ones') : null, P ? h('button.act', { type: 'button', onclick: () => projects(app, { back: true }) }, icon('board', 26), `The project board, ${P}`) : null,
+        T ? [h('button.act', { type: 'button', onclick: () => storeroom(app, { back: true }) }, icon('crate', 26), `The storeroom${T.n ? `, ${T.n}` : ''}`), h('button.act', { type: 'button', onclick: once(() => call('tidy').then(who => app.toast(`${who.length > 3 ? `${who.length} of them` : listed(who.map(x => ship.name(x)))} will read it: whoever is up with the next turn, and the others when they wake.`), e => app.toast(e.message, 'warn'))) }, icon('broom', 26), 'Ask them to tidy up'),
+          T.broom ? h('small.broom', null, `The golden broom is with ${ship.name(T.broom.who)}, who tidied last, ${when(T.broom.ts)}.`) : null] : null), wall, none];
   }, { wide: true, ...o });
 }
 // What is off the wall and not gone. Whose it is puts it here and hangs it again; the captain only looks.
@@ -42,7 +56,7 @@ export function storeroom(app, o) {
 export function work(app, id, o) {
   const { ship, cards } = app, from = w => { const p = w.project && !w.wrapped && ship.S.projects.find(p => p.id === w.project); return p ? h('small', null, ' · from ', h('button.plain2', { type: 'button', onclick: () => project(app, p.id, { back: true }) }, `“${p.title}”`)) : null; }; let on = null, copy = null;          // the program that runs here just now, and where the captain's own copy lies
   return cards.show(`work:${id}`, 'In the gallery', async function build(card) {
-    const w = await call('work', { id }), said = n => card.body.querySelector(`form [name=${n}]`)?.value || ''; card.title(w.title);
+    const w = await call('work', { id }); saw(app, w); const said = n => card.body.querySelector(`form [name=${n}]`)?.value || ''; card.title(w.title);
     if (!card.set) { card.set = true; card.hear(ev => {                                 // while the captain stands before it
       if (ev.type !== 'work' || ev.data.id !== id) return;
       if (ev.data.again) copy = null;

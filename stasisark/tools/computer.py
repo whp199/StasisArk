@@ -228,23 +228,36 @@ async def open_page(c) -> bool:
     return memory.hers(b.current[0] if b.awake and b.current else "", r.out, *(j.command for j in c.jobs() if j.running))
 
 
-async def _screen(ctx, c) -> Result:
-    """Whatever has a window just now, and how to press something in it."""
+async def window(seat, c) -> tuple[str, bytes]:
+    """What has a window on her screen just now, in words and as a picture. Whoever may see her screen sees it, unless a page of her diary is open somewhere."""
     r = await c.run("/run/bin/press windows", timeout=8); there = r.out.strip()
     if r.code != 0: raise Oops(there or "Your screen does not answer just now.")          # it says why: this computer may have no screen for windows
     if there.startswith("There is no window"): raise Oops("Nothing has a window on your screen just now." + (" This is what you started last:\n" + "\n".join(jobs.splitlines()[-5:]) + "\nWhat is running may need a moment, so look again. Why something has ended, `background` says with its number." if (jobs := _jobs(c)) else " Start the program with `background` first."))
     data = await c.screen()                                                               # after the names, because `press` puts her browser under the rest
-    ctx.seat.show("image", "~/diary" if memory.hers(there) or await open_page(c) else "the screen", picture=data)
+    seat.show("image", "~/diary" if memory.hers(there) or await open_page(c) else "the screen", picture=data, window=True)
+    return there, data
+
+
+async def _screen(ctx, c) -> Result:
+    """Whatever has a window just now, and how to press something in it."""
+    there, data = await window(ctx.seat, c)
     return Result(f"On your screen, the one on top first:\n{there}\nIn the `shell` you can use it: press Right Right space, press Right:2 to hold a key for two seconds, press click 320,200, press type \"hello\". Places are counted in this picture, from its top left corner.", [Image(data, "image/jpeg")])
+
+
+def goes_dark(ctx, c, path: str) -> bool:
+    """Is this a page of her diary? Then her screen is dark before the browser has it, and not only afterwards: somebody may be looking at that moment."""
+    if mine := memory.hers(path, c.path(path)): ctx.seat.show("image", "~/diary")
+    return mine
 
 
 async def _page(ctx, c, path: str) -> Result:
     """Her own browser shows her own page, so what she sees is what it is."""
     if (await c.run(f"[ -f {quote(path)} ]", timeout=10)).code: raise Oops(f"There is no file {path}.")
+    mine = goes_dark(ctx, c, path)
     shown = await c.browser.open_file(path)
     if not shown.shot: raise Oops(f"That does not open: {shown.note or 'the browser shows nothing'}")
     shot, errors = shown.shot, await c.browser.errors()
-    ctx.seat.show("image", path, picture=shot)
+    ctx.seat.show("image", "~/diary" if mine else path, picture=shot, moves=True)
     text = f"This is how it looks." + (f" {shown.note}" if shown.note else "")
     if errors: text += "\nIt complains:\n" + "\n".join(f"- {e[:240]}" for e in errors[:6])
     else: text += " No script errors."

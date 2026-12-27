@@ -434,7 +434,7 @@ async def test_a_program_with_a_window(gemma):
         if "open" in await gemma.job_tail(j.id): break
         await asyncio.sleep(.1)
     await gemma.run("mkdir -p .local/bin; printf '#!/bin/sh\necho news' > .local/bin/press; chmod +x .local/bin/press")          # a program of hers with the same name is not in the way
-    r = await look(ctx, "Screen"); assert "A window: 400x300, its corner at 200,100" in r.text and "press click" in r.text and r.images[0].data[:3] == b"\xff\xd8\xff" and shown == [(("image", "the screen"), {"picture": r.images[0].data})]
+    r = await look(ctx, "Screen"); assert "A window: 400x300, its corner at 200,100" in r.text and "press click" in r.text and r.images[0].data[:3] == b"\xff\xd8\xff" and shown == [(("image", "the screen"), {"picture": r.images[0].data, "window": True})]
     await gemma.run("rm .local/bin/press")
     for wrong, why in {"press dance": "no key called dance", "press click": "Where?", "press click there": "no place", "press click 5000,3": "The screen ends at", "press Right:long": "How long", "press type": "What?"}.items(): assert (r := await gemma.run(wrong)).code == 1 and why in r.out and "Traceback" not in r.out, (wrong, r.out)
     for start in ("less ~/diary/today.md & sleep 20", "cd ~; mkdir -p diary; cd diary; sleep 20"):

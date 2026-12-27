@@ -184,6 +184,10 @@ that is an answer.
   screen: a diary page, a letter, a note or a present is never among it, and when she leafs through
   her diary at her desk, whoever looks sees a dark screen. The ship hears it when a page is named
   (`memory.hers`), and knows the words of the page itself if something else brought it out (`memory.quotes`).
+- **What the captain sees of it** is the page in her browser as it moves, also one of her own that she
+  has opened with `look_at` (`moves`), and everything else as she last had it. The captain's mouse and keys go into that
+  page one after the other (`hand`), or into the window of a program (`her_window`): that one is
+  photographed again after each time, and only then.
 - **Who may type finds neither her diary nor her notes.** They stay on her desk, and go into a drawer
   outside her computer only while somebody else's command runs (`memory.put_away`). Nothing that
   command began goes on after it (`boxd.stay`), and she reads what was typed, in full, before her next

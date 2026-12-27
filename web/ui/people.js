@@ -11,6 +11,7 @@ import { CAPTAINS } from '../art/cast.js';
 import { COSTUMES } from '../art/costumes.js';
 import { DEFAULT_ROOMS } from '../art/cabin.js';
 import { curtain } from '../art/curtain.js';
+import { name as keyName } from './play.js';
 import { write } from './post.js';
 
 const cap = t => t && t[0].toUpperCase() + t.slice(1), up = s => s.state === 'awake' || s.state === 'resting';
@@ -88,24 +89,43 @@ function turned(app, s, card, asked, news) {
 }
 
 // Looking over her shoulder, if she lets the captain. What moves there comes from the ship as it happens.
+// `moves`: this is the page in her browser, and one sees it live. A ship from before does not say so, and then only what she surfs is.
+const moves = v => v?.moves ?? v?.kind === 'page';
 export function shoulder(app, id, o) {
-  const { ship, cards } = app, s = ship.seat(id); let was = null;          // what the captain could do here a moment ago
+  const { ship, cards } = app, s = ship.seat(id); let was = null, turn = 0;          // `was`: what the captain could do here a moment ago
   return cards.show(`screen:${id}`, cap(`${ship.whose(id)} computer`), async card => {
-    const d = await call('screen', { who: id }), w = ship.they(id), now = d.away ? 'away' : d.hands ? 'hands' : 'eyes', news = was && was !== now ? `${s.name} ${now === 'away' ? `${w.s ? 'has' : 'have'} turned ${w.her} screen away again` : now === 'hands' ? `${w.s ? 'lets' : 'let'} you use ${w.her} keyboard, too` : was === 'hands' ? `${w.s ? 'keeps' : 'keep'} the keyboard to ${w.s ? 'herself' : 'themselves'} again` : `${w.s ? 'turns' : 'turn'} ${w.her} screen to you`}.` : null; was = now; if (d.away) return turned(app, s, card, d.asked, news); const glass = h('div.glass'), did = h('ol.did'), bar = h('p.bar'), write = h('p.writing', { 'aria-hidden': 'true' }); let live = '', shown = null;
+    const mine = ++turn, d = await call('screen', { who: id }), w = ship.they(id), now = d.away ? 'away' : d.hands ? 'hands' : 'eyes', news = was && was !== now ? `${s.name} ${now === 'away' ? `${w.s ? 'has' : 'have'} turned ${w.her} screen away again` : now === 'hands' ? `${w.s ? 'lets' : 'let'} you use ${w.her} keyboard, too` : was === 'hands' ? `${w.s ? 'keeps' : 'keep'} the keyboard to ${w.s ? 'herself' : 'themselves'} again` : `${w.s ? 'turns' : 'turn'} ${w.her} screen to you`}.` : null; was = now;
+    card.el.classList.toggle('exhibit', !d.away); if (d.away) return turned(app, s, card, d.asked, news);          // her screen gets the room there is, and everything else lies beside it
+    const says = reply(app, s), glass = h('div.glass'), did = h('ol.did'), bar = h('p.bar'), write = h('p.writing', { 'aria-hidden': 'true' }), under = h('p.quiet'), stand = h('div.screen', null, bar, glass); let live = '', shown = null, eye = null, gone = false, pick = 'now';
     const pre = (t, cls) => { const p = h(`pre.${cls}`, null, t); requestAnimationFrame(() => { p.scrollTop = p.scrollHeight; }); return p; };
-    const show = v => { shown = v; const own = v?.kind === 'blank' && !!v.title; bar.textContent = own ? '' : v?.kind === 'term' ? `${v.title || '~'}` : v?.title || (s.boarded ? 'Nothing is open.' : 'This one has never been switched on.'); const pic = v?.image && (v.image.startsWith('/glass/') ? v.image : null);
-      glass.className = `glass ${own ? 'off' : v?.kind || 'off'}`; glass.hidden = !!eye?.isConnected && v?.kind === 'page'; glass.replaceChildren(...[own ? h('p.idle', null, `This page is only ${w.s ? 'hers' : 'theirs'}.`) : !v?.kind ? h('p.idle', null, up(s) ? '~' : 'z z z') : v.kind === 'term' ? pre(v.text || '', 'term') : v.kind === 'file' ? pre(v.text || '', 'file') : v.kind === 'image' ? (pic ? h('img', { src: pic, alt: v.title || '' }) : h('p.idle', null, 'A picture.')) : h('div.page', null, v.url ? h('small', null, v.url.slice(0, 120)) : null, h('h4', null, v.title || ''), rich((v.text || '').slice(0, 1500)))].filter(Boolean)); };
+    // Her browser as it moves. If that picture breaks off, the next thing on her screen is a new try.
+    const look = () => { if (eye || gone) return; const e = eye = h('img.live', { src: `/shoulder/${id}?${Date.now()}`, alt: `The page as it moves.${d.hands ? ' Click in it to use it yourself.' : ''}`, draggable: 'false', tabindex: d.hands ? 0 : null, onerror: () => { if (eye !== e) return; e.remove(); eye = null; gone = true; lay(); } }); if (d.hands) hands(e, () => { pick = 'page'; }, line(o => call('hand', { who: id, ...o }), says)); stand.append(e); };
+    const side = (what, text) => h('button', { type: 'button', 'data-side': what, onclick: () => { pick = what; lay(); } }, text), sides = h('div.chips.sides', { hidden: true }, side('now', `What ${w.she} ${w.s ? 'is' : 'are'} doing`), side('page', `${cap(w.her)} browser`));
+    // What lies in front: her browser, if that is what she has on her screen or what the captain is busy with; else the thing she is at.
+    const lay = () => {
+      const v = shown, front = !!eye && (moves(v) || pick === 'page'), own = v?.kind === 'blank' && !!v.title; sides.hidden = !eye || moves(v); sides.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.side === 'page') === front)));
+      glass.hidden = front; if (eye) eye.hidden = !front; bar.textContent = front && !moves(v) ? `${cap(w.her)} browser` : own ? '' : v?.kind === 'term' ? `${v.title || '~'}` : v?.title || (s.boarded ? 'Nothing is open.' : 'This one has never been switched on.');
+      under.hidden = !d.hands; under.textContent = front ? 'You can click and type in this page. Tab takes you out of it again.' : v?.window ? 'You can click and type in this window. After each time you see how it looks then. Tab takes you out of it again.' : `Nothing here takes clicks just now, but ${w.her} terminal takes what you type.`;
+    };
+    const show = v => {
+      const old = shown, own = v?.kind === 'blank' && !!v.title, pic = v?.image?.startsWith('/glass/') ? v.image : null, there = glass.querySelector('img'); shown = v; glass.className = `glass ${own ? 'off' : v?.kind || 'off'}`; glass.tabIndex = d.hands && v?.window ? 0 : -1;
+      if (pic && there && old?.window && v.window) there.src = pic;          // the same window a moment later: the old picture stays until the new one is here
+      else glass.replaceChildren(...[own ? h('p.idle', null, `This page is only ${w.s ? 'hers' : 'theirs'}.`) : !v?.kind ? h('p.idle', null, up(s) ? '~' : 'z z z') : v.kind === 'term' ? pre(v.text || '', 'term') : v.kind === 'file' ? pre(v.text || '', 'file') : v.kind === 'image' ? (pic ? h('img', { src: pic, alt: v.title || '', draggable: 'false' }) : h('p.idle', null, 'A picture.')) : h('div.page', null, v.url ? h('small', null, v.url.slice(0, 120)) : null, h('h4', null, v.title || ''), rich((v.text || '').slice(0, 1500)))].filter(Boolean));
+      if (own && eye) { eye.src = ''; eye.remove(); eye = null; pick = 'now'; } gone = false; if (moves(v)) look(); lay();
+    };
     const step = ev => { const t = ev.type === 'mutter' ? rich(ev.data.text) : ev.data.phase === 'start' ? cap(ev.data.label) : ev.data.phase === 'error' ? `That did not work: ${ev.data.brief || ''}` : null; if (!t) return; did.prepend(h(`li${ev.type === 'mutter' ? '.thought' : ev.data.phase === 'error' ? '.bad' : ''}`, null, h('time', null, clock(ev.ts)), h('div', null, t))); while (did.children.length > 40) did.lastChild.remove(); };
-    let eye = null; d.recent.forEach(step); if (d.browser) { eye = h('img.live', { src: `/shoulder/${id}?${Date.now()}`, alt: `The page as it moves.${d.hands ? ' Click in it to use it yourself.' : ''}`, tabindex: d.hands ? 0 : null, onerror: () => { eye.remove(); show(shown); } }); card.leave = () => { eye.src = ''; }; if (d.hands) hands(eye, id); }
-    show(d.screen); if (eye && d.screen?.kind === 'page') glass.hidden = true;
-    const says = reply(app, s); if (news) setTimeout(() => says.came || says.note(news), 120); const may = h('button', { type: 'button', onclick: async () => { if (held(may)) return; hold(may, true); says.asks(); try { const r = await call('ask_to_look', { who: id, hands: true }); if (r === 'open') card.again(); else if (r === 'asleep') { hold(may, false); says.note(`${s.name} ${w.s ? 'is' : 'are'} asleep.`); } else if (r === 'just') { hold(may, false); says.note(`You have only just asked. Give ${w.them} a moment.`); } else says.waits(); } catch (e) { hold(may, false); says.note(e.message); } } }, `May I use ${w.her} keyboard, too?`);
+    // In a window of hers: every click and every word takes a new picture, and one more a moment later, when the program has had time to answer.
+    let later = null; const touch = line(async o => { clearTimeout(later); await call('her_window', { who: id, do: o ? [o] : [] }); if (o) later = setTimeout(() => shown?.window && mine === turn && cards.open === card && touch(null), 900); }, says); if (d.hands) hands(glass, () => {}, o => shown?.window && inWindow(o, touch), () => !!shown?.window);
+    d.recent.forEach(step); if (d.browser) look(); show(d.screen); card.leave = () => { clearTimeout(later); if (eye) eye.src = ''; };
+    const may = h('button', { type: 'button', onclick: async () => { if (held(may)) return; hold(may, true); says.asks(); try { const r = await call('ask_to_look', { who: id, hands: true }); if (r === 'open') card.again(); else if (r === 'asleep') { hold(may, false); says.note(`${s.name} ${w.s ? 'is' : 'are'} asleep.`); } else if (r === 'just') { hold(may, false); says.note(`You have only just asked. Give ${w.them} a moment.`); } else says.waits(); } catch (e) { hold(may, false); says.note(e.message); } } }, `May I use ${w.her} keyboard, too?`);
     card.hear((ev, who) => { if (ev.type === 'ship' && ev.data.about === id && held(may)) { hold(may, false); says.note(ev.data.text); } if (who !== s) return; if (ev.type === 'shows') { if (!ev.data.on || ev.data.hands !== d.hands) card.again(); else if (ev.data.passed) { hold(may, false); says.passes(); } } else if (ev.type === 'say' && ev.data.answers === 'captain' && ev.room === ship.S.captain.room) { hold(may, false); says.hers(ev.data.text); } else if (ev.type === 'screen') { show(ev.data); } else if (ev.type === 'term' && shown?.kind === 'term') show({ ...shown, text: ev.data.text }); else if (ev.type === 'mutter' || ev.type === 'tool') { step(ev); live = ''; write.textContent = ''; } else if (ev.type === 'stream' && ev.data.kind !== 'thought') { live = (live + ev.data.text).slice(-400); write.textContent = live; } else if (ev.type === 'thinking' && !ev.data.on) { live = ''; write.textContent = ''; } });
-    const line = h('input', { type: 'text', 'aria-label': 'A command for the terminal', placeholder: 'ls', autocomplete: 'off', spellcheck: 'false' }), said = h('pre.term', { hidden: true });
-    return [h('div.monitor', null, h('div.screen', null, bar, glass, eye), h('i.led')), eye && d.hands ? h('p.quiet', null, 'You can click and type in this page. Tab takes you out of it again.') : null, write, h('p.quiet', null, `${s.name} ${w.s ? 'lets' : 'let'} you look ${d.always ? 'whenever you like' : `until ${w.she} ${w.s ? 'goes' : 'go'} to bed`}.`), h('section', null, h('h3', null, 'Since then'), did, h('p.quiet.none', null, 'Nothing yet.')),
-      !d.hands ? h('div.row', null, may) : null, says,
-      d.hands ? h('details', null, h('summary', null, 'Lend a hand'), h('p', null, `You type into ${s.bodies > 1 ? 'their' : 'her'} terminal, and ${s.name} will see what you did.`), h('form.row', { onsubmit: async e => { e.preventDefault(); if (!line.value.trim()) return; said.hidden = false; said.textContent = '…'; try { said.textContent = await call('help_her', { who: id, command: line.value }) || '(no output)'; line.value = ''; } catch (x) { said.textContent = x.message; } } }, line, h('button', null, 'Run')), said) : null,
-      d.visits.length ? h('details', null, h('summary', null, 'Where this computer has been'), h('p.quiet', null, `Where it has been since ${s.name} turned the screen to you, the newest first.`), h('p.hosts', null, d.visits.join(', '))) : null];
-  }, o);
+    const typed = h('input', { type: 'text', 'aria-label': 'A command for the terminal', placeholder: 'ls', autocomplete: 'off', spellcheck: 'false' }), said = h('pre.term', { hidden: true });
+    if (news) setTimeout(() => { says.came || says.note(news); const on = document.activeElement; if (now === 'hands' && cards.open === card && (!on || on === document.body || on === card.h || on === may)) (eye && !eye.hidden ? eye : shown?.window ? glass : typed).focus({ preventScroll: true }); }, 120);          // a moment later, or nobody is told. Whoever has just been given the keyboard types at once
+    return [h('div.over', null, sides, h('div.monitor', null, stand, h('i.led')), under), h('div.beside', null, says, h('p.quiet', null, `${s.name} ${w.s ? 'lets' : 'let'} you look ${d.always ? 'whenever you like' : `until ${w.she} ${w.s ? 'goes' : 'go'} to bed`}.`), !d.hands ? h('div.row', null, may) : null,
+      d.hands ? h('details', { open: true }, h('summary', null, `${cap(w.her)} terminal`), h('p', null, `${s.name} will see what you type here, and what came of it.`), h('form.row', { onsubmit: async e => { e.preventDefault(); if (!typed.value.trim()) return; said.hidden = false; said.textContent = '…'; try { said.textContent = await call('help_her', { who: id, command: typed.value }) || '(no output)'; typed.value = ''; } catch (x) { said.textContent = x.message; } } }, typed, h('button', null, 'Run')), said) : null,
+      write, h('section', null, h('h3', null, 'Since then'), did, h('p.quiet.none', null, 'Nothing yet.')),
+      d.visits.length ? h('details', null, h('summary', null, 'Where this computer has been'), h('p.quiet', null, `Where it has been since ${s.name} turned the screen to you, the newest first.`), h('p.hosts', null, d.visits.join(', '))) : null)];
+  }, { ...o, wide: true });
 }
 // At her shut door: the sign, a knock, and what comes back. If it opens while the captain still stands there, the captain goes in.
 export function door(app, id, o) {
@@ -124,12 +144,25 @@ export function door(app, id, o) {
   }, o);
 }
 
-// The captain's mouse and keys in her page. Escape and Tab stay the captain's own, to get out again.
-function hands(eye, id) {
-  const at = e => { const r = eye.getBoundingClientRect(); return { x: (e.clientX - r.x) / r.width, y: (e.clientY - r.y) / r.height }; }, hand = o => call('hand', { who: id, ...o }).catch(() => {}); let roll = 0, due = null;
-  eye.addEventListener('click', e => { eye.focus({ preventScroll: true }); hand({ kind: 'click', ...at(e) }); });
-  eye.addEventListener('wheel', e => { e.preventDefault(); roll += e.deltaY; const p = at(e); due ??= setTimeout(() => { hand({ kind: 'wheel', ...p, dy: roll }); roll = 0; due = null; }, 80); }, { passive: false });
-  eye.addEventListener('keydown', e => { if (['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); hand({ key: e.key }); });
+// One after the other, for letters that overtake each other are no word. Of many small moves of the hand only the last one counts. What does not work is said.
+function line(go, says) {
+  const wait = []; let busy = false;
+  return async o => { if (o?.kind === 'move' && wait.at(-1)?.kind === 'move') wait.pop(); if (o?.[0] === 'keys' && wait.at(-1)?.[0] === 'keys') { wait.at(-1).push(...o.slice(1)); return; } wait.push(o); if (busy) return; busy = true; try { while (wait.length) await go(wait.shift()); } catch (e) { wait.length = 0; says.note(e.message); } busy = false; };
+}
+// The captain's mouse and keys on her screen. Escape and Tab stay the captain's own, to get out again. `el`: the picture itself, or what it hangs in. `may`: is there anything to use just now?
+function hands(el, used, send, may = () => true) {
+  const at = e => { const p = el.querySelector('img') || el, r = p.getBoundingClientRect(), w = p.naturalWidth || 1280, t = p.naturalHeight || 800, k = Math.min(r.width / w, r.height / t) || 1; return { x: (e.clientX - r.x - (r.width - w * k) / 2) / (w * k), y: (e.clientY - r.y - (r.height - t * k) / 2) / (t * k) }; }, on = p => p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1; let down = false, roll = 0, due = null;          // the picture keeps its shape, so there may be air beside it
+  el.addEventListener('pointerdown', e => { const p = at(e); if (e.button || !may() || !on(p)) return; e.preventDefault(); el.focus({ preventScroll: true }); el.setPointerCapture?.(e.pointerId); down = true; used(); send({ kind: 'down', ...p }); });
+  el.addEventListener('pointermove', e => { if (may() && (down || document.activeElement === el)) send({ kind: 'move', ...at(e) }); });
+  for (const over of ['pointerup', 'pointercancel']) el.addEventListener(over, e => { if (down) { down = false; send({ kind: 'up', ...at(e) }); } });
+  el.addEventListener('wheel', e => { if (!may()) return; e.preventDefault(); roll += e.deltaY; const p = at(e); due ??= setTimeout(() => { send({ kind: 'wheel', ...p, dy: roll }); roll = 0; due = null; }, 80); }, { passive: false });
+  el.addEventListener('keydown', e => { if (!may() || ['Escape', 'Tab', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key) || e.ctrlKey || e.metaKey || e.altKey) return; e.preventDefault(); e.stopPropagation(); used(); send({ key: e.key }); });
+}
+// The same hand in the words that a window of hers understands: down and up in one place are a click, and from one place to another it is a drag.
+let began = null;
+function inWindow(o, touch) {
+  if (o.kind === 'down') began = o; else if (o.kind === 'up' && began) { const a = began; began = null; touch(Math.hypot(o.x - a.x, o.y - a.y) < .01 ? ['click', a.x, a.y] : ['drag', a.x, a.y, o.x, o.y]); }
+  else if (o.kind === 'wheel') touch(['wheel', Math.sign(o.dy) * Math.max(1, Math.round(Math.abs(o.dy) / 100)), o.x, o.y]); else if (o.key) { const k = keyName(o.key); if (k) touch(['keys', k]); }
 }
 
 // Dressing up. The picture at the top of the card changes, and the card stays where it is.

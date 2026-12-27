@@ -2,10 +2,10 @@
 // test_gallery_page.py runs this. usage: node gallery.mjs NAME
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { El, answers } from './window.mjs';
+import { El, answers, kept } from './window.mjs';
 
 Object.assign(globalThis, { ResizeObserver: class { observe() {} } });
-const { frames, gallery, storeroom, work } = await import('../web/ui/shows.js'), { ideas, project } = await import('../web/ui/post.js'), { Cards } = await import('../web/ui/cards.js'), { almanac, birthdays } = await import('../web/ui/feasts.js'), { logbook } = await import('../web/ui/logbook.js'), { h } = await import('../web/ui/kit.js');
+const { frames, gallery, storeroom, unseen, work } = await import('../web/ui/shows.js'), { ideas, project } = await import('../web/ui/post.js'), { Cards } = await import('../web/ui/cards.js'), { almanac, birthdays } = await import('../web/ui/feasts.js'), { logbook } = await import('../web/ui/logbook.js'), { h } = await import('../web/ui/kit.js');
 
 const soon = (ms = 3) => new Promise(r => setTimeout(r, ms)), piece = (id, who, title, more = {}) => ({ id, ts: 1000 + id, who, title, project: null, kind: 'page', thumb: 'x', wrapped: false, signed: 0, stored: null, path: `/${id}/`, ...more });
 const WALK = { id: 1, title: 'The Lantern Walk', about: 'A lantern from each of us.', owner: 'qwen', with: ['qwen', 'gemma'], status: 'open', updated: 1 };
@@ -14,7 +14,7 @@ const HERS = [piece(9, 'gemma', 'Ants'), piece(8, 'gemma', 'My lantern', { proje
 function aboard({ works = HERS, more = {}, reply = () => ({}) } = {}) {
   const did = [], signs = [], ears = new Set(), S = { captain: { name: 'Captain', look: {}, room: 'gallery' }, gallery: 'http://127.0.0.1:1', seats: ['gemma', 'qwen', 'claude'].map(id => ({ id, name: id[0].toUpperCase() + id.slice(1), look: {} })), works, projects: [WALK, { ...WALK, id: 2, title: 'Two', with: ['claude'] }], ...more };
   answers(async (verb, a) => { did.push([verb, a]); return reply(verb, a); });
-  const ship = { S, seat: id => S.seats.find(s => s.id === id), name: id => ship.seat(id)?.name || 'Captain', whose: id => `${ship.name(id)}'s`, they: () => ({ s: 's' }), hear: f => { ears.add(f); return () => ears.delete(f); }, fresh() {} };
+  const ship = { S, seat: id => S.seats.find(s => s.id === id), name: id => ship.seat(id)?.name || 'Captain', whose: id => `${ship.name(id)}'s`, they: () => ({ s: 's' }), place: r => `the ${r}`, hear: f => { ears.add(f); return () => ears.delete(f); }, fresh() {} };
   const app = { ship, did, signs, toast: (text, level) => signs.push([text, level]), hear: ev => [...ears].forEach(f => f(ev)), open: (kind, id) => did.push(['open', kind, id]) }; app.cards = new Cards(new El('div'), ship, () => {}); return app;
 }
 const body = app => app.cards.open.body, names = app => body(app).querySelectorAll('li').map(l => l.querySelector('b')?.textContent).filter(Boolean), button = (app, words) => body(app).querySelectorAll('button').find(b => words.test(b.textContent) || words.test(b.attrs['aria-label'] || ''));
@@ -63,22 +63,48 @@ const tests = {
     await button(app, /^Keep a copy$/).fire('click'); await soon(); assert.deepEqual(app.did.find(d => d[0] === 'keep')[1], { id: 9 }); assert.match(body(app).textContent, /yours now, in ~\/Documents\/x, by Gemma\. To see it, open “Open me.html”/); assert.ok(!button(app, /^Keep a copy$/));
     app.hear({ type: 'work', data: { id: 9, again: true } }); await soon(); await soon(); assert.ok(button(app, /^Keep a copy$/), 'a newer one hangs there now');
   },
-  async 'what is leafed to finds its place in the frame'() {
+  async 'the gallery lies there whole, and what is older finds its place in the frame'() {
     const many = Array.from({ length: 60 }, (_, i) => piece(100 + i, 'qwen', `No. ${100 + i}`, i === 5 ? { project: 1 } : {})).reverse(), app = aboard({ works: many, reply: () => [piece(9, 'gemma', 'Ants'), piece(8, 'gemma', 'My lantern', { project: 1 })] });
-    await gallery(app); assert.equal(names(app).length, 60); await button(app, /^Older ones$/).fire('click'); await soon(); assert.deepEqual(app.did, [['older', { what: 'works', before: 100 }]]); assert.equal(names(app).length, 61, 'sixty, one of them two pieces now, and one more'); assert.ok(names(app).includes('The Lantern Walk')); assert.ok(!names(app).includes('My lantern'));
-    app.hear({ type: 'lists', data: {} }); await soon(); assert.equal(names(app).length, 61, 'and it stays there when something is hung meanwhile'); assert.deepEqual(app.did.length, 2);
+    await gallery(app); assert.deepEqual(app.did, [['older', { what: 'works', before: 100 }]], 'nobody has to leaf'); assert.equal(names(app).length, 61, 'sixty, one of them two pieces now, and one more'); assert.ok(names(app).includes('The Lantern Walk')); assert.ok(!names(app).includes('My lantern'));
+    app.hear({ type: 'lists', data: {} }); await soon(); assert.equal(names(app).length, 61, 'also when something is hung meanwhile'); assert.deepEqual(app.did.length, 2);
   },
   // It showed a copy at first: what had been tidied away stayed on the wall, and whatever was pushed over the border was gone.
-  async 'and the wall is as it is now, however far the captain has leafed'() {
+  async 'and the wall is as it is now, however much hangs there'() {
     let hangs = Array.from({ length: 75 }, (_, i) => piece(i + 1, 'qwen', `No. ${i + 1}`)).reverse(); const page = before => hangs.filter(w => w.id < before).slice(0, 60), app = aboard({ works: page(999), reply: (v, a) => page(a.before) }), wall = () => names(app).map(n => +n.slice(4)).sort((a, b) => a - b), news = async () => { app.ship.S.works = page(999); app.hear({ type: 'lists', data: {} }); await soon(); };
-    await gallery(app); await button(app, /^Older ones$/).fire('click'); await soon(); assert.equal(wall().length, 75); assert.equal(button(app, /^Older ones$/).hidden, true);
-    hangs = hangs.filter(w => w.id > 10); await news(); assert.deepEqual(wall(), hangs.map(w => w.id).reverse(), 'ten of them rest in the storeroom now'); assert.equal(button(app, /^Older ones$/), undefined);
+    await gallery(app); assert.equal(wall().length, 75);
+    hangs = hangs.filter(w => w.id > 10); await news(); assert.deepEqual(wall(), hangs.map(w => w.id).reverse(), 'ten of them rest in the storeroom now');
     hangs = [...[79, 78, 77, 76].map(n => piece(n, 'gemma', `No. ${n}`)), ...hangs]; await news(); assert.deepEqual(wall(), hangs.map(w => w.id).reverse(), 'and four are new');
+  },
+  // The captain walked to the gallery and then from girl to girl, only to see what had been added.
+  async 'what is new says so until the captain has opened it, and a newer one is new again'() {
+    kept.delete('gallery'); const now = Date.now() / 1000, W = HERS.map((w, i) => ({ ...w, ts: now - [60, 120, 180, 9e4, 9e5][i] })), app = aboard({ works: W, reply: (v, a) => ({ ...W.find(w => w.id === a.id), guests: [], text: '' }) }), signs = () => body(app).querySelectorAll('.new').map(e => e.textContent), changed = []; app.changed = w => changed.push(w);
+    assert.deepEqual(unseen(W).map(w => w.id), [9, 8, 7], 'on the first day: what was hung since yesterday'); await gallery(app); assert.deepEqual(names(app), ['Ants', 'The Lantern Walk', 'Alone in it']); assert.deepEqual(signs(), ['new', '2 new']); await button(app, /^New, 3$/).fire('click'); assert.deepEqual(names(app), ['Ants', 'My lantern', 'The Lantern Walk'], 'one by one, the newest first');
+    await work(app, 9, { back: true }); assert.deepEqual(changed, ['gallery']); app.cards.back(); await soon(); assert.deepEqual(names(app), ['My lantern', 'The Lantern Walk'], 'and back to the same place'); W[0].ts = now + 5; assert.deepEqual(unseen(W).map(w => w.id), [9, 8, 7], 'a newer one hangs there');
+    assert.deepEqual(unseen([{ ...W[1], wrapped: true }]), [], 'a present gives nothing away'); await gallery(app); await button(app, /^I have seen the new ones$/).fire('click'); await soon(); assert.deepEqual([unseen(W), signs(), button(app, /^New,/), button(app, /^I have seen/)], [[], [], undefined, undefined]);
+    kept.set('gallery', 'not a list'); assert.equal(unseen(W).length, 3, 'whatever was in that place before'); kept.delete('gallery');
+  },
+  async 'whose they are, and what they are called'() {
+    const app = aboard(), find = () => body(app).querySelector('input'); await gallery(app); await button(app, /^Qwen, 2$/).fire('click'); assert.deepEqual(names(app), ['The bridge', 'The Lantern Walk'], 'all of hers, also those that hang together with others'); assert.equal(button(app, /^Qwen, 2$/).attrs['aria-pressed'], 'true'); assert.equal(button(app, /^Everything, 5$/).attrs['aria-pressed'], 'false');
+    await button(app, /^Everything, 5$/).fire('click'); find().value = ' LANTERN'; await find().fire('input'); assert.deepEqual(names(app), ['The Lantern Walk', 'My lantern'].sort((a, b) => HERS.find(w => w.title === b).ts - HERS.find(w => w.title === a).ts)); find().value = 'submarine'; await find().fire('input'); assert.deepEqual(names(app), []); assert.match(body(app).textContent, /Nothing here is called that/);
+    await button(app, /^The project board, 2$/).fire('click'); await soon(); assert.equal(app.cards.open.key, 'projects'); app.cards.back(); await soon(); assert.equal(app.cards.open.key, 'gallery');
+  },
+  // Ctrl+F knows only the day that lies there.
+  async 'looking for something in the logbook'() {
+    El.prototype.scrollIntoView ??= () => {}; Object.assign(globalThis, { IntersectionObserver: globalThis.IntersectionObserver || class { observe() {} unobserve() {} disconnect() {} } }); const say = (id, who, text, day, ts = 1e6 + id) => ({ id, type: 'say', who, room: 'lounge', ts, data: { text }, day }), days = ['2026-12-27', '2026-12-26', '2026-12-20'], had = [say(9, 'gemma', 'A lighthouse for <snails>.', days[0]), say(5, 'qwen', `${'So it was. '.repeat(40)}And a Lighthouse at the end.`, days[2])]; let more = false, broken = false;
+    const app = aboard({ more: { rooms: { lounge: { name: 'the lounge' }, chapel: { name: 'the chapel' } } }, reply: (v, a) => { if (v === 'search_log') { if (broken) throw new Error('x'); return { events: a.before ? [say(2, 'claude', 'An older lighthouse', days[2])] : had, more: more && !a.before }; } return a.date ? { date: a.date, name: `Day ${a.date}`, feasts: [], line: '', events: [say(4, 'qwen', 'Before it.'), had[1], say(6, 'gemma', 'After it.')] } : days.map(day => ({ day })); } });
+    app.ship.S.seats.forEach(s => { s.bodies = 1; }); const asks = () => app.did.filter(d => d[0] === 'search_log').map(d => d[1]), input = () => body(app).querySelector('input'), hits = () => body(app).querySelectorAll('.piece').map(p => p.textContent);
+    await logbook(app); assert.equal(app.cards.open.h.textContent, 'Day 2026-12-27'); assert.ok(!body(app).querySelectorAll('option').some(o => /chapel/.test(o.textContent)));
+    for (const v of ['l', 'li', 'lighthouse']) { input().value = v; await input().fire('input'); } assert.equal(asks().length, 0, 'not at every letter'); await soon(300); assert.deepEqual(asks(), [{ words: 'lighthouse', by: '', room: '', kind: '', days: 0, before: 0 }]);
+    assert.equal(hits().length, 2); assert.equal(hits()[0], 'A lighthouse for <snails>.'); assert.ok(hits()[1].startsWith('…') && hits()[1].length < 200, 'the piece around the word'); assert.deepEqual(body(app).querySelectorAll('mark').map(m => m.textContent), ['lighthouse', 'Lighthouse']); assert.deepEqual(body(app).querySelectorAll('h3').map(e => e.textContent.replace(',', '')), ['Sunday 27 December 2026', 'Sunday 20 December 2026']);
+    more = true; await button(app, /^Gemma$/).fire('click'); await soon(20); assert.equal(asks().at(-1).by, 'gemma'); assert.equal(button(app, /^Gemma$/).attrs['aria-pressed'], 'true'); await button(app, /^Older ones$/).fire('click'); await soon(); assert.equal(asks().at(-1).before, 5); assert.equal(hits().length, 3);
+    await body(app).querySelectorAll('.project')[1].fire('click'); await soon(20); assert.equal(app.cards.open.h.textContent, 'Day 2026-12-20'); const spot = body(app).querySelectorAll('.spot'); assert.equal(spot.length, 1); assert.match(spot[0].textContent, /Lighthouse at the end/); assert.doesNotMatch(spot[0].textContent, /Before|After/);
+    await button(app, /Back to what was found/).fire('click'); await soon(); assert.equal(hits().length, 3, 'everything is still there'); assert.equal(input().value, 'lighthouse'); broken = true; await button(app, /^Everybody$/).fire('click'); await soon(20); assert.equal(hits().length, 0); assert.match(body(app).textContent, /The ship does not answer/);
+    input().value = ''; await input().fire('input'); await soon(); assert.match(app.cards.open.h.textContent, /^Day /, 'nothing to look for: the day lies there again');
   },
   // The storeroom folded up again whenever anything happened aboard, and a page that came just while the wall was laid anew went onto one that lay there no longer.
   async 'no page is lost that the captain has leafed to'() {
     const had = Array.from({ length: 150 }, (_, i) => piece(i + 1, 'qwen', `No. ${i + 1}`)).reverse(), page = before => had.filter(w => w.id < before).slice(0, 60), slow = [];
-    for (const [open, stored] of [[gallery, null], [storeroom, 5]]) {
+    for (const [open, stored] of [[storeroom, 5]]) {
       had.forEach(w => { w.stored = stored; }); const app = aboard({ works: page(999), reply: async (v, a) => { const ms = slow.shift(); if (ms) await soon(ms); return page(a.before); } }), n = () => names(app).length, more = () => button(app, /^Older ones$/), news = () => app.hear({ type: 'lists', data: {} });
       await open(app); assert.equal(n(), 60); await more().fire('click'); assert.equal(n(), 120); news(); await soon(); assert.equal(n(), 120, 'still as far'); slow.push(12); const press = more().fire('click'); news(); await soon(); assert.equal(n(), 120); await press; await soon(); assert.equal(n(), 150, 'laid anew while they leafed on'); assert.equal(more(), undefined);
       await open(app); slow.push(12, 24); const second = more().fire('click'); news(); await second; await soon(40); assert.equal(n(), 120, 'and while it was being laid'); assert.ok(more());
@@ -127,7 +153,7 @@ const tests = {
     app.hear({ type: 'tidy', data: {} }); app.hear({ type: 'lists', data: {} }); await soon(); assert.equal(app.did.length, 2); assert.ok('open' in list().attrs);
   },
   async 'nothing is offered that the ship behind the page cannot do yet'() {
-    const app = aboard(); await gallery(app); assert.equal(body(app).querySelectorAll('button').length, 3, 'three frames'); assert.doesNotMatch(body(app).textContent, /storeroom|tidy|broom/);
+    const app = aboard(); await gallery(app); assert.equal(body(app).querySelectorAll('.frame').length, 3, 'three frames'); assert.doesNotMatch(body(app).textContent, /storeroom|tidy|broom/);
   },
   async 'the captain asks them to tidy up, and looks into the storeroom'() {
     const T = { n: 1, broom: { who: 'qwen', ts: 5 }, asked: null }; let app = aboard({ more: { storeroom: T }, reply: v => (v === 'tidy' ? ['gemma', 'qwen'] : [piece(2, 'gemma', 'Old boats', { stored: 8 })]) }); await gallery(app); assert.match(body(app).textContent, /The storeroom, 1.*The golden broom is with Qwen, who tidied last/);

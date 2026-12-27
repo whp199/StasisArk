@@ -57,7 +57,8 @@ class Doors:
 
     def page(self, who: str, seat) -> bool:
         """May they see the page in her browser? If it was opened before she turned her screen, only while it is what her screen shows."""
-        return self.looks(who, seat) and (seat.live or seat.paged >= self.since(who, seat))
+        at = getattr(getattr(self.ark.computers.get(seat.id), "browser", None), "current", None)          # a link can lead into her diary, whoever has pressed it
+        return self.looks(who, seat) and (seat.live or seat.paged >= self.since(who, seat)) and not memory.hers(at and at[0])
 
     def since(self, who: str, seat) -> float:
         """From when on they may see what she did. What was there before is hers."""

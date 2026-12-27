@@ -148,3 +148,17 @@ def test_everything_the_wardrobe_offers_has_words():
     assert set(t["carry"]) == set(t["held"]) and set(t["hats"]) <= set(t["headwear"]) and len(t["costumes"]) >= 20
     for k, v in t["costumes"].items(): assert re.fullmatch(r"[a-z]+", k) and v and not v.endswith(".") and len(f"are both dressed as a {k}: {v}.") <= 160, k
     assert not set(t["costumes"]) & set(t["looks"]), "a costume and a sister of the same name could not be told apart"
+
+
+async def test_twintails_and_two_black_bows(tmp_path, monkeypatch):
+    """However she says it: hair on both sides, a bow on each, and the colour is in the words."""
+    async with ship(tmp_path, monkeypatch) as ark:
+        await awake(ark, "claude"); c = ark.seats["claude"]
+        for said in ("twintails", "twin tails", "Twin-tails", "twin ponytails", "pigtails", "pig tails", "two ponytails", "high twintails", "bunches"): assert one("hair", said) == "twintails", said
+        assert (one("hair", "ponytail"), one("hair", "a ponytail"), one("headwear", "bow"), one("headwear", "a red bow")) == ("ponytail", "ponytail", "bow", "bow"), "one is still one"
+        for said in ("bows", "two bows", "black bows", "hair bows", "ribbons", "black ribbons"): assert one("headwear", said) == "ribbons", said
+        r = await call(ark, c, "change_clothes", hair="twin ponytails", on_head=["black bows"]); black = c.look[0]["head"][0]["color"]
+        assert r.ok and c.look[0]["hair"]["style"] == "twintails" and [h["item"] for h in c.look[0]["head"]] == ["ribbons"] and "twintails" in r.text and "two bows, one on each side" in r.text
+        assert (await call(ark, c, "change_clothes", on_head=["ribbons"], head_color="black")).ok and c.look[0]["head"][0]["color"] == black, "said either way it is the same black"
+        assert (await call(ark, c, "change_clothes", on_head=["red bows"], head_color="black")).ok and c.look[0]["head"][0]["color"] == black, "a colour of its own counts more than one in the words"
+        assert (await call(ark, c, "change_clothes", on_head=["beret", "black bows"])).ok and [h["item"] for h in c.look[0]["head"]] == ["beret", "ribbons"] and "color" not in c.look[0]["head"][0], "the colour is for the bows and not for the beret"

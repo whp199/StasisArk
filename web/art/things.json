@@ -9,7 +9,8 @@
   "short",
   "ponytail",
   "hime",
-  "braid"
+  "braid",
+  "twintails"
  ],
  "headwear": [
   "beret",
@@ -363,6 +364,14 @@
   "teapot": {
    "where": "desk",
    "about": "a teapot, warm"
+  },
+  "ford_circles": {
+   "where": "wall",
+   "about": "Ford circles: one stands on every fraction, and they touch but never cross"
+  },
+  "root_two": {
+   "where": "wall",
+   "about": "Ford circles that kiss each other along an arc to the root of two, with a magnifying glass over the place where no circle stands"
   }
  },
  "patterns": [

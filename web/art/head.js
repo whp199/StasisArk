@@ -47,6 +47,10 @@ HAIR.hime = { end: 206,                              // long and dead straight, 
   front: 'M-92 118C-110 10-100 -114 0 -116C100 -114 110 10 92 118L66 116C70 70 72 36 68 6L-68 6C-72 36-70 70-66 116Z',
   lines: [[[0, -114], [0, -60], [0, 2]], [[14, -112], [30, -60], [32, 2]], [[-14, -112], [-30, -60], [-32, 2]], [[-80, 20], [-82, 70], [-80, 112]], [[80, 20], [82, 70], [80, 112]]] };
 HAIR.braid = { ...HAIR.wild, end: 120, back: HAIR.bob.back, braid: true };       // windblown, one braid over the shoulder
+HAIR.twintails = { ...HAIR.ponytail, tail: false, tails: true, end: 104,          // two of them, high on both sides, with a fringe and a long lock before each ear
+  back: 'M-90 -10C-104 30-100 60-98 88C-90 95-82 96-76 95L76 95C82 96 90 95 98 88C100 60 104 30 90 -10C84 -112-84 -112-90 -10Z',
+  front: 'M-88 116C-104 84-112 40-104 -4C-98 -84-60 -114 0 -114C60 -114 98 -84 104 -4C112 40 104 84 88 116C78 92 82 56 78 22C76 2 72 -12 66 -24C64 -8 60 0 54 8C46 8 40 4 36 -2C34 -10 32 -16 28 -22C26 -8 22 0 16 8C4 10-10 10-20 6C-24 -2-28 -10-30 -20C-34 -8-40 2-48 8C-56 8-62 4-64 -4L-68 -22C-74 -8-78 4-79 22C-82 56-78 92-88 116Z',
+  lines: [[[0, -112], [2, -62], [-2, -6]], [[14, -112], [34, -74], [44, -14]], [[-14, -112], [-36, -74], [-44, -12]], [[-90, 24], [-94, 62], [-87, 102]], [[90, 24], [94, 62], [87, 102]]] };
 export const HAIR_STYLES = Object.keys(HAIR), longHair = L => (HAIR[L.hair.style] || HAIR.bob).end > 150;
 const CAP = 'M-97 40C-114 -20-98 -114 0 -116C98 -114 114 -20 97 40C60 92-60 92-97 40Z';
 
@@ -60,9 +64,19 @@ function ponytail(sk, L, back) {
   if (back) { sk.scribble(132, 46, 22, 34, L.hair.shade, { n: 5, width: .95 }); sk.shape('M34 -88C46 -96 58 -92 60 -80L56 -58C50 -50 38 -52 32 -60C28 -70 28 -80 34 -88Z', L.hair.shade, { ink: .9 }); }
   sk.restore();
 }
+// The same on both sides. `back`: from behind they fall over the shoulders, and one sees what they are tied with. If she wears no bows there is a band.
+const TAIL = 'M66 -92C98 -128 146 -112 156 -62C166 -12 160 40 172 88C178 118 186 134 196 148C178 152 162 146 152 136C152 156 156 170 164 182C140 180 124 164 118 140C112 152 106 160 98 166C100 128 104 92 102 56C100 14 96 -26 74 -62Z';
+function twintails(sk, L, back) {
+  both(s => sk.at(0, 0, 1, 0, s, () => {
+    sk.shape(TAIL, L.hair.color, { ink: 1.02 }); if (L.hair.split && (s > 0) !== !!back) sk.flat(TAIL, L.hair.split); if (L.hair.inner) sk.flat('M102 56C104 92 100 128 98 166C106 160 112 152 118 140C116 108 114 78 102 56Z', L.hair.inner);
+    sk.clip(TAIL, () => { sk.scribble(112, 116, 44, 44, L.hair.shade, { n: 7, width: .95 }); sk.scribble(104, -84, 26, 14, L.hair.shine || WHITE, { n: 5, lean: 1, width: 1 }); });
+    sk.pen([[92, -98], [132, -66], [138, 0], [146, 70], [160, 118]], .6, .15); sk.pen([[86, -84], [116, -46], [120, 24], [124, 92]], .55, .15);
+  }));
+}
+const bands = (sk, L) => { if (!(L.head || []).some(i => i.item === 'ribbons')) both(s => sk.at(s * 84, -84, 1, s * .85, 1, () => sk.shape('M-17 -8L17 -8L17 7L-17 7Z', L.hair.shade, { ink: .8 }))); };
 export function hairBehind(sk, L) {
   const { color, shade, inner } = L.hair, H = HAIR[L.hair.style] || HAIR.bob;
-  if (H.tail) ponytail(sk, L);
+  if (H.tail) ponytail(sk, L); if (H.tails) twintails(sk, L);
   sk.shape(H.back, color, { ink: 1.05 }); half(sk, L, H.back);
   sk.clip(H.back, () => {
     if (H.end > 150) both(s => {
@@ -145,10 +159,12 @@ const MOUTH = {
 };
 
 // ---- things worn on the head -----------------------------------------------
+const FOLD = '#77738a', dark = c => [1, 3, 5].reduce((n, i) => n + parseInt(c.slice(i, i + 2), 16), 0) < 210;          // on black cloth no black line can be seen
 export function ribbon(sk, x, y, s, c, r = .12) {
   sk.at(x, y, s, r, 1, () => {
     both(k => { sk.shape(`M0 0C${k * 20} -30 ${k * 52} -34 ${k * 58} -26C${k * 62} -8 ${k * 58} 12 ${k * 50} 18C${k * 34} 18 ${k * 14} 10 0 0Z`, c); sk.pen([[k * 12, -4], [k * 30, -14]], .4, .2); });
-    sk.shape('M-9 -10L9 -10L9 9L-9 9Z', c);
+    if (dark(c)) both(k => sk.mark(`M${k * 16} -9C${k * 28} -20 ${k * 40} -23 ${k * 49} -21M${k * 18} 5C${k * 28} 11 ${k * 36} 12 ${k * 43} 11`, FOLD, .75));
+    sk.shape('M-9 -10L9 -10L9 9L-9 9Z', c); if (dark(c)) sk.mark('M-4 -5L4 -5', FOLD, .6);
   });
 }
 export function whale(sk, x, y, s = 1, f = 1, color = '#4b8df8') {
@@ -206,7 +222,11 @@ const HEADWEAR = {
     if (!back) { sk.shape(petals(x - 6, y - 4, 27, 11, 8, .2), '#f3b95a', { ink: .5, inkColor: '#7a3f12' }); sk.shape(circle(x - 6, y - 4, 8), AMBER, { ink: .45, inkColor: '#7a3f12' }); }
   },
   knot(sk, it, back) { if (back) return; knot(sk, 92, -34, 17); sk.pen([[96, -18], [98, 6]], .5, .5, '#9a94a8'); sk.shape('M92 6L104 6L106 30L90 30Z', '#e9e6f0', { ink: .5 }); },
-  ribbons(sk, it) { both(s => ribbon(sk, s * 88, -70, .5, (s > 0 && it.color2) || it.color || '#e2584f', s * .5)); },
+  ribbons(sk, it, back, L) {
+    const tied = !!L && !!(HAIR[L.hair.style] || HAIR.bob).tails, of = s => (s > 0 && it.color2) || it.color || '#e2584f'; if (!tied) return both(s => ribbon(sk, s * 88, -70, .5, of(s), s * .5));
+    both(s => {          // round the twintails they are larger, and their ends hang down
+      const c = of(s); sk.at(s * 84, -86, 1, 0, s, () => { for (const d of ['M-3 4C-2 36 8 62 2 98L13 91L22 101C28 64 16 34 10 2Z', 'M2 4C16 26 32 42 34 74L43 65L54 70C54 38 34 18 14 0Z']) sk.shape(d, c, { ink: .7 }); if (dark(c)) sk.mark('M6 20C10 44 15 62 12 84M18 20C30 34 40 46 43 60', FOLD, .4); }); ribbon(sk, s * 84, -88, .74, c, s * .62); });
+  },
   captain(sk, it, back) {
     sk.shape('M-96 -66C-130 -104-92 -160 0 -160C92 -160 130 -104 96 -66Z', WHITE, { ink: 1.1 }); sk.pen([[-70, -100], [-30, -118], [30, -118], [70, -100]], .5, .3, '#c9c4b4');
     sk.shape('M-97 -76C-60 -60 60 -60 97 -76L92 -46C60 -34-60 -34-92 -46Z', it.color || '#28396b', { ink: 1.05 }); if (back) return;
@@ -272,7 +292,7 @@ function ears(sk, L) {                                  // under a wig a cat's e
 export const tilted = (sk, t, draw) => { sk.save().move(0, 20, 1, t || 0).move(0, -20); draw(); sk.restore(); };
 
 // What no hood can hide comes out through it: horns, a cat's ears, two buns, a stray tuft, and at the back a ponytail.
-export function through(sk, L, back) { const H = HAIR[L.hair.style] || HAIR.bob; if (H.buns) buns(sk, L.hair.color); if (L.ears === 'cat') ears(sk, L); if (L.horns) horns(sk, L.horns); ahoge(sk, L, back ? -1 : 1); if (H.tail && back) ponytail(sk, L, true); }
+export function through(sk, L, back) { const H = HAIR[L.hair.style] || HAIR.bob; if (H.buns) buns(sk, L.hair.color); if (L.ears === 'cat') ears(sk, L); if (L.horns) horns(sk, L.horns); ahoge(sk, L, back ? -1 : 1); if (H.tail && back) ponytail(sk, L, true); if (H.tails) { if (back) twintails(sk, L, true); bands(sk, L); } }
 export function specs(sk, L) {
   if (L.glasses === 'shades') { both(s => sk.shape(`M${s * 8} 12L${s * 72} 10C${s * 74} 34 ${s * 62} 46 ${s * 42} 46C${s * 20} 46 ${s * 8} 34 ${s * 8} 12Z`, '#26242e', { ink: .8 })); sk.line('M-10 16Q0 12 10 16', .9); both(s => sk.mark(`M${s * 40 - 16} 22l12 -7`, WHITE, .7)); }
   else if (L.glasses) { both(s => { sk.line(`M${38 * s - 31} 30A31 28 0 1 0 ${38 * s + 31} 30A31 28 0 1 0 ${38 * s - 31} 30Z`, .62, '#3a3340'); }); sk.line('M-8 26Q0 22 8 26', .6, '#3a3340'); }
@@ -295,9 +315,10 @@ export function headFront(sk, L, E, C = {}, v) {
   sk.shape(H.front, c); half(sk, L, H.front);
   if (L.hair.inner && H === HAIR.wild) both(s => sk.flat(`M${s * 80} 12C${s * 78} 34 ${s * 82} 52 ${s * 92} 70C${s * 96} 52 ${s * 92} 30 ${s * 88} 14Z`, L.hair.inner));
   for (const l of H.lines) sk.pen(l, .62, .16);
+  if (H.tails) bands(sk, L);
   if (items.some(i => i.item === 'beret')) { sk.scribble(-30, -44, 22, 20, WHITE, { n: 5, lean: 1 }); sk.scribble(44, -34, 12, 12, WHITE, { n: 3, lean: 1 }); }
   else { sk.scribble(-40, -78, 30, 22, L.hair.shine || WHITE, { n: 6, lean: 1, width: 1.1 }); sk.mark('M34 -88l8 -9M50 -80l7 -8', L.hair.shine || WHITE, 1.2); }
-  C.hood?.(sk, v); for (const it of items) HEADWEAR[it.item]?.(sk, it, false);
+  C.hood?.(sk, v); for (const it of items) HEADWEAR[it.item]?.(sk, it, false, L);
 }
 export function headBack(sk, L, C = {}, v) {
   const H = HAIR[L.hair.style] || HAIR.bob, c = L.hair.color, items = L.head || [];
@@ -312,6 +333,6 @@ export function headBack(sk, L, C = {}, v) {
   for (const [a, b] of [[-6, -14], [8, 16], [-34, -52], [36, 54], [-62, -80], [62, 80]]) sk.pen([[a * .5, -106], [a * 1.2, -50], [b * 1.15, 20], [b * 1.1, H.end * .62]], .55, .15);
   sk.scribble(H.tail ? 12 : -46, -74, 34, 22, L.hair.shine || WHITE, { n: 6, lean: 1, width: 1.1 });
   sk.clip(H.back, () => both(s => sk.scribble(s * 52 - 18, H.end * .55, 36, 34, L.hair.shade, { n: 6, width: .95 })));
-  if (H.tail) ponytail(sk, L, true);
-  C.hood?.(sk, v); for (const it of items) HEADWEAR[it.item]?.(sk, it, true);
+  if (H.tail) ponytail(sk, L, true); if (H.tails) { twintails(sk, L, true); bands(sk, L); }
+  C.hood?.(sk, v); for (const it of items) HEADWEAR[it.item]?.(sk, it, true, L);
 }

@@ -2,7 +2,8 @@
 // belongs on the floor or the desk, or centred on (0,0) if it hangs on a wall.
 // `where` says which slots it may go in. The crew sees `about` when decorating.
 
-import { WHITE, box, circle, star, twinkle, petals, mix, dice } from './sketch.js';
+import { WHITE, box, circle, star, twinkle, petals, mix, dice, write } from './sketch.js';
+import { kiss, rootTwo, upTo } from './ford.js';
 
 const wood = '#b97b45', dark = '#6b4a35';
 const T = {};
@@ -64,5 +65,23 @@ add('typewriter', 'desk', 'a typewriter with one sticky key', (s, c) => { s.shap
 add('globe', 'desk', 'a globe of a planet nobody recognises', s => { s.shape(circle(0, -30, 20), '#5aa6e8', { ink: .8 }); s.flat('M-14 -38C-4 -46 4 -36-2 -30C-8 -26-18 -30-14 -38ZM4 -26C12 -32 18 -24 12 -16C6 -14 2 -20 4 -26Z', '#7cc7a4'); s.pen([[-12, -52], [22, -44], [14, -8]], .6, .5, '#d9a441'); s.shape(box(-14, -6, 28, 7, 3), dark, { ink: .6 }); });
 add('trophy', 'desk', 'a trophy for turning up', s => { s.shape('M-14 -42L14 -42C14 -24 6 -18 0 -18C-6 -18-14 -24-14 -42Z', '#ffd65c', { ink: .75 }); s.pen([[-14, -38], [-24, -34], [-10, -24]], .6, .5, '#d9a441'); s.pen([[14, -38], [24, -34], [10, -24]], .6, .5, '#d9a441'); s.shape(box(-3, -19, 6, 10, 1), '#d9a441', { ink: .5 }); s.shape(box(-12, -10, 24, 10, 2), dark, { ink: .6 }); s.flat(star(0, -32, 5), WHITE); });
 add('teapot', 'desk', 'a teapot, warm', (s, c) => { const k = c || '#7cc7a4'; s.pen([[16, -20], [30, -26], [34, -34]], 1.2, .9, k); s.pen([[-16, -26], [-32, -22], [-17, -8]], .9, .8, k); s.shape('M-18 -4C-24 -22-14 -32 0 -32C14 -32 24 -22 18 -4C12 2-12 2-18 -4Z', k, { ink: .8 }); s.shape(circle(0, -35, 4), WHITE, { ink: .5 }); s.mark('M20 -46c4 -6-4 -10 0 -16M30 -44c4 -6-4 -10 0 -16', WHITE, .5); });
+
+// ---- for those who like circles ---------------------------------------------------
+add('ford_circles', 'wall', 'Ford circles: one stands on every fraction, and they touch but never cross', s => {
+  const k = 68, cs = { 1: ['#8fd8ff', '#ffd65c', '#a7e6b0'], 2: ['#ff9d8a', '#c9b0ec'] }, rest = ['#ffb8d8', '#ffb46b', '#8fd8ff', '#7cc7a4', '#c9b0ec', '#ff9d8a', '#ffd65c'], paper = box(-72, -46, 144, 92, 3); s.shape(paper, '#fffaf0', { ink: .7 });
+  s.clip(box(-69, -43, 138, 86, 2), () => { for (const c of upTo(2, 8)) s.shape(circle((c.x - 1) * k, 34 - c.r * k, c.r * k), cs[c.q]?.[(c.p - (c.q === 2)) / c.q | 0] || rest[c.q % 7], { ink: Math.max(.16, .7 - c.q * .09) }); s.line('M-72 34L72 34', .5); });
+  for (const [t, x, y, h] of [['1', 0, 0, 17], ['0', -59, 0, 12], ['2', 59, 0, 12]]) write(s, t, x, y, h, undefined, .5); s.shape(paper, null, { ink: .7, cover: false });
+});
+add('root_two', 'wall', 'Ford circles that kiss each other along an arc to the root of two, with a magnifying glass over the place where no circle stands', s => {
+  const F = rootTwo(7), pink = '#ffb8c8', cs = ['#8fd8ff', '#ffd65c', pink, '#a7e6b0', '#c9b0ec', '#ff9d8a', '#8fd8ff'], paper = box(-76, -54, 152, 108, 3); s.shape(paper, '#fffaf0', { ink: .7 });
+  // The same arc and the same circles, near and far: (x, y) of the drawing for a point of the plane.
+  const draw = (at, k, n, dots) => { const [X, Y] = at; for (const [i, c] of F.entries()) if (c.r * k > .5) s.shape(circle(X + c.x * k, Y - c.r * k, c.r * k), cs[i], { ink: Math.min(.62, .18 + c.r * k * .03) }); s.line(`M${X - 9 * k} ${Y}L${X + 9 * k} ${Y}`, .5); s.line(`M${X} ${Y - Math.SQRT2 * k}A${Math.SQRT2 * k} ${Math.SQRT2 * k} 0 0 1 ${X + Math.SQRT2 * k} ${Y}`, .5, '#d8434a'); F.slice(1).forEach((c, i) => { const [x, y] = kiss(F[i], c); if (i < n) s.shape(circle(X + x * k, Y - y * k, dots), '#d8434a', { ink: .2 }); }); };
+  const k = 74, X = -110, Y = 36, near = [47, -17], R = 25, z = 1500;
+  s.line(`M${X + Math.SQRT2 * k + 1.5} ${Y - 3}L${near[0] - 15} ${near[1] + R - 3}`, .3, '#8a8494');
+  s.clip(box(-73, -51, 146, 102, 2), () => { draw([X, Y], k, 2, 2.1); write(s, '1/1', X + k, Y - 38, 11, undefined, .4); write(s, '3/2', X + 1.5 * k, Y - 9.4, 4.4, undefined, .26); });
+  s.pen([[near[0] + 17, near[1] + 19], [near[0] + 26, near[1] + 31]], 1.7, 1.5, wood);
+  s.shape(circle(...near, R), '#f3fbff', { ink: 1 }); s.clip(circle(...near, R - 1.6), () => { draw([near[0] + 3 - Math.SQRT2 * z, near[1] + 14], z, 4, 1.7); write(s, '7/5', near[0] - 12, near[1] - 8, 5.6, undefined, .3); }); s.shape(circle(...near, R), null, { ink: 1, cover: false }); s.mark(`M${near[0] + 9} ${near[1] - 18}q6 3 8 9`, WHITE, .8);
+  write(s, '√2', X + Math.SQRT2 * k, Y + 8.6, 8, '#d8434a', .4); s.shape(paper, null, { ink: .7, cover: false });
+});
 
 export const TREASURES = T;

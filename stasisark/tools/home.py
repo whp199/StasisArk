@@ -40,6 +40,8 @@ def one(kind: str, said: str) -> str:
     """A thing from the wardrobe by its name, or by a word that is clearly it."""
     have = things()[kind]
     s = said.strip().lower().replace(" ", "_")
+    if kind == "hair" and re.search(r"(?:twin|pig|double|two|2)[_-]?(?:pony)?_?tails?|bunches", s): return "twintails"
+    if kind == "headwear" and re.search(r"(?:^|_)(?:bows|ribbons)(?:_|$)", s): return "ribbons"          # more than one: one on each side
     for k in have:
         if s == k or s == k + "s" or k == s + "s": return k
     bare = re.sub(r"^(an?|the)_", "", s)
@@ -80,8 +82,8 @@ def costumes(ark, who: str, said: str, bodies: int) -> list[str | None]:
     "top": "string?: sweater, hoodie, tee, jacket, dress, robe…", "top_color": "string?: its colour", "print": "string?: up to five letters or ♥ ★ on the front",
     "cloth": "string?: plain, pixels, stripes, dots, stars, check or flowers", "bottom": "string?: skirt, long, shorts or trousers", "bottom_color": "string?: its colour", "legs": "string?: colour of tights, or \"bare\"",
     "shoes": "string?: flats, trainers, boots or slippers", "shoes_color": "string?: their colour", "trim": "string?: colour of bows, lapels and hems",
-    "neck": "string?: scarf, bell, lanyard, bow, pendant, headphones or nothing", "neck_color": "string?: its colour", "on_head": "strings?: beret, bow, headphones, nightcap, witch, flowers, starpin, ribbons, crown… or nothing", "head_color": "string?: its colour",
-    "hair": "string?: a style", "hair_color": "string?: a new colour", "glasses": "string?: glasses, shades or none", "made": "strings?: numbers from your chest: things you made or were given, to wear over the rest; \"nothing\" takes them off",
+    "neck": "string?: scarf, bell, lanyard, bow, pendant, headphones or nothing", "neck_color": "string?: its colour", "on_head": "strings?: beret, bow (one, on top), ribbons (two bows, one on each side), headphones, nightcap, witch, flowers, starpin, crown… or nothing", "head_color": "string?: its colour",
+    "hair": "string?: a style: bob, straight, twintails, ponytail, buns, braid…", "hair_color": "string?: a new colour", "glasses": "string?: glasses, shades or none", "made": "strings?: numbers from your chest: things you made or were given, to wear over the rest; \"nothing\" takes them off",
     "costume": "string?: a costume (ghost, robot, pirate…), or a sister's name to go as her, or none to take it off", "in_hand": "string?: something to carry: broom, lantern, red balloon, flag… or nothing", "back_to_usual": "boolean?: true to wear what you came aboard in"}, group="home", label="at the wardrobe")
 async def change_clothes(ctx, back_to_usual=False, **w):
     seat, t = ctx.seat, things()
@@ -127,7 +129,8 @@ async def change_clothes(ctx, back_to_usual=False, **w):
                 if c := next((COLORS[x] for x in re.findall(r"[a-z]+", v.lower()) if x in COLORS), None): wear["heldColor"] = c
         if (v := w.get("on_head")) is not None:
             items = [one("headwear", x) for x in v if x.lower() not in ("nothing", "none", "")]
-            body["head"] = [{"item": i, **({"color": color(w["head_color"])} if w.get("head_color") else {})} for i in items[:3]]
+            dyed = [next((COLORS[c] for c in re.findall(r"[a-z]+", x.lower()) if c in COLORS), None) for x in v if x.lower() not in ("nothing", "none", "")]          # "black bows"
+            body["head"] = [{"item": i, **({"color": c} if (c := color(w["head_color"]) if w.get("head_color") else said) else {})} for i, said in list(zip(items, dyed))[:3]]
         elif v := w.get("head_color"):
             for i in body["head"]: i["color"] = color(v)
         if v := w.get("hair"): hair["style"] = one("hair", v)
@@ -149,9 +152,9 @@ def show(ark, who: str, room: str, look: list[dict]) -> None:
     ark.bus.emit("act", who, room, text=f"{'is' if len(look) == 1 else 'are' if same else 'appear,'} {mirror.dressed_up(ark, look, about=same)}."[:160])
 
 
-HAIR = {"bob": "a bob", "buns": "two buns", "ponytail": "a ponytail", "hime": "a hime cut", "braid": "a braid"}           # the others are "wild hair" and the like
+HAIR = {"bob": "a bob", "buns": "two buns", "ponytail": "a ponytail", "twintails": "twintails, one high on each side", "hime": "a hime cut", "braid": "a braid"}           # the others are "wild hair" and the like
 HATS = {"beret": "a beret", "bow": "a bow", "headphones": "headphones", "santa": "a Santa hat", "nightcap": "a nightcap", "witch": "a witch's hat", "flowers": "flowers", "starburst": "a starburst clip", "hexstar": "a six-pointed star", "starpin": "a star pin",
-        "whales": "two little whales", "flowerbow": "a bow with a flower", "knot": "a knot-shaped clip", "ribbons": "two ribbons", "captain": "a captain's cap", "goggles": "goggles", "crown": "a crown"}          # the rest have their words in things.json
+        "whales": "two little whales", "flowerbow": "a bow with a flower", "knot": "a knot-shaped clip", "ribbons": "two bows, one on each side", "captain": "a captain's cap", "goggles": "goggles", "crown": "a crown"}          # the rest have their words in things.json
 
 
 def describe(seat) -> str:

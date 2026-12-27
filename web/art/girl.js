@@ -29,7 +29,7 @@ const FREE = [undefined, 'rest', 'wave', 'point', 'cheer', 'hips'], turned = a =
 const tail = (sk, L, phase) => { if (L.tail) (L.tailKind === 'cat' ? catTail : dragonTail)(sk, L.tail, Math.sin(phase * .5)); };
 
 // How far she can reach to either side, in her own units, for whoever cuts the paper: long hair, wings, a costume, something in her hand.
-export function reach(look, item) { const [L] = disguise(look); return L.wings ? 215 : L.tail || longHair(L) || L.hair.style === 'ponytail' || ASIDE.includes(item || L.wear.held) ? 205 : look.costume ? 175 : 150; }
+export function reach(look, item) { const [L] = disguise(look); return L.wings ? 215 : L.tail || longHair(L) || ['ponytail', 'twintails'].includes(L.hair.style) || ASIDE.includes(item || L.wear.held) ? 205 : look.costume ? 175 : 150; }
 
 // pose: stand walk sit   arms: any key of ARMS   phase: animation clock in radians
 export function drawGirl(sk, L0, { pose = 'stand', arms, mood = 'calm', phase = 0, view = 'front', blink = false, talk = false, gaze, tilt, item, fish = false } = {}) {

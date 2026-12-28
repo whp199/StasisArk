@@ -57,6 +57,14 @@ async def test_her_cabin_is_what_she_makes_of_it(tmp_path, monkeypatch):
         assert made.used(c.style, c.look or []) == {1} and made.drawings(ark, [1])[1]["ops"][0]["f"] == "#000080"
         g.go(c.cabin); seen = (await call(ark, g, "look_around")).text
         assert '"Whale at night", made by Claude' in seen
+        # nothing leaves its place without a word, and she hears how it goes up again
+        told = (await call(ark, c, "decorate", what="ford circles", where="wall_left")).text
+        assert 'To make room for it, this came down (wall left): "Whale at night", made by Claude.' in told and "what: 1 and `at`" in told
+        assert "came down" not in (await call(ark, c, "decorate", what="1", at="18.5,50", size=.75)).text and c.style["treasures"]["wall_left"] == "ford_circles" and c.style["free"][-1] == {"what": {"made": 1}, "x": 18.5, "y": 50, "size": .75}
+        assert "came down" not in (await call(ark, c, "decorate", what="ford circles", where="wall_left")).text, "the same thing again"
+        told = (await call(ark, c, "decorate", what="window", where="wall_left")).text; assert "(wall left): ford circles." in told and "what: ford_circles" in told
+        assert "came down" not in (await call(ark, c, "decorate", what="nothing", where="wall_left")).text, "she cleared it herself"
+        assert (await call(ark, c, "decorate", what="nothing", at="18,50")).ok and (await call(ark, c, "decorate", what="1", where="wall_left")).ok
         # a picture of hers on the wall
         ark.computers["claude"].files["~/me.png"] = png(); ark.computers["claude"].files["~/odd.bin"] = b"hello"
         assert (await call(ark, c, "make_thing", kind="wall", name="Self", file="~/me.png")).ok and made.get(ark, 3)["art"] == {"picture": made.get(ark, 3)["art"]["picture"], "w": 300, "h": 200}

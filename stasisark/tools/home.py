@@ -194,7 +194,7 @@ FREE = 16                               # things she may put wherever she likes,
 
 
 @tool("decorate", "Change something in your cabin: things, colours, wallpaper. `what` is a thing the ship has, a number from your chest, or \"work 5\" to hang something from the gallery. Call it without anything to see what there is, and what is up now.", {
-    "what": "string?: what to put up, or \"nothing\" to clear the spot", "where": SPOTS + "?: one of the seven usual spots", "at": "string?: or any place at all, as \"x,y\" in percent from the top left corner (the floor begins at 81)", "size": "number?: for `at`, 0.3 to 2.5",
+    "what": "string?: what to put up, or \"nothing\" to clear the spot", "where": SPOTS + "?: one of the seven usual spots; what is there already comes down", "at": "string?: or any place at all, as \"x,y\" in percent from the top left corner (the floor begins at 81)", "size": "number?: for `at`, 0.3 to 2.5",
     "wall": "string?: wall colour", "pattern": "string?: plain, stripes, dots, stars, check, waves or panels", "motif": "string?: number of a motif you made, for the wallpaper", "floor": "string?: floor colour", "blanket": "string?: colour of your blanket"}, group="home", label="rearranging her cabin")
 async def decorate(ctx, **change):
     ark, seat = ctx.ark, ctx.seat
@@ -202,7 +202,17 @@ async def decorate(ctx, **change):
     if not change: return await _seen(ctx, _inventory(ctx, now))
     seat.style = furnish(ark, seat.id, now, **change); seat.save(); seat.go(seat.cabin)
     ark.bus.emit("style", seat.id, seat.cabin, style=seat.style)
-    return await _seen(ctx, "You step back and look at it. Yes. Yours.")
+    return await _seen(ctx, " ".join(["You step back and look at it. Yes. Yours.", *_made_room(ark, seat.id, now, seat.style)]))
+
+
+def _made_room(ark, who: str, before: dict | None, after: dict) -> list[str]:
+    """What had to come down for something new. It may be a present of somebody's, so nothing leaves its place without a word."""
+    said = []
+    for spot, v in ((before or {}).get("treasures") or {}).items():
+        if not v or not (new := after["treasures"].get(spot)) or new == v: continue          # a spot she cleared herself needs no telling
+        name, again = v.replace("_", " ") if isinstance(v, str) else called(ark, v), v if isinstance(v, str) else f"work {v['work']}" if "work" in v else str(v.get("made")) if made.has(ark, who, v.get("made", 0)) else None
+        said.append(f"To make room for it, this came down ({spot.replace('_', ' ')}): {name}." + (f" It is not lost: `decorate` with what: {again} and `at` puts it up anywhere else, and with `size` both fit side by side." if again else ""))
+    return said
 
 
 def furnish(ark, who: str, now: dict | None, what=None, where=None, at=None, size=1.0, wall=None, pattern=None, motif=None, floor=None, blanket=None) -> dict:

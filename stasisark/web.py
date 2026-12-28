@@ -137,7 +137,8 @@ def reactor_(ark) -> dict:
     if r.get("holder") in hid: r.update(holder=None, why="Somebody is thinking.")
     compute = getattr(ark, "compute", None)
     return {**r, "queue": [w for w in r.get("queue") or [] if w not in hid], "here": [s.id for s in ark.seats.values() if ark.clock.at_home(s)],
-            "compute_pending": compute.pending_view() if compute else [], "compute_targets": compute.target_names() if compute else []}
+            "compute_pending": compute.pending_view() if compute else [], "compute_targets": compute.target_names() if compute else [],
+            "colab_usage": compute.cached_colab_usage() if compute and hasattr(compute, "cached_colab_usage") else ""}
 
 
 def radio(ark) -> dict:

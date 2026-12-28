@@ -247,6 +247,11 @@ allow = []                         # optional domains to allow past the paste/up
 [compute]
 env = "~/venvs/ml"                 # optional read-only shared ML virtualenv mounted at /opt/gpu-env for local GPU compute jobs
 
+[compute.colab]                    # optional custom Google Colab target (also toggleable directly on the bridge after `uv tool install google-colab-cli && colab usage`)
+kind = "colab"
+gpu = "T4"                         # CPU | T4 | L4 | G4 | A100 | H100 (also acts as max tier unless `gpus = [...]` is set)
+about = "Google Colab cloud GPU"
+
 [compute.runpod]                   # optional external GPU target (SSH keys stay on the host outside every container)
 kind = "ssh"
 host = "123.45.67.89"

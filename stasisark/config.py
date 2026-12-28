@@ -31,6 +31,9 @@ DEFAULTS: dict[str, Any] = {
     "reactor_min_free_mb": 1500,        # leave at least this much of the card free
     "gpu_compute": "auto",              # auto | ask | off: may crew borrow the local GPU for compute scripts
     "gpu_job_minutes": 15,              # longest run for one local GPU compute job
+    "colab_compute": "off",             # off | ask | auto: may crew run compute jobs on Google Colab
+    "colab_gpu": "T4",                  # CPU | T4 | L4 | G4 | A100 | H100: default and highest GPU tier on Colab
+    "colab_job_minutes": 30,            # longest run for one Colab compute job
     "box_memory_gb": 6,                 # memory limit in GB per cabin computer
     "box_tmp_mb": 4096,                 # /tmp tmpfs size in MB per cabin computer
     "box_cpu_pct": 400,                 # CPU quota percentage per cabin computer
@@ -47,13 +50,16 @@ KINDS = ("openai", "lmstudio", "basalt", "openrouter")
 # The captain may change these from the bridge.
 OPEN = {"captain", "ship", "pace", "chatter", "dialogue_cap", "when_window_closes", "watches_a_day_alone", "own_turns_a_day",
         "headroom", "headroom_window", "claude_overage", "agy_paid_credits", "watch_minutes", "reactor", "reactor_min_free_mb",
-        "gpu_compute", "gpu_job_minutes", "box_memory_gb", "box_tmp_mb", "box_cpu_pct", "openrouter_daily_usd", "crew"}
+        "gpu_compute", "gpu_job_minutes", "colab_compute", "colab_gpu", "colab_job_minutes",
+        "box_memory_gb", "box_tmp_mb", "box_cpu_pct", "openrouter_daily_usd", "crew"}
 CHOICES = {
     "pace": ("calm", "easy", "lively"),
     "when_window_closes": ("sleep", "sail"),
     "reactor": ("ask", "auto", "off"),
     "headroom_window": ("tightest", "short"),
     "gpu_compute": ("auto", "ask", "off"),
+    "colab_compute": ("off", "ask", "auto"),
+    "colab_gpu": ("CPU", "T4", "L4", "G4", "A100", "H100"),
 }
 BOUNDS: dict[str, tuple[float, float]] = {
     "chatter": (0, 1),
@@ -63,6 +69,7 @@ BOUNDS: dict[str, tuple[float, float]] = {
     "dialogue_cap": (1, 200),
     "reactor_min_free_mb": (0, 65536),
     "gpu_job_minutes": (1, 240),
+    "colab_job_minutes": (1, 240),
     "box_memory_gb": (1, 256),
     "box_tmp_mb": (256, 65536),
     "box_cpu_pct": (50, 12800),

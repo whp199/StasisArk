@@ -1,13 +1,18 @@
-"""Shared GPU compute for the crew: isolated local shifts coordinated with the reactor, and optional remote targets.
+"""Shared GPU compute for the crew: isolated local shifts coordinated with the reactor, Google Colab cloud GPUs, and optional SSH targets.
 
 Local GPU jobs take their turn through `Reactor.compute_shift`, unload any Ark-loaded local model
 cleanly while running, run inside a networkless bubblewrap container that sees only the GPU devices,
 her home, `/ark/shared` and an optional read-only ML venv, and stop at once when the captain asks
 for the card back.
 
-Optional remote targets (such as a RunPod SSH host) are configured by the captain under
-`[compute.<name>]` in `ark.toml`. Keys and connection details stay on the host outside every container,
-and private diary/notes files are never synced off the ship.
+Google Colab (`kind = "colab"`, or enabled directly on the bridge via `colab_compute`) runs through
+Google's official `google-colab-cli` (`colab`) on the host with isolated session state (`--config`),
+never exposes host OAuth credentials inside any crew container, never touches the local GPU, and
+always tears down its remote VM in `finally` so compute units are not leaked.
+
+Optional SSH targets (such as a RunPod host) are configured by the captain under `[compute.<name>]`
+in `ark.toml`. Keys stay on the host outside every container, and private diary/notes files are
+never synced off the ship.
 """
 
 from __future__ import annotations
@@ -22,33 +27,70 @@ import secrets
 import shlex
 import shutil
 import signal
+import tarfile
 import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import boxd, memory, words
+from . import boxd, memory
 from .box import ETC, _bus, _paper, _why_not, elsewhere, has, limits, plain
 from .browser import ComputerError
 from .reactor import ReactorBusy
 
 log = logging.getLogger("ark.compute")
 
-APPROVE_WAIT = 300                      # seconds to wait for a captain approval click when gpu_compute = "ask"
+APPROVE_WAIT = 300                      # seconds to wait for a captain approval click when mode = "ask"
 MAX_OUTPUT = 60_000                     # bytes kept from a compute job's stdout/stderr
+MAX_UPLOAD = 64 << 20                   # bytes max for a synced project tarball uploaded to Colab
+MAX_DOWNLOAD = 256 << 20                # bytes max extracted back from Colab into a crew folder
+USAGE_TTL = 120                         # seconds to cache `colab usage` output
 SSH_OPTS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3")
+COLAB_GPU_ORDER = ("CPU", "T4", "L4", "G4", "A100", "H100")
+COLAB_GPUS = frozenset(COLAB_GPU_ORDER[1:])
+COLAB_TPUS = frozenset(("V5E1", "V6E1"))
+SYNC_SKIP = frozenset({".git", "__pycache__", ".venv", "venv", "node_modules", ".mypy_cache", ".pytest_cache", ".ruff_cache"})
+
+_COLAB_DRIVER = """import os, subprocess, sys
+os.makedirs("/content/work", exist_ok=True)
+if os.path.exists("/content/_ark_in.tar.gz"):
+    subprocess.run(["tar", "-xzf", "/content/_ark_in.tar.gz", "-C", "/content/work"], check=True)
+    os.remove("/content/_ark_in.tar.gz")
+r = subprocess.run(["bash", "/content/_ark_run.sh"], cwd="/content/work")
+sys.exit(r.returncode)
+"""
+
+_COLAB_PACK = """import os, sys, tarfile
+skip = {".git", "__pycache__", ".venv", "venv", "node_modules", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
+root, out, limit, total = "/content/work", "/content/_ark_out.tar.gz", 256 << 20, 0
+with tarfile.open(out, "w:gz") as tf:
+    for base, dirs, files in os.walk(root):
+        dirs[:] = [d for d in sorted(dirs) if d not in skip]
+        for f in sorted(files):
+            p = os.path.join(base, f)
+            if os.path.islink(p) or not os.path.isfile(p): continue
+            sz = os.path.getsize(p)
+            if total + sz > limit: continue
+            total += sz
+            tf.add(p, arcname=os.path.relpath(p, root))
+"""
 
 
 @dataclass(slots=True)
 class RemoteTarget:
     name: str
-    kind: str                           # ssh
+    kind: str                           # ssh | colab
     host: str = ""
     user: str = "root"
     port: int = 22
     key_file: str = ""
     dir: str = "/workspace/ark"
+    gpu: str = "T4"
+    tpu: str = ""
+    gpus: tuple[str, ...] = ()
+    high_mem: bool = False
+    auth: str = "oauth2"
     about: str = ""
     ask: bool = False
 
@@ -64,22 +106,85 @@ class PendingJob:
     decision: asyncio.Future = field(default_factory=lambda: asyncio.get_running_loop().create_future())
 
 
-def _parse_targets(raw: Any) -> tuple[str, dict[str, RemoteTarget]]:
-    """Read `[compute]` from config: optional shared read-only `env`, and any `[compute.<name>]` remotes."""
-    if not isinstance(raw, dict): return "", {}
-    env_path = str(raw.get("env") or "").strip()
+def _find_colab() -> str | None:
+    """Locate Google's `colab` CLI, including ~/.local/bin where `uv tool install` places it."""
+    path = os.pathsep.join(filter(None, (os.environ.get("PATH", os.defpath), str(Path.home() / ".local" / "bin"))))
+    return shutil.which("colab", path=path)
+
+
+def _colab_env() -> dict[str, str]:
+    path = os.pathsep.join(filter(None, (os.environ.get("PATH", os.defpath), str(Path.home() / ".local" / "bin"))))
+    return {**os.environ, "PATH": path, "NO_COLOR": "1"}
+
+
+def _parse_targets(raw: Any, cfg: Any = None) -> tuple[str, dict[str, RemoteTarget]]:
+    """Read `[compute]` from config plus the Bridge-managed `colab` target when `colab_compute != 'off'`."""
+    env_path = str(raw.get("env") or "").strip() if isinstance(raw, dict) else ""
     targets: dict[str, RemoteTarget] = {}
-    for k, v in raw.items():
-        if not isinstance(v, dict): continue
-        kind = str(v.get("kind") or "ssh").lower()
-        if kind == "ssh" and isinstance(v.get("host"), str) and v["host"].strip():
-            targets[k] = RemoteTarget(
-                name=k, kind="ssh", host=v["host"].strip(), user=str(v.get("user") or "root").strip(),
-                port=int(v.get("port") or 22), key_file=str(v.get("key_file") or "").strip(),
-                dir=str(v.get("dir") or "/workspace/ark").strip() or "/workspace/ark",
-                about=str(v.get("about") or "").strip(), ask=bool(v.get("ask", False)),
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if not isinstance(v, dict): continue
+            kind = str(v.get("kind") or "ssh").lower()
+            if kind == "ssh" and isinstance(v.get("host"), str) and v["host"].strip():
+                targets[k] = RemoteTarget(
+                    name=k, kind="ssh", host=v["host"].strip(), user=str(v.get("user") or "root").strip(),
+                    port=int(v.get("port") or 22), key_file=str(v.get("key_file") or "").strip(),
+                    dir=str(v.get("dir") or "/workspace/ark").strip() or "/workspace/ark",
+                    about=str(v.get("about") or "").strip(), ask=bool(v.get("ask", False)),
+                )
+            elif kind == "colab":
+                gpu = str(v.get("gpu") or (cfg.get("colab_gpu", "T4") if cfg else "T4")).strip().upper()
+                tpu = str(v.get("tpu") or "").strip().upper()
+                gpus = tuple(str(x).strip().upper() for x in (v.get("gpus") or ()) if str(x).strip())
+                auth = str(v.get("auth") or "oauth2").strip().lower()
+                if auth not in ("oauth2", "adc"): auth = "oauth2"
+                targets[k] = RemoteTarget(
+                    name=k, kind="colab", gpu=gpu if gpu in COLAB_GPU_ORDER else "T4",
+                    tpu=tpu if tpu in COLAB_TPUS else "", gpus=gpus,
+                    high_mem=bool(v.get("high_mem", False)), auth=auth,
+                    about=str(v.get("about") or f"Google Colab cloud GPU ({tpu or gpu})").strip(),
+                    ask=bool(v.get("ask", False)),
+                )
+    if cfg and "colab" not in targets:
+        mode = str(cfg.get("colab_compute") or "off").lower()
+        if mode in ("auto", "ask"):
+            gpu = str(cfg.get("colab_gpu") or "T4").strip().upper()
+            if gpu not in COLAB_GPU_ORDER: gpu = "T4"
+            targets["colab"] = RemoteTarget(
+                name="colab", kind="colab", gpu=gpu,
+                about=f"Google Colab cloud GPU (default & max: {gpu}, zero conflict with local crew)",
+                ask=(mode == "ask"),
             )
     return env_path, targets
+
+
+def _select_colab_accel(target: RemoteTarget, requested: str = "") -> tuple[str, str]:
+    """Validate and select a Colab accelerator strictly against allowed tiers (preventing silent A100 fallback)."""
+    if target.tpu and not requested.strip():
+        return "tpu", target.tpu
+    if target.gpus:
+        allowed = tuple(dict.fromkeys(["CPU", *(g for g in target.gpus if g in COLAB_GPUS or g in COLAB_TPUS)]))
+    else:
+        idx = COLAB_GPU_ORDER.index(target.gpu) if target.gpu in COLAB_GPU_ORDER else 1
+        allowed = COLAB_GPU_ORDER[:idx + 1]
+    want = requested.strip().upper() or target.gpu or "CPU"
+    if want in COLAB_TPUS and (want == target.tpu or want in allowed):
+        return "tpu", want
+    if want not in allowed:
+        raise ComputerError(f"Accelerator {requested!r} is not allowed on {target.name}. Allowed: {', '.join(allowed)}.")
+    return ("cpu", "") if want == "CPU" else ("gpu", want)
+
+
+def _parse_colab_usage(text: str) -> str:
+    """Distill `colab usage` output into one short line."""
+    bal = re.search(r"Current balance:\s*([^\n]+)", text, re.I)
+    rate = re.search(r"Usage rate:\s*([^\n]+)", text, re.I)
+    active = re.search(r"Active assignments:\s*(\d+)", text, re.I)
+    if not bal: return ""
+    bits = [bal[1].strip()]
+    if rate: bits.append(rate[1].strip())
+    if active: bits.append(f"{active[1]} active")
+    return f"{bits[0]} ({', '.join(bits[1:])})" if len(bits) > 1 else bits[0]
 
 
 def _nvidia_devices() -> list[str]:
@@ -104,12 +209,47 @@ class Compute:
         self._pending: dict[int, PendingJob] = {}
         self._next_id = 0
         self._running: set[asyncio.subprocess.Process] = set()
+        self._active_colab: dict[str, tuple[str, list[str], str]] = {}
+        self._colab_usage_cache: tuple[float, str] = (0.0, "")
 
     def _spec(self) -> tuple[str, dict[str, RemoteTarget]]:
-        return _parse_targets(self.ark.config.get("compute"))
+        return _parse_targets(self.ark.config.get("compute"), self.ark.config)
 
     def target_names(self) -> list[str]:
         return list(self._spec()[1])
+
+    def default_where(self) -> str:
+        _, targets = self._spec()
+        if self.ark.config.get("gpu_compute", "auto") == "off" and "colab" in targets:
+            return "colab"
+        return "local"
+
+    def cached_colab_usage(self) -> str:
+        """Non-blocking cached Colab balance string for the Bridge reactor panel."""
+        _, targets = self._spec()
+        if not any(t.kind == "colab" for t in targets.values()): return ""
+        at, text = self._colab_usage_cache
+        if time.monotonic() - at > USAGE_TTL:
+            with contextlib.suppress(RuntimeError):
+                asyncio.get_running_loop().create_task(self.colab_usage())
+        return text
+
+    async def colab_usage(self, auth: str = "oauth2") -> str:
+        """Fetch and cache `colab usage` balance when a Colab target is active."""
+        at, cached = self._colab_usage_cache
+        if cached and time.monotonic() - at < USAGE_TTL: return cached
+        colab = _find_colab()
+        if not colab: return ""
+        try:
+            args = [colab, *(["--auth", auth] if auth != "oauth2" else []), "usage"]
+            p = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=_colab_env())
+            out, _ = await asyncio.wait_for(p.communicate(), 10)
+            parsed = _parse_colab_usage(out.decode("utf-8", "replace")) if p.returncode == 0 else ""
+            self._colab_usage_cache = (time.monotonic(), parsed)
+            return parsed
+        except (OSError, TimeoutError):
+            self._colab_usage_cache = (time.monotonic(), "")
+            return ""
 
     def pending_view(self) -> list[dict[str, Any]]:
         return [{"id": p.id, "who": p.who, "where": p.where, "command": p.command[:240], "minutes": p.minutes, "ts": p.ts}
@@ -127,8 +267,11 @@ class Compute:
         self._pending.clear()
         for proc in list(self._running):
             await _kill_proc(proc)
+        for session, (colab, base_args, _) in list(self._active_colab.items()):
+            await _colab_stop(colab, base_args, session)
+            self._active_colab.pop(session, None)
 
-    def status_text(self) -> str:
+    def status_text(self, colab_bal: str = "") -> str:
         """Human-readable summary of available GPU compute for a crew member."""
         mode = self.ark.config.get("gpu_compute", "auto")
         max_min = int(self.ark.config.get("gpu_job_minutes", 15))
@@ -138,38 +281,63 @@ class Compute:
         card = f"{r.get('free_mb', 0) / 1024:.1f} GB free of {r.get('total_mb', 0) / 1024:.1f} GB" if r.get("total_mb") else "card status not visible"
         how = {"auto": "available when the reactor is started", "ask": "available with captain approval on the bridge", "off": "switched off on the bridge"}.get(mode, mode)
         lines.append(f"Local GPU (`where: local`): {how} (up to {max_min} minutes per job; {card}; reactor is {'started' if r.get('open') or r.get('mode') == 'auto' else 'cold'}).")
-        if env_path and Path(env_path).expanduser().is_dir():
-            lines.append("A shared read-only ML environment is mounted at /opt/gpu-env (on PATH).")
-        else:
-            lines.append("Local GPU jobs have your home folder (~), /ark/shared, and CUDA devices, with no internet; install packages into a venv in your cabin `shell` first.")
+        if mode != "off":
+            if env_path and Path(env_path).expanduser().is_dir():
+                lines.append("A shared read-only ML environment is mounted at /opt/gpu-env (on PATH).")
+            else:
+                lines.append("Local GPU jobs have your home folder (~), /ark/shared, and CUDA devices, with no internet; install packages into a venv in your cabin `shell` first.")
         if targets:
-            lines.append("External compute targets:")
+            lines.append("Cloud / external compute targets (zero conflict with local crew):")
             for t in targets.values():
-                lines.append(f"- `{t.name}` ({t.kind}): {t.about or t.host}")
+                if t.kind == "colab":
+                    bal = f" — balance: {colab_bal}" if colab_bal else ""
+                    ask = " [requires captain approval]" if t.ask else ""
+                    lines.append(f"- `{t.name}` (Google Colab): {t.about}{bal}{ask}. Pass `folder` (e.g. ~/my_project) to sync files out and results back.")
+                else:
+                    lines.append(f"- `{t.name}` ({t.kind}): {t.about or t.host}")
         else:
-            lines.append("No external GPU targets (like a RunPod) are configured yet. If a project needs one, ask the captain in a letter or put a wish in the suggestion box.")
+            lines.append("No cloud/external GPU targets (Google Colab or RunPod) are enabled yet. The captain can enable Google Colab on the bridge or configure a target in ark.toml.")
         return "\n".join(lines)
 
-    async def run(self, seat, command: str, *, where: str = "local", minutes: int | None = None, folder: str = "") -> str:
-        """Run a GPU compute command on the local card or a configured remote target."""
+    async def status_text_async(self) -> str:
+        _, targets = self._spec()
+        colab_t = next((t for t in targets.values() if t.kind == "colab"), None)
+        bal = await self.colab_usage(colab_t.auth) if colab_t else ""
+        return self.status_text(bal)
+
+    async def run(self, seat, command: str, *, where: str = "", minutes: int | None = None, folder: str = "", gpu: str = "") -> str:
+        """Run a GPU compute command on the local card, Google Colab, or a configured SSH target."""
         command = command.replace("\0", "").strip()
         if not command: raise ComputerError("Say what command to run.")
         if len(command.encode()) > 100_000: raise ComputerError("That command is too long. Write it to a script file first, then run the file.")
-        max_min = max(1, int(self.ark.config.get("gpu_job_minutes", 15)))
-        want_min = max(1, min(int(minutes or max_min), max_min if where == "local" else 240))
         env_path, targets = self._spec()
-        where = (where or "local").strip()
+        where = (where or "").strip() or self.default_where()
 
         if where == "local":
+            max_min = max(1, int(self.ark.config.get("gpu_job_minutes", 15)))
+            want_min = max(1, min(int(minutes or max_min), max_min))
             mode = self.ark.config.get("gpu_compute", "auto")
-            if mode == "off": raise ComputerError("Local GPU compute is switched off in the bridge settings. Ask the captain if you would like to borrow the card.")
+            if mode == "off":
+                hint = f" Use `where: {next(iter(targets))}` instead." if targets else " Ask the captain if you would like to borrow the card."
+                raise ComputerError(f"Local GPU compute is switched off in the bridge settings.{hint}")
             if mode == "ask": await self._ask_captain(seat, where, command, want_min)
             return await self._run_local(seat, command, want_min, env_path)
 
         target = targets.get(where)
         if not target:
             known = ", ".join(["local", *targets])
-            raise ComputerError(f"There is no compute target called {where}. Available: {known}. For a new remote GPU (like a RunPod), ask the captain.")
+            raise ComputerError(f"There is no compute target called {where}. Available: {known}. Ask the captain to enable Google Colab on the bridge or configure a remote target.")
+
+        if target.kind == "colab":
+            max_min = max(1, int(self.ark.config.get("colab_job_minutes", 30)))
+            want_min = max(1, min(int(minutes or max_min), max_min))
+            accel_kind, accel_val = _select_colab_accel(target, gpu)
+            if target.ask:
+                await self._ask_captain(seat, f"{where} ({accel_val or 'CPU'})", command, want_min)
+            return await self._run_colab(seat, target, command, want_min, folder, accel_kind, accel_val)
+
+        max_min = 240
+        want_min = max(1, min(int(minutes or int(self.ark.config.get("gpu_job_minutes", 15))), max_min))
         if target.ask or self.ark.config.get("gpu_compute") == "ask":
             await self._ask_captain(seat, where, command, want_min)
         return await self._run_ssh(seat, target, command, want_min, folder)
@@ -188,6 +356,125 @@ class Compute:
             self._pending.pop(job.id, None)
         if not ok:
             raise ComputerError("The captain declined that GPU request for now.")
+
+    # ---- Google Colab cloud GPU -------------------------------------------------
+    async def _run_colab(self, seat, target: RemoteTarget, command: str, minutes: int, folder: str, accel_kind: str, accel_val: str) -> str:
+        colab = _find_colab()
+        if not colab:
+            raise ComputerError("Google Colab CLI (`colab`) is not installed on the host. The captain can install it with `uv tool install google-colab-cli`.")
+        local_dir = _resolve_project_dir(seat, self.ark.paths.shared, folder) if folder else None
+        session = f"ark-{seat.id}-{secrets.token_hex(4)}"
+        env = _colab_env()
+        began = time.monotonic()
+
+        with tempfile.TemporaryDirectory(prefix="ark-colab-") as tmp:
+            tmp_path = Path(tmp)
+            cfg_file = tmp_path / "sessions.json"
+            base_args = ["--config", str(cfg_file), *(["--auth", target.auth] if target.auth != "oauth2" else [])]
+
+            # 1. Provision isolated remote Colab VM
+            new_args = [colab, *base_args, "new", "-s", session]
+            if accel_kind == "gpu": new_args += ["--gpu", accel_val]
+            elif accel_kind == "tpu": new_args += ["--tpu", accel_val]
+            if target.high_mem: new_args.append("--high-mem")
+            code, out = await self._run_colab_step(new_args, timeout=120, env=env)
+            if code != 0:
+                msg = plain(out).strip()[-500:] or f"exit code {code}"
+                raise ComputerError(f"Could not start a Google Colab runtime ({accel_val or 'CPU'}): {msg}")
+
+            self._active_colab[session] = (colab, base_args, target.auth)
+            timed_out = False
+            exec_code: int | None = 0
+            exec_out = b""
+            pull_note = ""
+            try:
+                # 2. Upload project folder tarball (if requested)
+                if local_dir:
+                    in_tar = tmp_path / "in.tar.gz"
+                    await asyncio.to_thread(_pack_folder, local_dir, in_tar, MAX_UPLOAD)
+                    uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(in_tar), "/content/_ark_in.tar.gz"], timeout=120, env=env)
+                    if uc != 0:
+                        raise ComputerError(f"Could not upload project folder to Colab: {plain(uo).strip()[-300:]}")
+
+                # 3. Upload shell script and execute via driver (exact exit-code propagation, no IPython escaping bugs)
+                run_sh = tmp_path / "run.sh"
+                run_sh.write_text(command + "\n", encoding="utf-8")
+                uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(run_sh), "/content/_ark_run.sh"], timeout=60, env=env)
+                if uc != 0:
+                    raise ComputerError(f"Could not upload command script to Colab: {plain(uo).strip()[-300:]}")
+
+                driver = tmp_path / "driver.py"
+                driver.write_text(_COLAB_DRIVER, encoding="utf-8")
+                exec_args = [colab, *base_args, "exec", "-s", session, "--timeout", str(minutes * 60), "-f", str(driver)]
+                exec_code, exec_out, timed_out = await self._run_colab_exec(exec_args, timeout=minutes * 60 + 30, env=env)
+
+                # 4. Pack and download outputs back into her project folder
+                if local_dir and not timed_out:
+                    pack_py = tmp_path / "pack.py"
+                    pack_py.write_text(_COLAB_PACK, encoding="utf-8")
+                    pc, po = await self._run_colab_step([colab, *base_args, "exec", "-s", session, "--timeout", "120", "-f", str(pack_py)], timeout=130, env=env)
+                    if pc == 0:
+                        out_tar = tmp_path / "out.tar.gz"
+                        dc, do = await self._run_colab_step([colab, *base_args, "download", "-s", session, "/content/_ark_out.tar.gz", str(out_tar)], timeout=180, env=env)
+                        if dc == 0 and out_tar.is_file():
+                            await asyncio.to_thread(_unpack_folder, out_tar, local_dir, MAX_DOWNLOAD)
+                        else:
+                            pull_note = f"\n(Downloading outputs from Colab failed: {plain(do).strip()[-200:]})"
+                    else:
+                        pull_note = f"\n(Packing outputs on Colab failed: {plain(po).strip()[-200:]})"
+            finally:
+                # 5. ALWAYS release the Colab VM so compute units are never left burning
+                self._active_colab.pop(session, None)
+                self._colab_usage_cache = (0.0, "")
+                await _colab_stop(colab, base_args, session)
+
+        elapsed = time.monotonic() - began
+        text = plain(exec_out).rstrip()
+        label = f"Google Colab {accel_val or 'CPU'}"
+        if timed_out:
+            return "\n".join(x for x in (text, f"(stopped after {minutes} minutes on {label}; runtime released)") if x)
+        tail = f"(exit code {exec_code}, {elapsed:.1f}s on {label}; runtime released)" if exec_code else f"(finished in {elapsed:.1f}s on {label}; runtime released)"
+        return "\n".join(x for x in (text or "(no output)", tail) if x) + pull_note
+
+    async def _run_colab_step(self, argv: list[str], *, timeout: float, env: dict[str, str]) -> tuple[int, bytes]:
+        p = await asyncio.create_subprocess_exec(
+            *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            env=env, start_new_session=True,
+        )
+        self._running.add(p)
+        cap = _Cap(MAX_OUTPUT)
+        try:
+            await asyncio.wait_for(cap.read(p.stdout), timeout)
+            await asyncio.wait_for(p.wait(), 10)
+            return p.returncode or 0, cap.bytes()
+        except TimeoutError:
+            await _kill_proc(p)
+            return 124, cap.bytes() + b"\n(timed out)"
+        except asyncio.CancelledError:
+            await _kill_proc(p)
+            raise
+        finally:
+            self._running.discard(p)
+
+    async def _run_colab_exec(self, argv: list[str], *, timeout: float, env: dict[str, str]) -> tuple[int | None, bytes, bool]:
+        p = await asyncio.create_subprocess_exec(
+            *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+            env=env, start_new_session=True,
+        )
+        self._running.add(p)
+        cap, timed_out = _Cap(MAX_OUTPUT), False
+        try:
+            await asyncio.wait_for(cap.read(p.stdout), timeout)
+            await asyncio.wait_for(p.wait(), 10)
+        except TimeoutError:
+            timed_out = True
+            await _kill_proc(p)
+        except asyncio.CancelledError:
+            await _kill_proc(p)
+            raise
+        finally:
+            self._running.discard(p)
+        return p.returncode, cap.bytes(), timed_out
 
     # ---- local GPU shift --------------------------------------------------------
     async def _run_local(self, seat, command: str, minutes: int, env_path: str) -> str:
@@ -358,6 +645,58 @@ class Compute:
             return "\n".join(x for x in (text, f"(stopped after {minutes} minutes on {target.name})") if x)
         tail = f"(exit code {p.returncode}, {elapsed:.1f}s on {target.name})" if p.returncode else f"(finished in {elapsed:.1f}s on {target.name})"
         return "\n".join(x for x in (text or "(no output)", tail) if x) + pull_note
+
+
+async def _colab_stop(colab: str, base_args: list[str], session: str) -> None:
+    """Release a Colab VM unconditionally, ignoring errors if it already ended."""
+    with contextlib.suppress(OSError, TimeoutError):
+        p = await asyncio.create_subprocess_exec(
+            colab, *base_args, "stop", "-s", session,
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+            env=_colab_env(), start_new_session=True,
+        )
+        try: await asyncio.wait_for(p.wait(), 30)
+        except TimeoutError: await _kill_proc(p)
+
+
+def _pack_folder(local_dir: Path, dest_tar: Path, limit: int) -> None:
+    """Pack a project subfolder into a tarball, skipping caches, symlinks, and private diary/notes files."""
+    total = 0
+    with tarfile.open(dest_tar, "w:gz") as tf:
+        for base, dirs, files in os.walk(local_dir, followlinks=False):
+            dirs[:] = [d for d in sorted(dirs) if d not in SYNC_SKIP and not memory.HERS.fullmatch(d)]
+            for f in sorted(files):
+                if memory.HERS.fullmatch(f): continue
+                p = Path(base) / f
+                if p.is_symlink() or not p.is_file(): continue
+                sz = p.stat().st_size
+                if total + sz > limit:
+                    raise ComputerError(f"That project folder is larger than {limit >> 20} MB to upload. Leave out large data files or caches.")
+                total += sz
+                tf.add(p, arcname=str(p.relative_to(local_dir)))
+
+
+def _unpack_folder(src_tar: Path, local_dir: Path, limit: int) -> None:
+    """Extract only safe regular files from a remote tarball into `local_dir` (no path traversal, symlinks, or oversized dumps)."""
+    root = local_dir.resolve()
+    total = 0
+    with tarfile.open(src_tar, "r:*") as tf:
+        for m in tf.getmembers():
+            if not m.isfile(): continue
+            parts = Path(m.name).parts
+            if not parts or m.name.startswith("/") or ".." in parts or any(p in SYNC_SKIP for p in parts): continue
+            if m.size < 0 or total + m.size > limit: continue
+            dest = (root / m.name).resolve()
+            if not dest.is_relative_to(root) or dest == root: continue
+            if any(p.is_symlink() for p in (dest, *dest.parents) if p != root and p.is_relative_to(root)): continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            src = tf.extractfile(m)
+            if not src: continue
+            with src, open(dest, "wb") as out:
+                while chunk := src.read(65536):
+                    total += len(chunk)
+                    if total > limit: break
+                    out.write(chunk)
 
 
 def _resolve_project_dir(seat, shared: Path | None, folder: str) -> Path:

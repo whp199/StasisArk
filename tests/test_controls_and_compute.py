@@ -394,3 +394,133 @@ async def test_local_gpu_bwrap_container_isolation_and_env(tmp_path):
     if os.path.exists("/dev/nvidiactl"):
         assert "HAS_NVIDIA" in out, out
 
+
+# ---- Google Colab cloud GPU compute ----------------------------------------------------------
+def test_colab_config_accel_tiers_and_usage_parser():
+    good = {"colab_compute": "auto", "colab_gpu": "L4", "colab_job_minutes": 45}
+    assert fit(good) == good
+    assert fit({"colab_compute": "always", "colab_gpu": "RTX5090", "colab_job_minutes": 0}) == {}
+
+    # Tier capping prevents silent A100 fallback or overspending
+    t = compute.RemoteTarget("colab", "colab", gpu="L4")
+    assert compute._select_colab_accel(t, "") == ("gpu", "L4")
+    assert compute._select_colab_accel(t, "t4") == ("gpu", "T4")
+    assert compute._select_colab_accel(t, "cpu") == ("cpu", "")
+    for bad in ("A100", "H100", "BOGUS"):
+        with pytest.raises(compute.ComputerError, match="not allowed"):
+            compute._select_colab_accel(t, bad)
+
+    # Explicit gpus allowlist and TPU
+    t2 = compute.RemoteTarget("colab-tpu", "colab", gpu="T4", tpu="V5E1")
+    assert compute._select_colab_accel(t2, "") == ("tpu", "V5E1")
+
+    # Usage output parser
+    raw = "Current balance: 1000.00 compute units\nUsage rate: 0.00/hr\nActive assignments: 0\n"
+    assert compute._parse_colab_usage(raw) == "1000.00 compute units (0.00/hr, 0 active)"
+
+
+def test_colab_tar_pack_and_safe_unpack(tmp_path):
+    import tarfile
+    src = tmp_path / "proj"; src.mkdir()
+    (src / "train.py").write_text("print('ok')\n")
+    (src / "sub").mkdir(); (src / "sub" / "cfg.json").write_text("{}")
+    (src / ".git").mkdir(); (src / ".git" / "config").write_text("secret")
+    (src / "notes.md").write_text("private note")
+    (src / "link").symlink_to("/etc/passwd")
+
+    tar_path = tmp_path / "in.tar.gz"
+    compute._pack_folder(src, tar_path, 1 << 20)
+    with tarfile.open(tar_path, "r:gz") as tf:
+        names = sorted(tf.getnames())
+    assert names == ["sub/cfg.json", "train.py"]
+
+    # Safe unpack ignores path traversal and symlinks
+    evil = tmp_path / "evil.tar.gz"
+    with tarfile.open(evil, "w:gz") as tf:
+        good_f = tmp_path / "good.txt"; good_f.write_text("artifact")
+        tf.add(good_f, arcname="out/result.txt")
+        bad_info = tarfile.TarInfo("../escape.txt"); bad_info.size = 4
+        import io
+        tf.addfile(bad_info, io.BytesIO(b"nope"))
+        sym_info = tarfile.TarInfo("out/sym"); sym_info.type = tarfile.SYMTYPE; sym_info.linkname = "/etc/passwd"
+        tf.addfile(sym_info)
+
+    dst = tmp_path / "dst"; dst.mkdir()
+    compute._unpack_folder(evil, dst, 1 << 20)
+    assert (dst / "out" / "result.txt").read_text() == "artifact"
+    assert not (tmp_path / "escape.txt").exists() and not (dst / "out" / "sym").exists()
+
+
+async def test_colab_full_lifecycle_and_guaranteed_stop(gpu_ship, tmp_path, monkeypatch):
+    import sys, tarfile
+    ship_ = gpu_ship
+    dipsy = ship_.seats["dipsy"]
+    proj = dipsy.home / "ml_lab"; proj.mkdir(parents=True)
+    (proj / "train.py").write_text("print('training')\n")
+
+    # Fake `colab` executable that records every invocation and simulates upload/exec/download/stop
+    log_file = tmp_path / "colab_calls.jsonl"
+    out_tar_src = tmp_path / "remote_out.tar.gz"
+    artifact = tmp_path / "weights.txt"; artifact.write_text("loss=0.01")
+    with tarfile.open(out_tar_src, "w:gz") as tf:
+        tf.add(artifact, arcname="weights.txt")
+
+    fake_colab = tmp_path / "fake_colab.py"
+    fake_colab.write_text(f"""#!{sys.executable}
+import json, shutil, sys
+args = sys.argv[1:]
+with open({str(log_file)!r}, "a") as f: f.write(json.dumps(args) + "\\n")
+# strip global --config <path>
+i = 0
+while i < len(args) and args[i].startswith("--"):
+    i += 2
+cmd = args[i] if i < len(args) else ""
+if cmd == "usage":
+    print("Current balance: 1000.00 compute units\\nUsage rate: 0.00/hr\\nActive assignments: 0")
+elif cmd == "new":
+    print("Session started")
+elif cmd == "upload":
+    print("Uploaded")
+elif cmd == "exec":
+    if "FAIL_NOW" in open(args[-1]).read():
+        print("boom"); sys.exit(2)
+    print("Epoch 1 loss=0.01")
+elif cmd == "download":
+    shutil.copyfile({str(out_tar_src)!r}, args[-1])
+elif cmd == "stop":
+    print("Stopped")
+""")
+    fake_colab.chmod(0o755)
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fake_colab))
+
+    # Disable local GPU compute and enable Colab on Bridge -> omitting `where` auto-routes to colab!
+    ship_.config.values["gpu_compute"] = "off"
+    ship_.config.values["colab_compute"] = "auto"
+    ship_.config.values["colab_gpu"] = "L4"
+    assert ship_.compute.default_where() == "colab"
+    assert "colab" in web.reactor_(ship_)["compute_targets"]
+
+    status = await ship_.compute.status_text_async()
+    assert "1000.00 compute units" in status and "Google Colab" in status
+
+    out = await ship_.compute.run(dipsy, "python3 train.py", folder="~/ml_lab", gpu="T4")
+    assert "Epoch 1 loss=0.01" in out and "Google Colab T4" in out and "runtime released" in out
+    assert (proj / "weights.txt").read_text() == "loss=0.01"
+
+    calls = [json.loads(line) for line in log_file.read_text().splitlines()]
+    verbs = [[a for a in c if not a.startswith("-") and not a.endswith(".json")][0] for c in calls]
+    assert "new" in verbs and "upload" in verbs and "exec" in verbs and "download" in verbs and verbs[-1] == "stop"
+    new_call = next(c for c in calls if "new" in c)
+    assert "--config" in new_call and "--gpu" in new_call and "T4" in new_call
+
+    # Bridge approval mode for Colab (`colab_compute = "ask"`)
+    ship_.config.values["colab_compute"] = "ask"
+    task = asyncio.create_task(ship_.compute.run(dipsy, "nvidia-smi", where="colab"))
+    await asyncio.sleep(.05)
+    pending = web.reactor_(ship_)["compute_pending"]
+    assert len(pending) == 1 and "colab" in pending[0]["where"]
+    await web.VERBS["reactor"](ship_, do="decline_job", id=pending[0]["id"])
+    with pytest.raises(compute.ComputerError, match="declined"):
+        await task
+
+

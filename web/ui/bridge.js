@@ -37,8 +37,9 @@ function reactor(app, changed) {
         h('div.row', null, act('Allow', 'approve_job', { id: j.id }, 'GPU job approved.'), act('Decline', 'decline_job', { id: j.id }, 'GPU job declined.')))));
     }
     const targets = R.compute_targets || [];
-    remotes.hidden = !targets.length;
-    if (targets.length) remotes.textContent = `External compute configured: ${targets.join(', ')}.`;
+    const colabInfo = R.colab_usage ? ` · Colab: ${R.colab_usage}` : '';
+    remotes.hidden = !targets.length && !colabInfo;
+    if (!remotes.hidden) remotes.textContent = `${targets.length ? `External compute: ${targets.join(', ')}` : ''}${colabInfo}`.replace(/^ · /, '');
     for (const g of here) { const s = ship.seat(g.id), mood = ['awake', 'resting'].includes(s.state) ? s.mood : 'sleep'; g.line.textContent = doing(ship, s); if (g.mood !== mood) { g.mood = mood; g.face.replaceChildren(portrait({ ...s, mood }, 40)); } }
   };
   const button = (label, what, said) => act(label, what, {}, said);
@@ -71,7 +72,10 @@ export function bridge(app, o) {
       h('details', null, h('summary', null, 'Fine tuning'), h('div.form', null,
         h('label', null, 'May the ship load minds on your card', pick(app, 'reactor', { ask: 'when I start the reactor', auto: 'whenever there is room', off: 'never' })),
         h('label', null, 'May crew borrow the card for compute', pick(app, 'gpu_compute', { auto: 'when the reactor is started', ask: 'ask me each time', off: 'never' })),
-        h('label', null, 'Longest GPU compute job (minutes)', field('gpu_job_minutes', { type: 'number', min: 1, max: 240 })),
+        h('label', null, 'Longest local GPU job (minutes)', field('gpu_job_minutes', { type: 'number', min: 1, max: 240 })),
+        h('label', null, 'Google Colab cloud GPU', pick(app, 'colab_compute', { off: 'never', ask: 'ask me each time', auto: 'allow crew to run jobs' })),
+        h('label', null, 'Google Colab GPU tier (default & max)', pick(app, 'colab_gpu', { T4: 'T4 (cheapest)', L4: 'L4', G4: 'G4', A100: 'A100', H100: 'H100', CPU: 'CPU only' })),
+        h('label', null, 'Longest Colab job (minutes)', field('colab_job_minutes', { type: 'number', min: 1, max: 240 })),
         h('label', null, 'Card memory to keep free (MB)', field('reactor_min_free_mb', { type: 'number', min: 0, max: 32768, step: 256 })),
         h('label', null, 'Dollars a day at OpenRouter, at most', field('openrouter_daily_usd', { type: 'number', min: 0, max: 500, step: .25 })),
         h('label', null, 'Moments of her own a day, at most', field('own_turns_a_day', { type: 'number', min: 1, max: 500 })),

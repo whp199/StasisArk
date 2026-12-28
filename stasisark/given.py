@@ -55,7 +55,7 @@ NO = {"declined": ("said no to something in it", "said no to this branch"), "und
 LESS = {"look": "only look at it now", "propose": "propose changes now, but not take them in yourself any more"}          # after there was more
 
 
-CALLED = ("claude", "codex", "agy", "ffmpeg", "ffprobe", "yt-dlp", "git", "bwrap", "nice", "sh", "node", "python3", "nvidia-smi", "lms", "ssh", "rsync", *BROWSERS, "xdg-open", "open")          # programs that this ship starts by their names alone
+CALLED = ("claude", "codex", "agy", "ffmpeg", "ffprobe", "yt-dlp", "git", "bwrap", "nice", "sh", "node", "python3", "nvidia-smi", "lms", "ssh", "rsync", "colab", *BROWSERS, "xdg-open", "open")          # programs that this ship starts by their names alone
 
 
 def _ways(p: str | Path) -> tuple[str, ...]:

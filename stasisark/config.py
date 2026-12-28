@@ -17,14 +17,23 @@ DEFAULTS: dict[str, Any] = {
     "ship": "Stasis Ark",
     "port": 8167,                       # the ship; port + 1 serves the gallery from its own origin
     "pace": "easy",                     # calm | easy | lively: how long they rest between things
-    "chatter": 0.65,                    # chance that a sister answers a sister
+    "chatter": 0.65,                    # chance that a crewmate answers another
+    "dialogue_cap": 8,                  # lines between crewmates with nothing new before a scene rests
     "when_window_closes": "sleep",      # sleep | sail: does life go on when nobody is watching
     "watches_a_day_alone": 3,           # while sailing with the window closed
     "own_turns_a_day": 60,              # turns each girl may start by herself; answering is never counted
-    "headroom": 0.5,                    # leave this much of a plan's allowance to the captain's own work
+    "headroom": 0.2,                    # fraction of a plan's allowance reserved for the captain (0.2 = crew may use 80%)
+    "headroom_window": "tightest",      # tightest | short: watch tightest plan window, or only short (5h) windows
+    "claude_overage": False,            # allow Claude Code to continue into paid extra usage / overage
+    "agy_paid_credits": False,          # allow Antigravity (agy) to spend paid Google AI credits
     "watch_minutes": 75,
     "reactor": "ask",                   # ask | auto | off: may the Ark load a local mind on the GPU
     "reactor_min_free_mb": 1500,        # leave at least this much of the card free
+    "gpu_compute": "auto",              # auto | ask | off: may crew borrow the local GPU for compute scripts
+    "gpu_job_minutes": 15,              # longest run for one local GPU compute job
+    "box_memory_gb": 6,                 # memory limit in GB per cabin computer
+    "box_tmp_mb": 4096,                 # /tmp tmpfs size in MB per cabin computer
+    "box_cpu_pct": 400,                 # CPU quota percentage per cabin computer
     "openrouter_daily_usd": 1.00,       # all girls together
     "endpoints": {
         "lmstudio": {"kind": "lmstudio", "url": "http://127.0.0.1:1234/v1", "gpu": True, "start": "lms server start"},
@@ -36,9 +45,28 @@ DEFAULTS: dict[str, Any] = {
 KINDS = ("openai", "lmstudio", "basalt", "openrouter")
 
 # The captain may change these from the bridge.
-OPEN = {"captain", "ship", "pace", "chatter", "when_window_closes", "watches_a_day_alone", "own_turns_a_day", "headroom",
-        "watch_minutes", "reactor", "openrouter_daily_usd", "crew"}
-CHOICES = {"pace": ("calm", "easy", "lively"), "when_window_closes": ("sleep", "sail"), "reactor": ("ask", "auto", "off")}
+OPEN = {"captain", "ship", "pace", "chatter", "dialogue_cap", "when_window_closes", "watches_a_day_alone", "own_turns_a_day",
+        "headroom", "headroom_window", "claude_overage", "agy_paid_credits", "watch_minutes", "reactor", "reactor_min_free_mb",
+        "gpu_compute", "gpu_job_minutes", "box_memory_gb", "box_tmp_mb", "box_cpu_pct", "openrouter_daily_usd", "crew"}
+CHOICES = {
+    "pace": ("calm", "easy", "lively"),
+    "when_window_closes": ("sleep", "sail"),
+    "reactor": ("ask", "auto", "off"),
+    "headroom_window": ("tightest", "short"),
+    "gpu_compute": ("auto", "ask", "off"),
+}
+BOUNDS: dict[str, tuple[float, float]] = {
+    "chatter": (0, 1),
+    "headroom": (0, 1),
+    "watch_minutes": (1, 1e6),
+    "watches_a_day_alone": (1, 48),
+    "dialogue_cap": (1, 200),
+    "reactor_min_free_mb": (0, 65536),
+    "gpu_job_minutes": (1, 240),
+    "box_memory_gb": (1, 256),
+    "box_tmp_mb": (256, 65536),
+    "box_cpu_pct": (50, 12800),
+}
 
 
 def fit(changes: dict[str, Any]) -> dict[str, Any]:
@@ -46,8 +74,11 @@ def fit(changes: dict[str, Any]) -> dict[str, Any]:
     def ok(k: str, v: Any) -> bool:
         if k in CHOICES: return v in CHOICES[k] if isinstance(v, str) else False
         if k == "crew": return isinstance(v, dict) and all(isinstance(x, dict) and isinstance(x.get("mind", {}), dict) for x in v.values())
-        was, least = DEFAULTS[k], 1 if k == "watch_minutes" else 0          # a day without minutes is over before it begins
-        return isinstance(v, str) if isinstance(was, str) else isinstance(v, (int, float)) and not isinstance(v, bool) and least <= v < 1e6
+        was = DEFAULTS[k]
+        if isinstance(was, bool): return isinstance(v, bool)
+        if isinstance(was, str): return isinstance(v, str)
+        lo, hi = BOUNDS.get(k, (0, 1e6))
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi and v < 1e6
     return {k: v for k, v in changes.items() if k in OPEN and ok(k, v)}
 
 
@@ -82,6 +113,9 @@ class SeatFile:
     bodies: int = 1
     dreamy: bool = False
     aboard: bool = True
+
+    @property
+    def senior(self) -> bool: return self.kin in ("senior", "older")
 
 
 @dataclass(slots=True)
@@ -131,7 +165,7 @@ class Config:
                 raw, mine = tomllib.loads(p.read_text(encoding="utf-8")), self.values["crew"].get(id, {})
                 if mine.get("mind", {}).get("model", raw["mind"].get("model")) != raw["mind"].get("model"): raw["mind"].pop("vram_mb", None)       # it was measured for the other model; the size of the new one's file says more
                 raw = merge(raw, mine)
-                self.seats[id] = SeatFile(id=id, name=raw["name"], title=raw.get("title", ""), kin=raw.get("kin", "younger"), berth=int(raw.get("berth", 99)),
+                self.seats[id] = SeatFile(id=id, name=raw["name"], title=raw.get("title", ""), kin=raw.get("kin", "junior"), berth=int(raw.get("berth", 99)),
                     color=raw.get("color", "#8899bb"), card=raw.get("card", "").strip(), stories=raw.get("stories", "").strip(), mind=Mind.of(raw["mind"]),
                     cps=raw.get("cps", 32), talkative=raw.get("talkative", .6), bodies=raw.get("bodies", 1), dreamy=raw.get("dreamy", False), aboard=raw.get("aboard", True))
             except (OSError, KeyError, TypeError, ValueError, AttributeError) as e:
@@ -148,7 +182,7 @@ class Config:
             if k in OPEN: ok = k in fit({k: v})
             elif k == "port": ok = type(v) is int and 0 < v < 65535
             elif isinstance(was, int): ok = type(v) in (int, float) and v >= 0
-            else: ok = table or k not in ("endpoints", "radio", "feeds")
+            else: ok = table or k not in ("endpoints", "radio", "feeds", "egress", "compute")
             if ok: good[k] = v
             else: out(f"`{k} = {v!r}` is not something the ship can use")
         for id, who in said["crew"].items() if "crew" in good else ():

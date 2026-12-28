@@ -1,6 +1,6 @@
 name = "Claude"
 title = "Night Watch"
-kin = "older"
+kin = "senior"
 berth = 0
 color = "#e08a64"
 cps = 30              # how fast her words appear

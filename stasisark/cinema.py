@@ -20,7 +20,7 @@ from typing import Any, Awaitable, Callable
 
 from .feeds import archive, youtube
 from .feeds.item import FeedError, Item
-from .feeds.net import site_of
+from .feeds.net import BY_CAPTAIN, site_of
 from .feeds.pictures import PIPES, look
 from .feeds.run import run
 from .feeds.words import clock
@@ -146,7 +146,7 @@ class Cinema:
 
     async def wish(self, url: str) -> str:
         """The captain wants to see this one: at once, but nobody is thrown out in the middle of a film. Then it waits, and the answer is its title."""
-        asked = time.monotonic(); await self._find(url)                            # first, because something else may be running by the time it is found
+        asked = time.monotonic(); await self._find(url, by_captain=True)                            # first, because something else may be running by the time it is found
         async with self._hand:
             if not (f := self.film) or not f.runs: await self.invite(url, "captain", aside=True, asked=asked); return ""
         try: item, before = await self.plan(url, "captain"); return item.title if before else ""
@@ -156,7 +156,7 @@ class Cinema:
 
     async def plan(self, url: str, by: str) -> tuple[Item, int]:
         """The polite way: on the projector if that is free, otherwise on the programme. Answers how many films come first."""
-        item = await self._find(url)
+        item = await self._find(url, by_captain=by == "captain")
         async with self._desk:
             f = self.film
             if f and not f.over and f.item.url == item.url: raise Already(f"\"{item.title}\" is on the projector already, chosen by {'you' if f.by == by == 'captain' else self.ark.name_of(f.by)}.")
@@ -207,8 +207,11 @@ class Cinema:
         rest = "; ".join(f"\"{x['title']}\" ({who(x['by'])})" for x in self.later)
         return " ".join(x for x in (first, f"{'After it' if first else 'On the programme in the cinema'}: {rest}." if rest else "") if x)
 
-    async def _find(self, url: str) -> Item:
-        item = await self.ark.feeds.resolve(url)
+    async def _find(self, url: str, by_captain: bool = False) -> Item:
+        tok = BY_CAPTAIN.set(True) if by_captain else None
+        try: item = await self.ark.feeds.resolve(url)
+        finally:
+            if tok is not None: BY_CAPTAIN.reset(tok)
         if item.source == "archive" and not item.video: raise FeedError("The archive has no copy of that film that a browser can play. Another one might do.")
         if item.source != "youtube" and not item.video: raise FeedError("That is not a film. The cinema shows YouTube, archive.org, and links that go straight to a video file.")
         return item
@@ -218,7 +221,7 @@ class Cinema:
         """Put a film on. It can start at once; captions and stills follow in the background. `waited`: its entry on the programme. `who` did it, if that is not `by`.
         `aside`: the film before it does not get lost and comes after it, and the one that is on already stays as it is. `free`: only if nothing else is on when it has been found.
         `asked`: when it was wanted, if that is a while ago. Answers what is on then."""
-        asked = asked or time.monotonic(); item = await self._find(url)
+        asked = asked or time.monotonic(); item = await self._find(url, by_captain=by == "captain")
         async with self._door:
             f, had = self.film, waited or next((x for x in self.later if x["url"] == item.url), {})
             if free and f and not f.over or waited and waited not in self.later: return self.now                    # something else was faster, or somebody has taken it off meanwhile

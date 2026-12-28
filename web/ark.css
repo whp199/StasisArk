@@ -119,6 +119,7 @@ iframe.work { width: 100%; height: min(58vh, 620px); border: 2.5px solid var(--i
 
 .moments { display: grid } .moments li { border-top: 2px solid var(--shade); padding: 5px 0 } .moments .plain2 { display: grid; grid-template-columns: 104px 1fr; gap: 9px; width: 100%; text-align: left; text-decoration: none; color: inherit; padding: 3px 5px; border-radius: 8px } .moments .plain2:hover { background: var(--cream) } .moments small { color: var(--soft); overflow-wrap: anywhere; padding-top: 1px } .moments .back { display: grid; gap: 8px; padding: 6px 5px 9px }
 .form label:has(> select) { grid-template-columns: 1fr minmax(186px, max-content) }
+.form label:has(> input[type=checkbox]) { grid-template-columns: 1fr auto }
 
 /* ---- feasts ---- */
 .acts.tall { display: grid; gap: 6px } .acts.tall .act { font-size: 16px; padding: 6px 13px 6px 8px; gap: 10px } .soon li { display: grid } .maker { display: grid; gap: 10px } .check { display: flex; gap: 8px; align-items: center }

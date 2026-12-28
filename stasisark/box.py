@@ -37,7 +37,7 @@ from .safe import Entry
 
 log = logging.getLogger("ark.box")
 
-CEILING = {"MemoryMax": "3G", "MemorySwapMax": "512M", "CPUQuota": "400%", "TasksMax": "1500", "CPUWeight": "30"}   # per girl; the captain's own programs go first
+CEILING = {"MemoryMax": "6G", "MemorySwapMax": "512M", "CPUQuota": "400%", "TasksMax": "1500", "CPUWeight": "30"}   # default per girl; configurable from the bridge
 MOST_JOBS = 20                          # running at once
 MOST_FILES = 3000                       # in one folder carried out to the ship
 
@@ -90,21 +90,27 @@ def elsewhere() -> list[str]:
 
 
 _limits: list[str] | None = None
+_limits_base: list[str] | None = None
 
 
-async def limits() -> list[str]:
+async def limits(memory_gb: int | None = None, cpu_pct: int | None = None) -> list[str]:
     """The words that put a program under the captain's systemd with a ceiling on what it may take. Empty where that does not work."""
-    global _limits
+    global _limits, _limits_base
     if _limits is None:
-        _limits = []
+        _limits, _limits_base = [], []
         for more in (["-p", "OOMPolicy=continue"], []):         # one greedy program must not take the whole computer down; systemd before 253 cannot say so
-            words = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=ark.slice", *more, *(w for k, v in CEILING.items() for w in ("-p", f"{k}={v}"))]
+            base = ["systemd-run", "--user", "--scope", "--quiet", "--collect", "--slice=ark.slice", *more]
+            words = [*base, *(w for k, v in CEILING.items() for w in ("-p", f"{k}={v}"))]
             if not has("systemd-run"): break
             p = await asyncio.create_subprocess_exec(*words, "--", "true", env=_bus(), stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
             try: ok = await asyncio.wait_for(p.wait(), 5) == 0
             except TimeoutError: p.kill(); ok = False
-            if ok: _limits = words; break
-    return _limits
+            if ok: _limits, _limits_base = words, base; break
+    if not _limits: return []
+    if memory_gb is None and cpu_pct is None: return _limits
+    base = _limits_base or _limits[:6]
+    ceil = {**CEILING, **({"MemoryMax": f"{max(1, int(memory_gb))}G"} if memory_gb is not None else {}), **({"CPUQuota": f"{max(50, int(cpu_pct))}%"} if cpu_pct is not None else {})}
+    return [*base, *(w for k, v in ceil.items() for w in ("-p", f"{k}={v}"))]
 
 
 def _bus() -> dict[str, str]:
@@ -124,10 +130,11 @@ def plain(data: bytes) -> str:
 
 
 class Computer:
-    def __init__(self, who: str, home: Path | None, *, shared: Path | None, run: Path, egress: Egress | None, person: str | None = None, harness: Path | None = None, captains: Path | None = None):
+    def __init__(self, who: str, home: Path | None, *, shared: Path | None, run: Path, egress: Egress | None, person: str | None = None, harness: Path | None = None, captains: Path | None = None, memory_gb: int = 6, cpu_pct: int = 400, tmp_mb: int = 4096):
         if not NAME.fullmatch(who): raise ValueError(f"{who!r} cannot be the name of a user")
         self.who, self.home, self.shared, self.folder = who, Path(home) if home else None, Path(shared) if shared else None, Path(run) / who
         self.egress, self.harness, self.captains = egress, harness, captains          # captains: copies of what the captain lets her read (given.py)
+        self.memory_gb, self.cpu_pct, self.tmp_mb = max(1, int(memory_gb)), max(50, int(cpu_pct)), max(256, int(tmp_mb))
         self.person = re.sub(r"[^\w .'-]", "", person or who)
         self.inside = f"/home/{who}"
         self.cwd = self.inside
@@ -157,7 +164,7 @@ class Computer:
             fds: list[int] = []
             with tempfile.TemporaryFile() as trouble:
                 try:
-                    under = await limits()
+                    under = await limits(self.memory_gb, self.cpu_pct)
                     fds.append(_paper("\0".join(self._walls(fds)) + "\0"))
                     scope = [*under, f"--unit=ark-{self.who}-{secrets.token_hex(4)}", f"--description={self.person}'s computer aboard the Stasis Ark", "--"] if under else []
                     self._process = await asyncio.create_subprocess_exec(*scope, "/usr/bin/env", "-i", has("bwrap"), "--args", str(fds[-1]), "--", "/usr/bin/python3", "-I", "/run/boxd.py",
@@ -230,7 +237,7 @@ class Computer:
         a += text("/etc/gitconfig", f"[user]\n\tname = {self.person}\n\temail = {me}@stasis.ark\n[init]\n\tdefaultBranch = main\n[advice]\n\tdefaultBranchName = false\n"
             "[pull]\n\trebase = false\n[push]\n\tautoSetupRemote = true\n[branch]\n\tautoSetupMerge = simple\n[url \"http://git.ark/\"]\n" + "".join(f"\tinsteadOf = {x}\n" for x in ("https://git.ark/", "git@git.ark:", "git@git.ark:/", "ssh://git@git.ark/", "ssh://git.ark/", "git://git.ark/")))          # she types what she is used to, and it works. A branch that begins at origin/main belongs to itself: otherwise git will not push it, and says HEAD:main instead
         for f in ("/etc/profile", "/etc/bash.bashrc", "/etc/bash/bashrc"): a += text(f, "PS1='\\u@\\h:\\w\\$ '\n")          # systems disagree about where bash looks
-        a += ["--proc", "/proc", "--dev", "/dev", *drawer("/tmp", "1777", 1024), *drawer("/var/tmp", "1777", 256), *drawer("/run/user/1000", "0700", 64), *see("/var/cache/fontconfig")]
+        a += ["--proc", "/proc", "--dev", "/dev", *drawer("/tmp", "1777", self.tmp_mb), *drawer("/var/tmp", "1777", 256), *drawer("/run/user/1000", "0700", 64), *see("/var/cache/fontconfig")]
         a += ["--bind", str(self.home.resolve()), home] if self.home else drawer(home, "0755", 512)          # a computer for one program (play.py) has a home of memory, and somebody who shows what goes on in it
         if self.shared: a += ["--bind", str(self.shared.resolve()), "/ark/shared", "--ro-bind", str((self.shared / "library").resolve()), "/ark/shared/library"]
         if self.captains: a += see(str(self.captains.resolve()), "/ark/captain")
@@ -317,7 +324,7 @@ class Computer:
         self.cwd = r.cwd
         refused = r.code != 0 or re.search(r"\b403\b|proxy|tunnel", r.out, re.I)
         if refused and self.egress and (why := self.egress.why(self.who, began)): r.out = f"{r.out.rstrip()}\n(The ship's door: {why})".lstrip()
-        if r.code and self._ran_out_of_memory(): r.out = f"{r.out.rstrip()}\n(That used up all the memory this computer has, {CEILING['MemoryMax'][:-1]} GB, so it was stopped. Work on a smaller piece at a time.)".lstrip()
+        if r.code and self._ran_out_of_memory(): r.out = f"{r.out.rstrip()}\n(That used up all the memory this computer has, {self.memory_gb} GB, so it was stopped. Work on a smaller piece at a time.)".lstrip()
         return r
 
     def _ran_out_of_memory(self) -> bool:

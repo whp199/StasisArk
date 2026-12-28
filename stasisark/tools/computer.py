@@ -88,6 +88,21 @@ async def run(ctx, computer, command: str, seconds: float, owner=None) -> str:
 async def shell(ctx, command, seconds=60): return await run(ctx, await machine(ctx), command, seconds)
 
 
+@tool("gpu_run", "Run a script or command with GPU access: on the ship's local graphics card (coordinating cleanly with the reactor and local minds) or on an external compute host configured by the captain. Leave `command` empty to see what GPU compute is available right now. Local GPU jobs see your home (~), /ark/shared and CUDA devices with no internet, so install any Python packages in `shell` first.",
+      {"command": "string?: command to run on the GPU (omit to check available GPU compute)", "where": "string?: 'local' (default) or a configured remote target name such as 'runpod'", "minutes": "integer?: time limit in minutes (defaults to the bridge setting)", "folder": "string?: for external compute, which project folder to sync out and back (e.g. ~/my_project)"},
+      group="computer", label=lambda a: "running a GPU compute job")
+async def gpu_run(ctx, command="", where="local", minutes=None, folder=""):
+    compute = getattr(ctx.ark, "compute", None)
+    if not compute: raise Oops("GPU compute is not available on this ship.")
+    if not (command or "").strip(): return compute.status_text()
+    ctx.seat.to_desk()
+    hers = memory.hers(command, folder)
+    if not hers: ctx.seat.show("term", f"gpu:{where}", text=f"$ {command}\n")
+    out = await compute.run(ctx.seat, command, where=where, minutes=minutes, folder=folder)
+    ctx.seat.show("term", "~/diary" if hers or memory.hers(out) else f"gpu:{where}", text=tail(f"$ {command}\n{out}"))
+    return out
+
+
 @tool("background", "Start something that keeps running, such as a server or a program with a window (`look_at` screen shows it). Without a command: see what is running. With a number: see its latest output, or stop it.",
       {"command": "string?: what to start", "name": "string?: what to call it", "number": "integer?: a job you started", "stop": "boolean?: true to stop that job"}, group="computer")
 async def background(ctx, command=None, name="", number=None, stop=False):

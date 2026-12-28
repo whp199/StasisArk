@@ -80,11 +80,11 @@ def find(ark, said: str, who: str | None = None) -> str | None:
 
 def small_hands(seat) -> bool:
     """`tools = "room"` under [mind]: for a very small mind, only what belongs to the room she is in."""
-    return seat.file.kin != "older" and seat.file.mind.options.get("tools") == "room"
+    return not seat.file.senior and seat.file.mind.options.get("tools") == "room"
 
 
 def fits(ark, seat, tool) -> bool:
-    if tool.group == "older": return seat.file.kin == "older"
+    if tool.group == "older": return seat.file.senior
     if not small_hands(seat): return True               # the same hands everywhere: her computer is hers wherever she stands
     if tool.group in ALWAYS or tool.name in seat.at_hand: return True
     if tool.group == "help": return True

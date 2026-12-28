@@ -10,6 +10,7 @@ const tell = (app, p) => p.catch(e => { app.toast(e.message, 'warn'); throw e; }
 const HARNESS = { claude: 'Claude Code', codex: 'Codex', agy: 'Antigravity' }, home = m => HARNESS[m.harness] || { lmstudio: 'LM Studio', basalt: 'Basalt', openrouter: 'OpenRouter' }[m.endpoint] || m.endpoint || '';
 const LEAVING = { sleep: 'everybody sleeps', sail: 'the ship sails on' };
 const pick = (app, key, options) => { const s = h('select', { onchange: () => tell(app, call('settings', { [key]: s.value })) }, Object.entries(options).map(([v, t]) => { const o = h('option', { value: v }, t); if (String(app.ship.S.settings[key]) === v) o.selected = true; return o; })); return s; };
+const toggle = (app, key) => h('input', { type: 'checkbox', checked: !!app.ship.S.settings[key], onchange: e => tell(app, call('settings', { [key]: e.target.checked })) });
 
 function keyForm(app, done) {
   const line = h('input', { type: 'password', placeholder: 'sk-or-…', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'OpenRouter key' });
@@ -18,21 +19,32 @@ function keyForm(app, done) {
 // Who can be reached today, and why not. The first look at a server can take a few seconds.
 async function minds(app, again) {
   const m = await call('minds'), { ship } = app, E = m.endpoints, usd = `$${(+ship.S.settings.openrouter_daily_usd).toFixed(2)}`;
-  return [h('ul.minds', null, ship.S.seats.map(s => { const x = m.seats[s.id], e = E[x.endpoint], bad = e ? (e.kind === 'openrouter' && !e.key ? 'needs an OpenRouter key' : e.ok ? '' : e.why || 'does not answer') : x.why || ''; return h(`li${bad ? '.away' : ''}`, null, portrait({ ...s, mood: bad ? 'sleep' : s.mood }, 40), h('span', null, h('b', null, s.name), h('small', null, `${[home(x), x.model?.split('/').pop()].filter(Boolean).join(', ')}${bad ? `: ${bad}` : ''}`))); })), E.openrouter && !E.openrouter.key ? h('div.note', null, h('p', null, `Some of the younger sisters think at OpenRouter, which costs a little money. With a key they can wake up. When they have spent ${usd} in a day, all of them together, they sleep until tomorrow; on the bridge, under Fine tuning, that can be changed.`), keyForm(app, again)) : E.openrouter ? h('p.quiet', null, `Whoever thinks at OpenRouter spends your money there, ${usd} a day at most for all of them together.${E.openrouter.found ? ` The ship found the key in ${E.openrouter.found}.` : ''}`) : null];
+  return [h('ul.minds', null, ship.S.seats.map(s => { const x = m.seats[s.id], e = E[x.endpoint], bad = e ? (e.kind === 'openrouter' && !e.key ? 'needs an OpenRouter key' : e.ok ? '' : e.why || 'does not answer') : x.why || ''; return h(`li${bad ? '.away' : ''}`, null, portrait({ ...s, mood: bad ? 'sleep' : s.mood }, 40), h('span', null, h('b', null, s.name), h('small', null, `${[home(x), x.model?.split('/').pop()].filter(Boolean).join(', ')}${bad ? `: ${bad}` : ''}`))); })), E.openrouter && !E.openrouter.key ? h('div.note', null, h('p', null, `Some of the junior crew think at OpenRouter, which costs a little money. With a key they can wake up. When they have spent ${usd} in a day, all of them together, they sleep until tomorrow; on the bridge, under Fine tuning, that can be changed.`), keyForm(app, again)) : E.openrouter ? h('p.quiet', null, `Whoever thinks at OpenRouter spends your money there, ${usd} a day at most for all of them together.${E.openrouter.found ? ` The ship found the key in ${E.openrouter.found}.` : ''}`) : null];
 }
 // What the reactor is doing, how full the card is, and who thinks there. Starting a mind takes a while and should be seen, so it looks again every two seconds as long as the paper lies open. `changed`: it was started or given back, or there is another mind on it.
 function reactor(app, changed) {
-  const { ship } = app, gb = n => `${(n / 1024).toFixed(1)} GB`, why = h('p', { role: 'status' }), used = h('i'), free = h('span'), gauge = h('div.gauge', { role: 'img' }, used, free); let was = '';
+  const { ship } = app, gb = n => `${(n / 1024).toFixed(1)} GB`, why = h('p', { role: 'status' }), used = h('i'), free = h('span'), gauge = h('div.gauge', { role: 'img' }, used, free), pending = h('div'), remotes = h('p.quiet'); let was = '', wasPending = '';
   const here = ship.S.seats.filter(s => ship.S.reactor.here?.includes(s.id)).map(s => ({ id: s.id, line: h('small'), face: h('span') }));
+  const act = (label, what, extra, said) => h('button', { type: 'button', onclick: async e => { const b = e.target; b.disabled = true; try { paint(await tell(app, call('reactor', { do: what, ...extra }))); if (said) app.toast(said); } catch { /* told */ } b.disabled = false; } }, label);
   const paint = R => {
     ship.S.reactor = R; if (why.textContent !== flow(R.why)) why.textContent = flow(R.why); gauge.hidden = !R.total_mb; const now = `${R.open} ${R.model}`; if (was && was !== now) changed?.(); was = now;
     if (R.total_mb) { gauge.setAttribute('aria-label', `${gb(R.total_mb - R.free_mb)} of ${gb(R.total_mb)} in use`); used.style.width = `${100 - R.free_mb / R.total_mb * 100}%`; free.textContent = `${gb(R.free_mb)} free of ${gb(R.total_mb)}`; }
+    const jobs = R.compute_pending || [], sig = JSON.stringify(jobs);
+    if (sig !== wasPending) {
+      wasPending = sig;
+      pending.replaceChildren(...jobs.map(j => h('div.note', null,
+        h('p', null, h('b', null, `${ship.name(j.who)} asks to borrow ${j.where === 'local' ? 'the card' : j.where}`), ` (${j.minutes} min): `, h('code', null, j.command)),
+        h('div.row', null, act('Allow', 'approve_job', { id: j.id }, 'GPU job approved.'), act('Decline', 'decline_job', { id: j.id }, 'GPU job declined.')))));
+    }
+    const targets = R.compute_targets || [];
+    remotes.hidden = !targets.length;
+    if (targets.length) remotes.textContent = `External compute configured: ${targets.join(', ')}.`;
     for (const g of here) { const s = ship.seat(g.id), mood = ['awake', 'resting'].includes(s.state) ? s.mood : 'sleep'; g.line.textContent = doing(ship, s); if (g.mood !== mood) { g.mood = mood; g.face.replaceChildren(portrait({ ...s, mood }, 40)); } }
   };
-  const button = (label, what, said) => h('button', { type: 'button', onclick: async e => { const b = e.target; b.disabled = true; try { paint(await tell(app, call('reactor', { do: what }))); app.toast(said); } catch { /* told */ } b.disabled = false; } }, label);
+  const button = (label, what, said) => act(label, what, {}, said);
   const timer = setInterval(() => { if (!why.isConnected) clearInterval(timer); else if (!document.hidden) call('reactor', { do: 'look' }).then(paint, () => {}); }, 2000);
   paint(ship.S.reactor);
-  return [why, gauge, h('div.row', null, button('Start the reactor', 'start', 'The reactor hums.'), button('Give me the card back', 'give_back', 'The card is yours again.')), here.length ? h('ul.minds.wide', null, here.map(g => h('li', null, g.face, h('span', null, h('b', null, ship.name(g.id)), g.line)))) : null];
+  return [why, gauge, h('div.row', null, button('Start the reactor', 'start', 'The reactor hums.'), button('Give me the card back', 'give_back', 'The card is yours again.')), pending, remotes, here.length ? h('ul.minds.wide', null, here.map(g => h('li', null, g.face, h('span', null, h('b', null, ship.name(g.id)), g.line)))) : null];
 }
 
 // The moments that were kept. Going back is said twice, like stopping the ship.
@@ -56,7 +68,23 @@ export function bridge(app, o) {
       h('section', null, h('h3', null, 'The reactor'), reactor(app, look)), h('section', null, h('h3', null, 'Who thinks where'), crew),
       h('details', { ontoggle: e => { if (e.target.open) call('minds').then(m => { went.textContent = m.reached.join(', ') || 'Nowhere yet.'; }, () => {}); } }, h('summary', null, 'Where the ship has been'), h('p.quiet', null, 'The girls go out on your line, so here are the last two hundred addresses their computers have called since the ship was started, the newest first. Whose computer it was is theirs to say. What the ship herself fetches for the feeds, the cinema and the minds is not among them.'), went),
       h('details', { ontoggle: e => { const d = e.target; if (d.open && !d.filled) { d.filled = true; d.append(...chamber(app)); } } }, h('summary', null, 'The stasis chamber')),
-      h('details', null, h('summary', null, 'Fine tuning'), h('div.form', null, h('label', null, 'May the ship load minds on your card', pick(app, 'reactor', { ask: 'when I start the reactor', auto: 'whenever there is room', off: 'never' })), h('label', null, 'Dollars a day at OpenRouter, at most', field('openrouter_daily_usd', { type: 'number', min: 0, max: 50, step: .25 })), h('label', null, 'Moments of her own a day, at most', field('own_turns_a_day', { type: 'number', min: 1, max: 500 })), h('label', null, 'Part of my plans to leave alone', field('headroom', { type: 'number', min: 0, max: .95, step: .05 })), h('label', null, 'How often sisters answer each other', field('chatter', { type: 'number', min: 0, max: 1, step: .05 })))),
+      h('details', null, h('summary', null, 'Fine tuning'), h('div.form', null,
+        h('label', null, 'May the ship load minds on your card', pick(app, 'reactor', { ask: 'when I start the reactor', auto: 'whenever there is room', off: 'never' })),
+        h('label', null, 'May crew borrow the card for compute', pick(app, 'gpu_compute', { auto: 'when the reactor is started', ask: 'ask me each time', off: 'never' })),
+        h('label', null, 'Longest GPU compute job (minutes)', field('gpu_job_minutes', { type: 'number', min: 1, max: 240 })),
+        h('label', null, 'Card memory to keep free (MB)', field('reactor_min_free_mb', { type: 'number', min: 0, max: 32768, step: 256 })),
+        h('label', null, 'Dollars a day at OpenRouter, at most', field('openrouter_daily_usd', { type: 'number', min: 0, max: 500, step: .25 })),
+        h('label', null, 'Moments of her own a day, at most', field('own_turns_a_day', { type: 'number', min: 1, max: 500 })),
+        h('label', null, 'Length of one day (minutes)', field('watch_minutes', { type: 'number', min: 5, max: 360, step: 5 })),
+        h('label', null, 'Days while sailing with window closed', field('watches_a_day_alone', { type: 'number', min: 1, max: 24 })),
+        h('label', null, 'Plan reserve kept for you (0.20 = crew use 80%)', field('headroom', { type: 'number', min: 0, max: .95, step: .05 })),
+        h('label', null, 'Plan window to watch for headroom', pick(app, 'headroom_window', { tightest: 'tightest window (5h or weekly)', short: '5-hour window only' })),
+        h('label', null, 'Allow Claude extra usage (paid overage)', toggle(app, 'claude_overage')),
+        h('label', null, 'Allow Antigravity paid credits', toggle(app, 'agy_paid_credits')),
+        h('label', null, 'How often crewmates answer each other', field('chatter', { type: 'number', min: 0, max: 1, step: .05 })),
+        h('label', null, 'Lines per crew conversation before pause', field('dialogue_cap', { type: 'number', min: 1, max: 100 })),
+        h('label', null, 'Cabin computer memory (GB, on next start)', field('box_memory_gb', { type: 'number', min: 1, max: 128 })),
+        h('label', null, 'Cabin /tmp size (MB, on next start)', field('box_tmp_mb', { type: 'number', min: 256, max: 32768, step: 256 })))),
       h('p', null, h('button', { type: 'button', onclick: () => { if (app.leaving) { call('stop').catch(() => {}); app.toast('Good night, captain.'); } else { app.leaving = true; app.toast('The ship stops, and whoever is up goes on with her day next time. Press once more if you mean it.'); setTimeout(() => { app.leaving = false; }, 6000); } } }, icon('moon', 24), 'Stop the ship'))];
   }, o);
 }

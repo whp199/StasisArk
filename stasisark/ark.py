@@ -71,7 +71,7 @@ class Ark:
         self.computers: dict[str, Any] = {}
         self.visits: dict[str, dict[str, float]] = {}     # who → host → when. It goes when the ship stops
         self.hands: dict[str, float] = {}
-        self.egress = self.endpoints = self.reactor = self.feeds = self.cinema = self.works = self.radio = None
+        self.egress = self.endpoints = self.reactor = self.compute = self.feeds = self.cinema = self.works = self.radio = None
         self.parts = parts or {}        # tests hand in stand-ins here
         self.finds = Finds(self)
         self.scenes: dict[str, dict] = {}               # what the darkroom is asked to draw, by ticket
@@ -120,6 +120,9 @@ class Ark:
         def reactor():
             from .reactor import Reactor
             return Reactor(self)
+        def compute():
+            from .compute import Compute
+            return Compute(self)
         def feeds():
             from .feeds import Feeds
             return Feeds(self)
@@ -132,13 +135,14 @@ class Ark:
         def radio():
             from .radio import Radio
             return Radio(self)
-        for name, make in (("egress", egress), ("endpoints", endpoints), ("reactor", reactor), ("feeds", feeds), ("cinema", cinema), ("works", works), ("radio", radio)): part(name, make)
+        for name, make in (("egress", egress), ("endpoints", endpoints), ("reactor", reactor), ("compute", compute), ("feeds", feeds), ("cinema", cinema), ("works", works), ("radio", radio)): part(name, make)
         for s in self.seats.values(): self.computers[s.id] = self._computer(s)
 
     def _computer(self, seat: Seat):
         if "computer" in self.parts: return self.parts["computer"](self, seat)
         from .box import Computer
-        return Computer(seat.id, seat.home, shared=self.paths.shared, run=self.paths.run, egress=self.egress, person=seat.name, harness=self.paths.harness(seat.id), captains=self.given.place(seat.id))
+        return Computer(seat.id, seat.home, shared=self.paths.shared, run=self.paths.run, egress=self.egress, person=seat.name, harness=self.paths.harness(seat.id), captains=self.given.place(seat.id),
+                        memory_gb=int(self.config["box_memory_gb"]), cpu_pct=int(self.config["box_cpu_pct"]), tmp_mb=int(self.config["box_tmp_mb"]))
 
     def on_visit(self, who: str, host: str) -> None:
         """Her computer reached out to somebody."""
@@ -184,6 +188,7 @@ class Ark:
         if hasattr(self.works, "close"): jobs.append(shut("the gallery", self.works.close))
         jobs.append(shut("git.ark", self.given.close)); jobs.append(shut("what the captain watches", self.play.stop))
         if hasattr(self.feeds, "close"): jobs.append(shut("the feeds", self.feeds.close))
+        if self.compute and hasattr(self.compute, "close"): jobs.append(shut("gpu compute", self.compute.close))
         if self.reactor: jobs.append(shut("the reactor", self.reactor.close if hasattr(self.reactor, "close") else self.reactor.give_back))
         await asyncio.gather(*jobs)
         if self.http: await self.http.close()
@@ -348,6 +353,15 @@ class Ark:
         if "captain" in changes: self.captain.name = changes["captain"].strip()[:40] or "Captain"; self.bus.emit("captain", "captain", self.captain.room, action="rename", name=self.captain.name)
         if "pace" in changes:
             for s in self.seats.values(): s.free_at = min(s.free_at, time.time() + self.clock.pause_after(s))          # nobody goes on waiting at the old pace
+        if "headroom" in changes or "headroom_window" in changes:
+            for s in self.seats.values():
+                self.clock.retry.pop(s.id, None)
+                if s.up: s.free_at = min(s.free_at, time.time() + 10)
+        if any(k in changes for k in ("box_memory_gb", "box_tmp_mb", "box_cpu_pct")):
+            for c in self.computers.values():
+                if hasattr(c, "memory_gb"): c.memory_gb = int(self.config["box_memory_gb"])
+                if hasattr(c, "tmp_mb"): c.tmp_mb = int(self.config["box_tmp_mb"])
+                if hasattr(c, "cpu_pct"): c.cpu_pct = int(self.config["box_cpu_pct"])
         if "crew" in changes: self.spawn(self._new_minds(set(changes["crew"])), "minds")
         self.bus.emit("settings", "captain", None, live=True, **{k: self.config[k] for k in changes if k != "crew"})
         return {k: self.config[k] for k in OPEN if k != "crew"}

@@ -170,7 +170,9 @@ class Floor:
     def _for_sister(self, ev: Event, sc: Scene, text: str, to: list[Seat]) -> list[Seat]:
         here, speaker = self.here(ev.room, ev.who), self.ark.seats.get(ev.who or "")
         sc.lines += 1
-        cap = LOW_VOICES if ev.room == CHAPEL else DREAMY_CAP if speaker and speaker.file.dreamy and all(s.file.dreamy for s in here) else CAP
+        base_cap = int(self.ark.config.get("dialogue_cap") or CAP)
+        dreamy_cap = max(2, round(base_cap * DREAMY_CAP / CAP))
+        cap = LOW_VOICES if ev.room == CHAPEL else dreamy_cap if speaker and speaker.file.dreamy and all(s.file.dreamy for s in here) else base_cap
         if sc.lines >= cap or not here or (ev.room == CHAPEL and self.ark.chapel.praying()): return []
         called = [s for s in to or self.addressed(text, here) or self.mentioned(text, here) if s in here]
         if called and (to or "?" in text or self.rng.random() < .75): return called[:1]

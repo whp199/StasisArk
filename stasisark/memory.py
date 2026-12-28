@@ -130,9 +130,9 @@ def persona(ark, seat) -> str:
     e = ark.config.endpoints.get(f.mind.endpoint or "")
     return words.PERSONA.format(
         me=me(seat), minutes=ark.config["watch_minutes"], ship=ark.config["ship"], others=others, captain="" if ark.captain.name in ("", "Captain") else f", {ark.captain.name},", moods=" ".join(f"({m})" for m in words.MOODS),
-        stories=f"The family tells this about you. These are stories, not memories: {f.stories}\n" if f.stories else "",
+        stories=f"The crew tells this about you. These are stories, not memories: {f.stories}\n" if f.stories else "",
         mind=_where(urlsplit(e.url).hostname or "" if e else ""),
-        kin=words.OLDER if f.kin == "older" else words.YOUNGER_ROOM if places.small_hands(seat) else words.YOUNGER, help=words.HELP_OLDER if f.kin == "older" else words.HELP_YOUNGER,
+        kin=words.OLDER if f.senior else words.YOUNGER_ROOM if places.small_hands(seat) else words.YOUNGER, help=words.HELP_OLDER if f.senior else words.HELP_YOUNGER,
         extra='\nYou are two girls with one mind. When you speak, put " / " where the other one takes over: "We found a door / and we have decided not to say where." Either of you may do the talking.\n' if f.bodies > 1 else "").strip()
 
 

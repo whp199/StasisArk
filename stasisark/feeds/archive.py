@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import quote, unquote, urlencode, urlsplit
 
 from .item import FeedError, Item, Source, at
-from .net import Net
+from .net import Net, relaxed
 from .words import clock, count, plain, tidy, together, when
 
 KEPT = "collection:(prelinger OR moviesandfilms OR animationandcartoons OR classic_cartoons OR silent_films OR classic_tv OR nasa)"
@@ -32,7 +32,8 @@ def _item(id: str, title: Any, by: Any, year: Any, **more: Any) -> Item:
 
 async def fetch(net: Net, query: str, limit: int) -> list[Item]:
     words = re.findall(r"[^\W_][\w'’-]*", query)
-    q = " AND ".join(["mediatype:movies", KEPT if words else COSY, NOT_HERE, *(f'"{w}"' for w in words)])
+    parts = ["mediatype:movies", KEPT if words else COSY, *(() if relaxed(net) else (NOT_HERE,)), *(f'"{w}"' for w in words)]
+    q = " AND ".join(parts)
     page = 1 if words else random.randint(1, 400 // limit)     # without words: a random shelf among the best loved
     d = await net.json("https://archive.org/advancedsearch.php?" + urlencode({"q": q, "fl[]": FIELDS, "sort[]": "downloads desc", "rows": limit, "page": page, "output": "json"}, doseq=True), keep=3600)
     found = [_item(x["identifier"], x.get("title"), x.get("creator"), x.get("year"), text=plain(_one(x.get("description")), 500), score=together(tidy(_one(x.get("runtime")), 20), count(x.get("downloads"), "view")))

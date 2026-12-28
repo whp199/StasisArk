@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from .item import FeedError, Item, Source, at
-from .net import Net
+from .net import Net, relaxed
 from .words import count, plain, tidy, together
 
 QUIET = ("po", "an", "diy", "out", "ck", "tg", "vr", "toy", "trv", "x")       # where an evening can start when nobody says where
@@ -49,7 +49,8 @@ async def fetch(net: Net, query: str, limit: int) -> list[Item]:
     await _board(net, name)
     pages = await net.json(f"https://a.4cdn.org/{name}/catalog.json", keep=60)
     threads = [_post(t, name, t["no"]) for p in pages for t in p["threads"] if not t.get("sticky")]
-    fits = lambda i: not CRUDE.search(f"{i.title} {i.text}") and all(w in f"{i.title} {i.text}".lower() for w in words.lower().split())
+    open_all = relaxed(net)
+    fits = lambda i: (open_all or not CRUDE.search(f"{i.title} {i.text}")) and all(w in f"{i.title} {i.text}".lower() for w in words.lower().split())
     if not (found := [i for i in threads if fits(i)]): raise FeedError(f"Nobody on /{name}/ is talking about “{words}” right now." if words else f"/{name}/ has nothing to show right now. Try another board.")
     return found[:limit]
 
@@ -64,7 +65,7 @@ async def _thread(net: Net, board: str, no: str) -> Item:
         if e.status == 404: raise FeedError("That thread is gone. Threads do not live long there.", 404) from None
         raise
     said = [(f"{plain(p.get('name')) or 'Anonymous'} {p['no']}", words_of(p.get("com")) or "[only a picture]") for p in posts[1:]]
-    fine = [r for r in said if not CRUDE.search(r[1])]
+    fine = said if relaxed(net) else [r for r in said if not CRUDE.search(r[1])]
     notes = [f"{count(n, 'reply', 'replies')} left out for slurs or crude talk." if (n := len(said) - len(fine)) else "", f"{len(fine) - 80} replies in the middle left out, to keep it short." if len(fine) > 80 else ""]
     item = _post(posts[0], board, int(no))
     item.replies = fine if len(fine) <= 80 else fine[:20] + fine[-60:]

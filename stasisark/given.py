@@ -55,7 +55,7 @@ NO = {"declined": ("said no to something in it", "said no to this branch"), "und
 LESS = {"look": "only look at it now", "propose": "propose changes now, but not take them in yourself any more"}          # after there was more
 
 
-CALLED = ("claude", "codex", "agy", "ffmpeg", "ffprobe", "yt-dlp", "git", "bwrap", "nice", "sh", "node", "python3", "nvidia-smi", "lms", *BROWSERS, "xdg-open", "open")          # programs that this ship starts by their names alone
+CALLED = ("claude", "codex", "agy", "ffmpeg", "ffprobe", "yt-dlp", "git", "bwrap", "nice", "sh", "node", "python3", "nvidia-smi", "lms", "ssh", "rsync", *BROWSERS, "xdg-open", "open")          # programs that this ship starts by their names alone
 
 
 def _ways(p: str | Path) -> tuple[str, ...]:
@@ -753,9 +753,20 @@ def _short(p: Path) -> str:
     return "~" + s[len(home):] if (s := str(p)) == home or s.startswith(home + "/") else s
 
 
+# Standard repository/editor/CI dotfiles that are safe to include in a shared non-git folder copy (secrets in SECRET are always excluded first).
+BENIGN_DOT = re.compile(
+    r"\.(?:git(?:ignore|attributes|modules|keep|hub|lab(?:-ci\.yml)?)|editorconfig|dockerignore|mailmap|browserslistrc|"
+    r"(?:python|node|ruby|java|go)-version|nvmrc|tool-versions|mise\.toml|clang-(?:format|tidy)|"
+    r"flake8|ruff\.toml|pylintrc|coveragerc|isort\.cfg|mypy\.ini|pytest\.ini|pre-commit-config\.ya?ml|rustfmt\.toml|"
+    r"eslint(?:rc(?:\.[^/]+)?|ignore)|prettier(?:rc(?:\.[^/]+)?|ignore)|stylelintrc(?:\.[^/]+)?|babelrc(?:\.[^/]+)?|swcrc|"
+    r"luacheckrc|shellcheckrc|yamllint(?:\.[^/]+)?|markdownlint(?:\.[^/]+)?|vscode|devcontainer|circleci|gitea|forgejo|cargo)$",
+    re.I,
+)
+
+
 # ---- a folder without git, as she gets it ------------------------------------------------------
 class _Show(_Walk):
-    """Without hidden things, caches, what looks like a secret by its name, and links that lead out: they would tell her how the captain's disk is laid out."""
+    """Without hidden things (except benign repo dotfiles), caches, what looks like a secret by its name, and links that lead out: they would tell her how the captain's disk is laid out."""
 
     def __init__(self, big: int = 0): super().__init__(REGROWS | CACHES, big); self.secrets: list[str] = []
 
@@ -764,7 +775,7 @@ class _Show(_Walk):
         if self.files > MOST_FILES: return out                                      # too many already, and there may be millions
         for name, s in super().inside(folder, top):
             if SECRET.fullmatch(name): self.secrets.append(f"{os.readlink(f'/proc/self/fd/{folder}')}/{name}")
-            elif not name.startswith(".") and not (stat.S_ISLNK(s.st_mode) and ((to := os.readlink(name, dir_fd=folder)).startswith("/") or ".." in to.split("/"))): out.append((name, s))
+            elif (not name.startswith(".") or BENIGN_DOT.fullmatch(name)) and not (stat.S_ISLNK(s.st_mode) and ((to := os.readlink(name, dir_fd=folder)).startswith("/") or ".." in to.split("/"))): out.append((name, s))
         return out
 
 

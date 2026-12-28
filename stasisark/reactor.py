@@ -18,7 +18,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Coroutine
+from typing import Any, Awaitable, Callable, Coroutine
 
 from . import words
 from .config import Endpoint, Mind
@@ -63,7 +63,7 @@ class Ours:
 @dataclass(slots=True, eq=False)
 class Waiting:
     who: str
-    mind: Mind
+    mind: Mind | None
     since: float
     turn: asyncio.Future
 
@@ -111,6 +111,7 @@ class Reactor:
         self.worked = 0.0               # when one of ours last used the card
         self._sour: dict[tuple[str, str], tuple[float, str]] = {}       # what would not load, until when we leave it alone, and why
         self._depth, self._lock, self._changing = 0, asyncio.Lock(), False
+        self._cancel_holder: Callable[[], Awaitable[None]] | None = None
         self._tasks: set[asyncio.Task] = set()
 
     # ---- the captain's buttons ------------------------------------------------------
@@ -126,6 +127,8 @@ class Reactor:
             if not w.turn.done(): w.turn.set_exception(ReactorBusy(self._shut()))
         self.queue.clear()
         mind = getattr(self.ark.seats.get(self.holder), "mind", None)
+        if self._cancel_holder:
+            with contextlib.suppress(Exception): await self._cancel_holder()
         if mind: await mind.interrupt()
         for _ in range(50):             # five seconds to put down her pen
             if not self.holder or self._lock.locked(): break
@@ -279,7 +282,52 @@ class Reactor:
             finally: self.worked = time.time()
         finally: self._leave()
 
-    async def _arrive(self, who: str, mind: Mind) -> None:
+    @contextlib.asynccontextmanager
+    async def compute_shift(self, seat, label: str = "compute", cancel: Callable[[], Awaitable[None]] | None = None):
+        """Hold the card for an isolated GPU compute job, unloading any Ark-loaded model while it runs."""
+        if why := self._shut(): raise ReactorBusy(why)
+        if not (self.opened or self.mode == "auto"): raise ReactorBusy("The reactor is cold. Ask the captain to press start on the reactor first.")
+        reentered = self.holder == seat.id
+        ep = self.ark.config.endpoints.get(seat.file.mind.endpoint or "")
+        restore = seat.file.mind if reentered and ep and ep.gpu else None
+        await self._arrive(seat.id, None)
+        try:
+            async with self._lock:
+                await self._look()
+                if why := self._shut(): raise ReactorBusy(why)
+                for id, rows in self.seen.items():
+                    if not isinstance(rows, list): continue
+                    e = self.ark.config.endpoints.get(id)
+                    theirs = next((o for o in rows if (o.loaded or o.state in ("loading", "asleep")) and not self._is_ours(id, o)), None)
+                    if theirs and e and e.kind != "lmstudio":
+                        raise ReactorBusy(f"{SERVERS[e.kind]} is keeping {theirs.id} for somebody else, and the ship does not push it out.")
+                if self.ours:
+                    self._changing, self.note = True, f"Clearing the card for {seat.name} …"
+                    try:
+                        await self._unload()
+                        for _ in range(20):
+                            await self._look()
+                            if self._shut(): raise ReactorBusy(self._shut())
+                            if not self.card.total or self.card.free >= int(self.ark.config["reactor_min_free_mb"]): break
+                            await asyncio.sleep(.25)
+                    finally:
+                        self._changing, self.note = False, ""
+                if why := self._shut(): raise ReactorBusy(why)
+                if not self.card.total:
+                    raise ReactorBusy("The ship cannot see how full the card is, because nvidia-smi does not answer. So it does not start GPU compute.")
+                if self.card.load >= WORKING and time.time() - self.worked > 15:
+                    raise ReactorBusy("Something else is keeping the card busy. Try again when it is free.")
+            self.note, self._cancel_holder = f"{seat.name}: GPU compute ({label})", cancel
+            try: yield
+            finally:
+                self._cancel_holder, self.note, self.worked, self.seen_at = None, "", time.time(), 0.0
+            if restore and not self._shut():
+                async with self._lock:
+                    with contextlib.suppress(ReactorBusy): await self._warm(restore)
+        finally:
+            self._leave()
+
+    async def _arrive(self, who: str, mind: Mind | None) -> None:
         if self.holder == who: self._depth += 1; return
         if why := self._shut(): raise ReactorBusy(why)
         w = Waiting(who, mind, time.time(), asyncio.get_running_loop().create_future())
@@ -296,7 +344,7 @@ class Reactor:
         self.queue = [w for w in self.queue if not w.turn.done()]
         if self.holder or not self.queue: return
         first = self.queue[0]
-        if time.time() - first.since < PATIENCE: first = next((w for w in self.queue if (m := self._find(w.mind)) and m.loaded), first)
+        if time.time() - first.since < PATIENCE: first = next((w for w in self.queue if w.mind and (m := self._find(w.mind)) and m.loaded), first)
         self.holder, self._depth, self.since = first.who, 0, time.time()
         for w in [w for w in self.queue if w.who == first.who]: self.queue.remove(w); self._depth += 1; w.turn.set_result(None)
 

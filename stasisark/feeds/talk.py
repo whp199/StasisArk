@@ -8,7 +8,7 @@ from typing import Any, Iterable
 from urllib.parse import quote, urlencode, urlsplit
 
 from .item import FeedError, Item, Source, at, maybe
-from .net import Net
+from .net import Net, relaxed
 from .page import follow as read_link
 from .words import count, plain, tidy, together, unmarked, when
 
@@ -104,7 +104,8 @@ def _lemmy(v: dict[str, Any], host: str) -> Item:
                 when(p.get("published")), together(count(n.get("score"), "point"), count(n.get("comments"), "comment")), extra={"talk": talk, "community": v["community"]["name"]} | ({"alt": alt} if (alt := tidy(p.get("alt_text"), 500)) else {}))
 
 
-def _calm(posts: list[dict[str, Any]], host: str) -> list[Item]: return [_lemmy(v, host) for v in posts if not (v["post"].get("nsfw") or v["community"].get("nsfw") or v["post"].get("featured_local"))]
+def _calm(posts: list[dict[str, Any]], host: str, allow_nsfw: bool = False) -> list[Item]:
+    return [_lemmy(v, host) for v in posts if not (v["post"].get("featured_local") or (not allow_nsfw and (v["post"].get("nsfw") or v["community"].get("nsfw"))))]
 
 
 async def lemmy_fetch(net: Net, query: str, limit: int) -> list[Item]:
@@ -116,13 +117,13 @@ async def lemmy_fetch(net: Net, query: str, limit: int) -> list[Item]:
     except FeedError as e:
         if group and e.status in (400, 404): raise FeedError(f"Lemmy does not know the community {query}. They look like !aww@lemmy.world.") from None
         raise
-    if not (found := _calm(d.get("posts") or [], LEMMY)): raise FeedError(f"There is nothing in {query} right now." if group else f"Lemmy has nothing for “{query}”. Try other words.")
+    if not (found := _calm(d.get("posts") or [], LEMMY, allow_nsfw=relaxed(net))): raise FeedError(f"There is nothing in {query} right now." if group else f"Lemmy has nothing for “{query}”. Try other words.")
     return found[:limit]
 
 
 async def _lemmy_look(net: Net, host: str, id: str) -> Item:
     v = (await net.json(f"https://{host}/api/v3/post?" + urlencode({"id": id}), keep=180))["post_view"]
-    if not (found := _calm([v | {"post": v["post"] | {"featured_local": False}}], host)): raise FeedError("That post is marked as being for adults, so the ship leaves it where it is.")
+    if not (found := _calm([v | {"post": v["post"] | {"featured_local": False}}], host, allow_nsfw=relaxed(net))): raise FeedError("That post is marked as being for adults, so the ship leaves it where it is.")
     talk = (await net.json(f"https://{host}/api/v3/comment/list?" + urlencode({"post_id": id, "sort": "Top", "max_depth": 3, "limit": 50}), keep=180)).get("comments") or []
     return replace(found[0], replies=_some(_lemmy_talk(talk)))
 

@@ -135,7 +135,9 @@ def reactor_(ark) -> dict:
     """The panel. Whose turn it is stays behind her door as well."""
     r = dict(ark.reactor.status); hid = {s.id for s in ark.seats.values() if ark.doors.behind(s.room)}
     if r.get("holder") in hid: r.update(holder=None, why="Somebody is thinking.")
-    return {**r, "queue": [w for w in r.get("queue") or [] if w not in hid], "here": [s.id for s in ark.seats.values() if ark.clock.at_home(s)]}
+    compute = getattr(ark, "compute", None)
+    return {**r, "queue": [w for w in r.get("queue") or [] if w not in hid], "here": [s.id for s in ark.seats.values() if ark.clock.at_home(s)],
+            "compute_pending": compute.pending_view() if compute else [], "compute_targets": compute.target_names() if compute else []}
 
 
 def radio(ark) -> dict:
@@ -237,7 +239,7 @@ async def tuck(ark, who: str):
 @verb
 async def share(ark, url: str = "", number: int | None = None, comment: str = ""):
     """A link on the table."""
-    n = number or ark.finds.number(await ark.feeds.resolve((url or "").strip()))
+    n = number or ark.finds.number(await ark.feeds.resolve((url or "").strip(), by_captain=True))
     if ark.finds.get(n) is None or (number and not ark.finds.for_captain(n)): raise No("That could not be found any more.")
     await ark.finds.share("captain", ark.captain.room, n, comment.strip()[:500])
     return {"id": n}
@@ -690,13 +692,15 @@ async def tune(ark, station: str | None = None, style: str | None = None, seed: 
 
 
 @verb
-async def reactor(ark, do: str = "look"):
-    """`start`, `give_back`, or only a look."""
+async def reactor(ark, do: str = "look", id: int = 0):
+    """`start`, `give_back`, `approve_job`, `decline_job`, or only a look."""
     if do == "start":
         ark.reactor.open()
         for s in ark.seats.values(): ark.clock.retry.pop(s.id, None)
         if hasattr(ark.reactor, "start"): await ark.reactor.start()
     elif do == "give_back": await ark.reactor.give_back()
+    elif do in ("approve_job", "decline_job") and getattr(ark, "compute", None):
+        ark.compute.decide(id, do == "approve_job")
     return reactor_(ark)
 
 

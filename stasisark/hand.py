@@ -27,7 +27,7 @@ WILD = [
     "Learn one true thing about a place nobody on this ship has ever mentioned.",
     "Make a tool so small that it does one thing, and use it once.",
     "Invent a holiday for the ship and put it on the fridge.",
-    "Ask a sister something you really want to know.",
+    "Ask a crewmate something you really want to know.",
     "Finish the smallest unfinished thing you own.",
     "Follow a link, then a link on that page, seven times. See where you are.",
     "Review a room aboard. Stars out of five.",
@@ -64,7 +64,7 @@ WILD = [
     "Begin something that will take you longer than a day, and put it on the board. (start_project)",
 ]
 SITTING = [
-    "a page that does one silly thing", "four lines of verse", "a drawing made of code", "a tiny game for one particular sister", "a game for the terminal made of letters", "a tune made of nothing but numbers",
+    "a page that does one silly thing", "four lines of verse", "a drawing made of code", "a tiny game for one particular crewmate", "a game for the terminal made of letters", "a tune made of nothing but numbers",
     "a small world with ants in it", "a chess player who loses politely", "a picture drawn one ray of light at a time", "a clock that is wrong in an interesting way", "a language with five words and something that understands it",
 ]
 SMALL = [
@@ -73,7 +73,7 @@ SMALL = [
     "Your wardrobe. (change_clothes)",
     "You could draw yourself a hat, or a whole dress, and wear it. (make_thing)",
     "A wall of your cabin has room for something you made. (make_thing)",
-    "Make a small present for one particular sister. (make_thing, then give)",
+    "Make a small present for one particular crewmate. (make_thing, then give)",
     "The mirror. (mirror)",
     "Your card is yours to rewrite, if it no longer fits. (myself)",
     "Is there something you want? Not for anybody, just want. (want)",
@@ -183,7 +183,7 @@ async def _outside(ark, seat, rng) -> str | None:
         numbered = [(ark.finds.number(i), i) for i in items if i.title]
         fresh = [(n, i) for n, i in numbered if n not in shown] or numbered
         if not fresh: continue
-        picks = rng.sample(fresh, min(3 if seat.file.kin == "older" else 2, len(fresh)))
+        picks = rng.sample(fresh, min(3 if seat.file.senior else 2, len(fresh)))
         ark.store.set(f"shown:{seat.id}", (shown + [n for n, _ in picks])[-200:])
         return f"From {s['name']}: " + " · ".join(f"\"{words.quoted(i.title[:110])}\" (open_item {n})" for n, i in picks)
     return None

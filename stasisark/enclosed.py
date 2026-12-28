@@ -18,8 +18,19 @@ from . import play
 MOST = 64 << 20                                                 # bytes, from the crew
 FROM_CAPTAIN = 8 << 20                                          # and from the page, which sends it in one piece
 LEFT_OUT = ("node_modules", "__pycache__")                      # whoever gets it can have these again with one command
-PROGRAMS = {".js", ".mjs", ".cjs", ".ts", ".py", ".sh", ".rb", ".pl", ".lua", ".html", ".htm", ".jar", ".exe", ".appimage", ".tgz", ".gz", ".zip", ".tar", ".xz", ".rs", ".go", ".c", ".cpp", ".bin", ".so", "",
+PROGRAMS = {".js", ".mjs", ".cjs", ".ts", ".py", ".sh", ".rb", ".pl", ".lua", ".html", ".htm", ".jar", ".exe", ".appimage", ".tgz", ".gz", ".zip", ".tar", ".xz", ".rs", ".go", ".c", ".cpp", ".bin", ".so",
             ".desktop", ".run", ".deb", ".rpm", ".flatpakref", ".bash", ".zsh", ".fish", ".php", ".ps1", ".bat", ".cmd", ".msi", ".xhtml", ".wasm", ".whl", ".bz2", ".zst", ".7z", ".rar"}
+
+
+def _is_program(name: str, f: Path) -> bool:
+    """Is this file a script, source, archive, or compiled binary? Extensionless plain text like README or LICENSE is not."""
+    suf = Path(name).suffix.lower()
+    if suf in PROGRAMS: return True
+    if suf: return False
+    try:
+        with f.open("rb") as fp: head = fp.read(4)
+    except OSError: return False
+    return head.startswith((b"#!", b"\x7fELF"))
 
 
 class Enclosed:
@@ -54,7 +65,7 @@ class Enclosed:
 
     def seal(self, id: int, p: "Parcel") -> dict:
         """The letter has a number now, and that is where it lies from here on."""
-        files = _files(p.room / "in"); it = {"name": p.name, "folder": p.folder, "files": len(files), "bytes": sum(f.stat().st_size for f in files.values()), "program": any(Path(n).suffix.lower() in PROGRAMS for n in files)}
+        files = _files(p.room / "in"); it = {"name": p.name, "folder": p.folder, "files": len(files), "bytes": sum(f.stat().st_size for f in files.values()), "program": any(_is_program(n, f) for n, f in files.items())}
         for f in files.values(): f.chmod(0o644)
         to = self.at / str(id); shutil.rmtree(to, ignore_errors=True); (p.room / "in").rename(to); p.drop()
         self.ark.store.update("letters", id, inside=json.dumps(it, ensure_ascii=False)); return it

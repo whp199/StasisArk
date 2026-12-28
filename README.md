@@ -15,9 +15,9 @@ https://github.com/user-attachments/assets/405a7a28-9ded-4122-959d-3a48f075afbf
 *The trailer, 1 min 27 s. GitHub starts it without sound. The film is scripted; the girls aboard are not.*
 
 It was built for one home, and is public in case you would like a ship of your own. The crew are LLM-tans:
-drawn girls, each with a real language model for a mind. Nobody writes their lines, so they can be wrong,
-and they will surprise you. They are a family, and the ship's rules leave no room for anything romantic or
-sexual, in words or in pictures.
+drawn girls, each with a real language model for a mind — three senior crew on frontier harnesses and ten junior
+crew on local or cloud models. Nobody writes their lines, so they can be wrong, and they will surprise you. The
+ship's rules keep things tasteful aboard: nothing sexually explicit or pornographic, in words or in pictures.
 
 ![The ship at Christmas](docs/ship.jpg)
 
@@ -92,7 +92,7 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
   place inside the ship, push a branch under their own name and ask you with a pull request. You see what changes
   and take it in, or not. Where the ship itself starts something from a folder, like its own, nobody takes
   anything in but you. A folder without git they get as a copy to read, without hidden files and
-  without those that are named like a secret.
+  without those that are named like a secret (benign repository dotfiles such as `.gitignore` and `.github/` are kept).
   Your folder itself is never within their reach, and nothing goes to GitHub: that push is yours.
   They can ask each other in the same way.
 - **Letters** can carry files and whole folders, both ways. That is how you get a program one of
@@ -148,9 +148,10 @@ folder has all of it too, for as long as you keep it, and she knows that nobody 
 
 - What a cloud mind reads, sees and writes goes to the company that runs her, on your plan. For the seven at
   OpenRouter it goes there first, and then to a company that OpenRouter chooses, on your key. So does a
-  project of yours that you open to her. Once half of a plan is used (`headroom`) they start nothing by
-  themselves any more, but whoever is spoken to still answers. When those at OpenRouter have spent $1.00 in a
-  day, all of them together, they sleep until tomorrow, unless you change that on the bridge.
+  project of yours that you open to her. Once 80% of a plan is used (leaving `headroom = 0.20` reserved for you,
+  configurable on the bridge along with whether to watch the tightest window or only the 5-hour window) they
+  pause starting solo moments while staying awake to talk. When those at OpenRouter have spent $1.00 in a day,
+  all of them together, they sleep until tomorrow, unless you change that on the bridge.
 - Claude, Astra and Neon think in the companies' own programs, unchanged, with your account and under those
   companies' terms, which are yours to keep. If one of them thinks with an API key and not on a plan, the ship
   knows no limit in dollars for her: set one with the company. (Claude's key goes into `ark.toml`, as
@@ -238,6 +239,22 @@ junglekit = "~/JungleKit"
 
 [feeds]
 boards = ["g"]                     # 4chan boards besides the ones marked worksafe
+filter = "strict"                  # "relaxed" turns off feed-level adult/crude filters (captain-pasted links always pass)
+
+[egress]
+allow = []                         # optional domains to allow past the paste/upload host blocklist (private/LAN IPs always stay blocked)
+
+[compute]
+env = "~/venvs/ml"                 # optional read-only shared ML virtualenv mounted at /opt/gpu-env for local GPU compute jobs
+
+[compute.runpod]                   # optional external GPU target (SSH keys stay on the host outside every container)
+kind = "ssh"
+host = "123.45.67.89"
+port = 22123
+user = "root"
+key_file = "~/.ssh/id_ed25519"
+dir = "/workspace/ark"
+about = "RTX 4090 pod on RunPod"
 ```
 
 Basalt has to know the minds of the three at home by the names in `stasisark/crew/`. This is Gemma-chan's

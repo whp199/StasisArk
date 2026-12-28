@@ -127,7 +127,8 @@ class Antigravity(InCell):
     async def wake(self) -> None:
         who, since = self.seat.id, time.time()
         keep(self.folder / ".gemini" / "config" / "agents" / f"{who}.md", AGENT.format(who=who))
-        keep(self._own / "settings.json", json.dumps({**SETTINGS, "trustedWorkspaces": [f"/home/{who}"], **({"modelProvider": "gemini"} if "GEMINI_API_KEY" in self.extra else {})}))
+        use_credits = bool(getattr(self.ark, "config", {}).get("agy_paid_credits"))
+        keep(self._own / "settings.json", json.dumps({**SETTINGS, "useG1Credits": use_credits, "trustedWorkspaces": [f"/home/{who}"], **({"modelProvider": "gemini"} if "GEMINI_API_KEY" in self.extra else {})}))
         self.child = await self._enter(Acp, "acp", "--stdio", "--disable-telemetry", "--include-default-customizations=false", "--log-file", f"{LOGS}/acp.log", "--agent", who)
         about = {"cwd": f"/home/{who}", "mcpServers": [{"type": "http", "name": "ark", "url": self.door, "headers": [{"name": "Authorization", "value": f"Bearer {self.seat.token}"}]}],
                  "_meta": {"antigravity": {"eagerMcpServers": ["ark"], "systemPrompt": {"append": self.persona}}}}

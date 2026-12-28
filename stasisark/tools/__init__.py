@@ -183,7 +183,7 @@ class Toolbox:
             if name in ("terminal", "press"): return Result(f"`{name}` is a command on your computer and no tool. Type it in the `shell`, for example: {'terminal python3 quiz.py' if name == 'terminal' else 'press Right space'}", ok=False)
             near = [n for n in TOOLS if n.startswith(name[:4])] if name else []
             return Result(f"There is no tool called {name}." + (f" Did you mean {', '.join(near)}?" if near else ""), ok=False)
-        if t.group == "older" and seat.file.kin != "older": return Result("That one is for the older sisters. `ask_for_help` brings one of them.", ok=False)
+        if t.group == "older" and not seat.file.senior: return Result("That one is for the senior crew. `ask_for_help` brings one of them.", ok=False)
         left, before, shut = seat.back, seat.turn and seat.turn.at or seat.room, self.ark.doors.alone(seat); seat.went_on(name)          # before: where she thinks she is. An answer may have taken her to whoever asked
         try:
             out = t.fn(Ctx(self.ark, seat), **tidy(t, args))

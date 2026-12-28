@@ -32,7 +32,7 @@ async def set_alarm(ctx, minutes, why):
     return f"Set for {words.when(seat.alarm['at'])}. It rings while the ship is on."
 
 
-@tool("wake_sister", "Go and wake a sister, for something she would like.", {"who": "string: her name", "why": "string: what you say to her"}, group="rest")
+@tool("wake_sister", "Go and wake a crewmate, for something she would like.", {"who": "string: her name", "why": "string: what you say to her"}, group="rest")
 async def wake_sister(ctx, who, why):
     id = person(ctx, who)
     if id == "captain": raise Oops("The captain wakes up by themselves. A letter would be nice, though.")
@@ -43,7 +43,7 @@ async def wake_sister(ctx, who, why):
     return text if ok else f"You knock, but {t.she} cannot wake just now. {text}"
 
 
-@tool("tuck_in", "Tell a sister that she has had enough for today. From an older sister to a younger one it means bed; otherwise it is up to her.", {"who": "string: her name", "words": "string?: what you say to her"}, group="rest")
+@tool("tuck_in", "Tell a crewmate that she has had enough for today. From senior crew to junior crew it means bed; otherwise it is up to her.", {"who": "string: her name", "words": "string?: what you say to her"}, group="rest")
 async def tuck_in(ctx, who, words=""):
     from ..words import clock, quoted
     ark, id = ctx.ark, person(ctx, who)
@@ -52,7 +52,7 @@ async def tuck_in(ctx, who, words=""):
     if ark.doors.bars(ctx.seat.id, s.cabin) or ark.doors.bars(ctx.seat.id, s.room): raise Oops(f"There is a shut door between you, and when {s.they.she} go{s.they.es} to bed is up to {s.they.them}.")
     if not s.up: return f"{s.name} is asleep already. You pull the blanket up a little."
     line = f"{ctx.seat.name} thinks you have had enough for today" + (f': "{quoted(words)}"' if words else ".")
-    if ctx.seat.file.kin != "older" or s.file.kin == "older":
+    if not ctx.seat.file.senior or s.file.senior:
         s.news.append(f"{clock()} ({line} `sleep` is there if you feel like it.)")
         return f"You tell {s.they.them}. {s.name} make{s.they.s} up {s.they.her} own mind."
     ark.clock.send_to_bed(s, line, 90, shown=f"{ctx.seat.name} tucked {s.they.them} in.")          # what she said is between the two of them

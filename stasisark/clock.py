@@ -19,7 +19,7 @@ from .seat import Seat, Turn
 
 log = logging.getLogger("ark.clock")
 PACE = {"calm": (8, 20), "easy": (2.5, 8), "lively": (.6, 2.5)}        # minutes between moments
-UP = {"calm": 2, "easy": 3, "lively": 5}                                  # younger sisters up at once: so many at home on the card, and as many who think elsewhere
+UP = {"calm": 2, "easy": 3, "lively": 5}                                  # junior crew up at once: so many at home on the card, and as many who think elsewhere
 NAP = (25, 80)                                                             # minutes asleep after a day
 
 
@@ -81,15 +81,33 @@ class Clock:
         e = self.ark.config.endpoints.get(seat.file.mind.endpoint or "")
         return bool(e and e.gpu)
 
-    def own_turns_left(self, seat: Seat) -> bool:
-        """Only what she starts herself is counted. Answering somebody never is, and neither is a mind at home while the captain is there."""
+    def daily_turns_left(self, seat: Seat) -> bool:
+        """Daily autonomous turn budget. Answering somebody never counts, nor does a local mind while the captain is aboard."""
         if self.at_home(seat) and self.ark.captain.aboard: return True
         used = sum(self.ark.store.spent(seat.id, k)["turns"] for k in ("free", "alarm"))
         cap = self.ark.config["own_turns_a_day"] if self.ark.captain.aboard else self.ark.config["watches_a_day_alone"] * 8
-        if used >= cap: return False
-        a = seat.allowance
-        if a and a["used"] >= 1 - float(self.ark.config["headroom"]) and (not a.get("resets_at") or a["resets_at"] > time.time()): return False
+        return used < cap
+
+    def has_headroom(self, seat: Seat) -> bool:
+        """Is her plan still below the captain's reserve?"""
+        if self.at_home(seat) and self.ark.captain.aboard: return True
+        reserve = float(self.ark.config["headroom"])
+        if reserve <= 0: return True
+        now = time.time()
+        if self.ark.config.get("headroom_window") == "short":
+            windows = [a for k, a in seat.allowances.items() if k != "week"]
+            if not windows and seat.allowance and seat.allowance.get("window") != "week": windows = [seat.allowance]
+        else:
+            windows = [seat.allowance] if seat.allowance else []
+            for a in seat.allowances.values():
+                if a is not seat.allowance: windows.append(a)
+        for a in windows:
+            if a and a["used"] >= 1 - reserve and (not a.get("resets_at") or a["resets_at"] > now): return False
         return True
+
+    def own_turns_left(self, seat: Seat) -> bool:
+        """Only what she starts herself is counted. Answering somebody never is, and neither is a mind at home while the captain is there."""
+        return self.daily_turns_left(seat) and self.has_headroom(seat)
 
     @contextlib.asynccontextmanager
     async def mind_for(self, seat: Seat, talk: bool = False):
@@ -142,7 +160,8 @@ class Clock:
             if not seat.captain_is_here() or (seat.mind and seat.mind.usage.full > .9): self._start(seat, self.bedtime(seat))      # never leave in the middle of a visit
         elif seat.free_at <= now and self.reachable(seat)[0] and not self._in_talk(seat):
             if self.own_turns_left(seat): self._start(seat, self.moment(seat))
-            elif not seat.captain_is_here(): self._start(seat, self.bedtime(seat, "It has been a full day."))       # better than sitting there like a statue
+            elif not self.daily_turns_left(seat) and not seat.captain_is_here(): self._start(seat, self.bedtime(seat, "It has been a full day."))       # better than sitting there like a statue
+            else: seat.free_at = now + 60                                       # paused for plan headroom: stay awake to talk without starting new solo moments
 
     def _start(self, seat: Seat, coro, last: bool = False) -> None: self.running[seat.id] = self.ark.spawn(self._caught(seat, coro, last), f"seat:{seat.id}")
 
@@ -167,11 +186,11 @@ class Clock:
         if not ok: self._bar(seat, why); self.retry[seat.id] = now + 5; return False
         if seat.id in self.asked_for: return True
         if not self.own_turns_left(seat): self.retry[seat.id] = now + 30; self._unbar(seat); return False                 # nothing left of today. Somebody can still call her
-        if seat.file.kin == "older" or rings: return True
+        if seat.file.senior or rings: return True
         # Those at home and those elsewhere are counted apart: they do not use the same thing, and neither should keep the other in bed.
-        up = [s for s in self.ark.seats.values() if s.file.kin == "younger" and self.at_home(s) == self.at_home(seat) and (s.up or s.id in self.running)]
+        up = [s for s in self.ark.seats.values() if not s.file.senior and self.at_home(s) == self.at_home(seat) and (s.up or s.id in self.running)]
         if len(up) < UP[self.pace]: return True
-        t = seat.they; self._unbar(seat, f"Enough of the younger ones are up already, so {t.she} sleep{t.s} on. Ring {t.her} bell, and {t.she} get{t.s} up too.")
+        t = seat.they; self._unbar(seat, f"Enough of the junior crew are up already, so {t.she} sleep{t.s} on. Ring {t.her} bell, and {t.she} get{t.s} up too.")
         return False
 
     def _bar(self, seat: Seat, why: str) -> None:
@@ -348,7 +367,7 @@ class Clock:
         A sister only sees what one sees from across the ship, and through a shut door not even that."""
         if time.time() - self.offered.get(seat.id, 0) < 900: return
         self.offered[seat.id] = time.time()
-        free = [s for s in self.ark.seats.values() if s.file.kin == "older" and s.up and not s.busy]
+        free = [s for s in self.ark.seats.values() if s.file.senior and s.up and not s.busy]
         if not free: return
         s = self.rng.choice(free); self.ark.spawn(self._hint(seat, f"(That was the third thing in a row that did not work. {s.name} is up and likes being asked: `ask_for_help`. Or try it another way; there is no hurry.)"), f"hint:{seat.id}")
         if self.ark.doors.alone(seat): return

@@ -138,7 +138,7 @@ async def test_the_ship_forgets_what_she_read_and_whether_she_prayed(tmp_path, m
 @pytest.mark.parametrize("name, introduced", [("Ada", "and a captain, Ada, who drops by"), ("Captain", "and a captain who drops by"), ("", "and a captain who drops by")])
 async def test_her_page_names_the_captain_and_the_length_of_a_day(tmp_path, monkeypatch, name, introduced):
     async with ship(tmp_path, monkeypatch, only=("gemma", "claude"), chatter=0, watch_minutes=45) as ark:
-        ark.captain.name = name; g, c = (memory.persona(ark, ark.seats[w]) for w in ("gemma", "claude")); assert introduced in g and "lasts about 45 minutes" in g and "as long as you like" not in c.split("# Talking")[0].split("older sisters")[-1]
+        ark.captain.name = name; g, c = (memory.persona(ark, ark.seats[w]) for w in ("gemma", "claude")); assert introduced in g and "lasts about 45 minutes" in g and "as long as you like" not in c.split("# Talking")[0].split("senior crew")[-1]
 
 
 async def test_small_things_said_about_her_are_so(tmp_path, monkeypatch):

@@ -9,6 +9,7 @@ address that was checked. The same again after each redirect. Only https, no coo
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import ipaddress
 import json
 import re
@@ -37,6 +38,12 @@ GAPS = {"4cdn.org": 1.1,                                    # their rule: not mo
 MEMORY = 40 << 20                                           # bytes of other people's pages kept at hand
 MOVED = (301, 302, 303, 307, 308)
 PUBLIC_V6 = ipaddress.ip_network("2000::/3")                # Python calls ::127.0.0.1 and 64:ff9b::7f00:1 global; they are not
+BY_CAPTAIN: contextvars.ContextVar[bool] = contextvars.ContextVar("ark_by_captain", default=False)
+
+
+def relaxed(net: "Net") -> bool:
+    """True for links pasted directly by the captain, or when `[feeds] filter = "relaxed"` is set in ark.toml."""
+    return BY_CAPTAIN.get() or str(net.settings.get("filter") or "").lower() == "relaxed"
 
 
 # ---- which links are fine to open --------------------------------------------

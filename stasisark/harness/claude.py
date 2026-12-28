@@ -199,7 +199,8 @@ class ClaudeCode(InCell):
     def _quota(self, info: dict[str, Any]) -> Iterator[Step]:
         windows = [Allowance(w["utilization"], w.get("resetsAt"), WINDOWS.get(name, name)) for name, w in (info.get("unifiedWindows") or {}).items() if w.get("utilization") is not None]
         yield from sorted(windows, key=lambda a: a.used)                         # the tightest one last, where it is remembered
-        beyond = bool(info.get("isUsingOverage"))                               # the plan is empty and the captain is paying for every word: stop here
+        overage_ok = bool(getattr(self.ark, "config", {}).get("claude_overage"))
+        beyond = bool(info.get("isUsingOverage")) and not overage_ok             # stop on paid overage unless the captain opted in on the bridge
         self._stopped = self._stopped or beyond
         if beyond or info.get("status") == "rejected": self._limit = info.get("resetsAt") or 0.0
 

@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 from ..harness.base import Image
 from . import archive, chan, closed, page, radio, rss, social, talk, wonders, youtube
 from .item import ODD, Closed, FeedError, Item, Source
-from .net import Net, address
+from .net import BY_CAPTAIN, Net, address
 from .pictures import Pictures, look, served
 from .words import tidy
 
@@ -80,8 +80,8 @@ class Feeds:
         if not (s := SOURCES.get(item.source)) or not s.expand: return item
         with _plainly(s): return await s.expand(self.net, item)
 
-    async def resolve(self, url: str) -> Item:
-        """Whatever the captain pasted: a link, a picture, or only words. The Item says honestly how much is known."""
+    async def resolve(self, url: str, *, by_captain: bool = False) -> Item:
+        """Whatever was pasted: a link, a picture, or only words. `by_captain`: pasted directly by the captain, bypassing strict feed filters."""
         given = url.strip()
         if given.startswith("data:"):
             return Item("pasted", hashlib.sha256(given.encode()).hexdigest()[:16], "A picture", image=served(await self.pictures.get(given)), extra={"note": "Pasted here. The ship knows nothing about it but what it shows."})
@@ -90,13 +90,17 @@ class Feeds:
             if not given: raise FeedError("There is nothing there. Paste a link, some words or a picture.")
             return Item("pasted", hashlib.sha256(given.encode()).hexdigest()[:16], tidy(given.split("\n")[0], 90), link, text=tidy(given, 20_000, lines=True), extra={"note": "Pasted here. The ship did not look anything up."})
         link = address(link); u = urlsplit(link)
-        for s in SOURCES.values():
-            if s.follow and s.links and re.match(s.links, f"{(u.hostname or '').lower()}{u.path or '/'}"):
-                try:
-                    with _plainly(s): item = await s.follow(self.net, link)
-                except Closed as e: return page.only_the_link(link, str(e))
-                if item: return item
-        return await page.follow(self.net, link)
+        tok = BY_CAPTAIN.set(True) if by_captain else None
+        try:
+            for s in SOURCES.values():
+                if s.follow and s.links and re.match(s.links, f"{(u.hostname or '').lower()}{u.path or '/'}"):
+                    try:
+                        with _plainly(s): item = await s.follow(self.net, link)
+                    except Closed as e: return page.only_the_link(link, str(e))
+                    if item: return item
+            return await page.follow(self.net, link)
+        finally:
+            if tok is not None: BY_CAPTAIN.reset(tok)
 
     async def cached(self, url: str) -> Path:
         """The ship's own small copy of a picture. The page asks for it as /cache/pictures/<name>."""

@@ -9,7 +9,7 @@ from urllib.parse import quote, urlencode, urlsplit
 
 from . import rss
 from .item import FeedError, Item, Source, at, maybe
-from .net import Net
+from .net import Net, relaxed
 from .words import count, plain, tidy, together, when
 
 GROWN_UP = "That post is marked as being for adults, so the ship leaves it where it is."
@@ -47,7 +47,8 @@ async def sky_fetch(net: Net, query: str, limit: int) -> list[Item]:
         near = (await net.json(f"{SKY}app.bsky.actor.searchActorsTypeahead?" + urlencode({"q": name, "limit": 6}), keep=3600)).get("actors") or []
         names = ", ".join(f"{a['handle']} ({tidy(a.get('displayName'), 40)})" for a in near)
         raise FeedError("Bluesky does not let programs search what people say. It works with a name" + (f"; these are close: {names}." if names else ", such as bsky.app, or with nothing at all for what is popular."))
-    found = [_sky(x["post"]) for x in d.get("feed") or [] if not _marked(x["post"])]
+    open_all = relaxed(net)
+    found = [_sky(x["post"]) for x in d.get("feed") or [] if open_all or not _marked(x["post"])]
     if not found: raise FeedError("There is nothing there right now.")
     return found[:limit]
 
@@ -55,11 +56,12 @@ async def sky_fetch(net: Net, query: str, limit: int) -> list[Item]:
 async def _sky_look(net: Net, uri: str) -> Item:
     t = (await net.json(f"{SKY}app.bsky.feed.getPostThread?" + urlencode({"uri": uri, "depth": 2, "parentHeight": 0}), keep=120))["thread"]
     if "post" not in t: raise FeedError("That post is not there any more.")
-    if _marked(t["post"]): raise FeedError(GROWN_UP)
+    open_all = relaxed(net)
+    if not open_all and _marked(t["post"]): raise FeedError(GROWN_UP)
     said = []
     for r in t.get("replies") or []:
         for mark, x in (("", r), *(("↳ ", a) for a in (r.get("replies") or [])[:3])):
-            if "post" in x and not _marked(x["post"]) and (words := tidy(x["post"]["record"].get("text"), 800, lines=True)): said.append((mark + x["post"]["author"]["handle"], words))
+            if "post" in x and (open_all or not _marked(x["post"])) and (words := tidy(x["post"]["record"].get("text"), 800, lines=True)): said.append((mark + x["post"]["author"]["handle"], words))
     return replace(_sky(t["post"]), replies=said[:40])
 
 

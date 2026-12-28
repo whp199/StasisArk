@@ -15,33 +15,33 @@ from .web import OWN
 
 def _sister(ctx, who):
     id = person(ctx, who)
-    if id not in ctx.ark.seats or id == ctx.seat.id: raise Oops("That works with a sister.")
+    if id not in ctx.ark.seats or id == ctx.seat.id: raise Oops("That works with a crewmate.")
     return ctx.ark.seats[id]
 
 
 @tool("show_screen", "Turn your screen to somebody: they see what is on it, what you write while you work and where your browser goes. Until you do, it is turned away from everybody, and it turns away again when you go to bed.", {
-    "to": "string: captain, a sister's name, everybody, or nobody to turn it away", "keyboard": "boolean?: true if they may type on your computer too", "always": "boolean?: true if they need never ask again"}, group="help")
+    "to": "string: captain, a crewmate's name, everybody, or nobody to turn it away", "keyboard": "boolean?: true if they may type on your computer too", "always": "boolean?: true if they need never ask again"}, group="help")
 async def show_screen(ctx, to, keyboard=False, always=False):
     doors, seat, said = ctx.ark.doors, ctx.seat, " ".join(re.sub(r"[^a-z]+", " ", to.lower()).split())
     if said in ("nobody", "no one", "noone", "none", "no", "off", "away", "me", "myself", "just me", "only me", "private", "false", "nobody else", "no one at all"): return ("Your screen is turned away from everybody." if doors.away(seat) else "It is turned away already. Nobody sees it.") + seat.settle()
-    if said in ("sisters", "all sisters", "my sisters", "the sisters", "all my sisters", "all the sisters"): raise Oops("One by one, please: `show_screen` with each of their names. Everybody would mean the captain, too.")
+    if said in ("sisters", "all sisters", "my sisters", "the sisters", "all my sisters", "all the sisters", "crewmates", "all crewmates"): raise Oops("One by one, please: `show_screen` with each of their names. Everybody would mean the captain, too.")
     who = "everybody" if said in ("everybody", "everyone", "all", "all of them", "the crew", "everybody else") else person(ctx, to)
-    if who == seat.id: raise Oops("You see it anyway. Say who else may: captain, a sister's name, or everybody.")
-    young = who in ctx.ark.seats and ctx.ark.seats[who].file.kin != "older"; hands = keyboard and not young
+    if who == seat.id: raise Oops("You see it anyway. Say who else may: captain, a crewmate's name, or everybody.")
+    young = who in ctx.ark.seats and not ctx.ark.seats[who].file.senior; hands = keyboard and not young
     doors.turn(seat, who, hands=hands, how="always" if always else "today"); she = who in ctx.ark.seats; done = seat.settle()
-    return (f"Your screen is turned to {'the captain' if who == 'captain' else 'everybody' if who == 'everybody' else ctx.ark.name_of(who)} now{', the captain too' if who == 'everybody' else ''}{', and they may type on it. The keyboard opens everything in your home, only your diary and your notes are put away while they type. Close what you have open of them first' if hands else ". The keyboard stays yours: only the older sisters type on somebody else's computer" if keyboard else ''}. It shows {doors.glimpse(seat) or 'nothing yet'}. "
+    return (f"Your screen is turned to {'the captain' if who == 'captain' else 'everybody' if who == 'everybody' else ctx.ark.name_of(who)} now{', the captain too' if who == 'everybody' else ''}{', and they may type on it. The keyboard opens everything in your home, only your diary and your notes are put away while they type. Close what you have open of them first' if hands else ". The keyboard stays yours: only the senior crew type on somebody else's computer" if keyboard else ''}. It shows {doors.glimpse(seat) or 'nothing yet'}. "
             f"{f'{(t := ctx.ark.seats[who].they).she.capitalize()} see{t.s} what is on it and what you do on your computer' if she else 'They see what is on it, what you write while you work, what you are busy with and which addresses you visit'}, from now {'on, whenever they like' if always else 'until you go to bed'}: not what was there before, not a page of your diary or your notes, unless a program of yours reads it out, and not what you only think. `show_screen` with to: nobody turns it away.{done}")
 
 
-@tool("ask_for_help", "Ask an older sister to come and sit with you when something does not work. While she helps, she sees your screen and what you tried last, and she may type on your computer (your diary and your notes are put away while she does; close what you have open of them first). If none of them is up you say it aloud, and that is heard through a shut door too.", {"what": "string: what you want to do and what goes wrong"}, group="help")
+@tool("ask_for_help", "Ask one of the senior crew to come and sit with you when something does not work. While she helps, she sees your screen and what you tried last, and she may type on your computer (your diary and your notes are put away while she does; close what you have open of them first). If none of them is up you say it aloud, and that is heard through a shut door too.", {"what": "string: what you want to do and what goes wrong"}, group="help")
 async def ask_for_help(ctx, what):
     ark, seat = ctx.ark, ctx.seat
-    older = [s for s in ark.seats.values() if s.file.kin == "older" and s is not seat]
+    older = [s for s in ark.seats.values() if s.file.senior and s is not seat]
     free = [s for s in older if s.up and ark.clock.can_talk(s)]
     if not free:
         shut = ark.doors.behind(seat.room); heard = ark.captain.aboard and ark.captain.room != "chapel"            # she wants to be heard, so it carries through her own door
         ark.bus.emit("say", seat.id, ark.captain.room if shut and heard else seat.room, text=f"Can somebody help me? {what}"[:400], mood="worry", through="door" if shut else None)
-        return f"None of the older sisters is up just now. You said it aloud{'; perhaps the captain hears it' if heard else ', but the captain cannot hear it just now'}. Something else in the meantime, or try it another way?"
+        return f"None of the senior crew is up just now. You said it aloud{'; perhaps the captain hears it' if heard else ', but the captain cannot hear it just now'}. Something else in the meantime, or try it another way?"
     helper = min(free, key=lambda s: (s.busy, s.room != seat.room, ark.rng.random()))
     ark.doors.turn(seat, helper.id, hands=True, how="help"); ark.doors.let_in(seat.id, helper.id)
     ark.bus.emit("say", seat.id, seat.room, text=f"{helper.name}? Can you help me with something?", mood="worry", to=[helper.id])
@@ -67,7 +67,7 @@ def _on_screen(s, r: dict, helping: bool) -> bool:
     return r["name"] == "web_search" or bool(t) and (t.group in ("computer", "web") or helping and not r["ok"] and t.group not in ("memory", "social", "feast", "help", "rest", "chapel", "mine", "photos") and t.name != "give")
 
 
-@tool("sit_with", "Sit down next to a sister and look at her screen. If she has not turned it to you, this asks her first.", {"who": "string: her name"}, group="help")
+@tool("sit_with", "Sit down next to a crewmate and look at her screen. If she has not turned it to you, this asks her first.", {"who": "string: her name"}, group="help")
 async def sit_with(ctx, who):
     ark, seat, s = ctx.ark, ctx.seat, _sister(ctx, who); doors = ark.doors
     if not doors.looks(seat.id, s):
@@ -84,11 +84,11 @@ async def sit_with(ctx, who):
     out.append(f"On {s.they.her} screen:\n" + (f"{words.MARKED}\n" if page else "") + f"{words.line(s.screen.get('title') or s.screen['kind'], 200)}\n{s.screen['text'][-2500:]}" if s.screen.get("text") else f"On {s.they.her} screen: {doors.glimpse(s, seat.id) or 'nothing just now'}.")
     tried = [r for r in s.recent if r["ok"] is not None and _on_screen(s, r, helping) and r["ts"] >= g["since"] - (1800 if helping else 0)][-6:]
     if tried: out.append(f"What {s.they.she} did last:\n" + "\n".join(f"- {r['name']} {json.dumps(r['args'], ensure_ascii=False)[:400]}\n  → {'' if r['ok'] else 'did not work: '}{r['text'][:500]}" for r in tried))
-    if near and doors.types(seat.id, s) and seat.file.kin == "older": out.append(f"You can type on {s.they.her} computer with `on_her_computer`; {s.they.she} see{s.they.s} everything you do. Tell {s.they.them} what you found with `say`, then give {s.they.them} the keyboard back.")
+    if near and doors.types(seat.id, s) and seat.file.senior: out.append(f"You can type on {s.they.her} computer with `on_her_computer`; {s.they.she} see{s.they.s} everything you do. Tell {s.they.them} what you found with `say`, then give {s.they.them} the keyboard back.")
     return "\n\n".join(out)
 
 
-@tool("on_her_computer", "Type a command on the computer of the sister you are sitting with, if she lets you. She sees it. Nothing you start goes on when the command is done, and her diary and her notes are put away so long.", {"who": "string: her name", "command": "string: what to type", "seconds": "integer?: how long it may take (60)"}, group="older", label="helping a sister")
+@tool("on_her_computer", "Type a command on the computer of the crewmate you are sitting with, if she lets you. She sees it. Nothing you start goes on when the command is done, and her diary and her notes are put away so long.", {"who": "string: her name", "command": "string: what to type", "seconds": "integer?: how long it may take (60)"}, group="older", label="helping a crewmate")
 async def on_her_computer(ctx, who, command, seconds=60):
     ark, seat, s = ctx.ark, ctx.seat, _sister(ctx, who)
     if not ark.doors.types(seat.id, s): raise Oops(f"The keyboard is {s.they.hers}. {s.name} can give it to you (`show_screen` with keyboard: true), or ask you for help.")

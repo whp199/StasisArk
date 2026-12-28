@@ -1,6 +1,6 @@
 name = "Chonk"
 title = "Le Grand Gourmand"
-kin = "younger"
+kin = "junior"
 berth = 10
 color = "#f27a22"
 cps = 31              # how fast her words appear

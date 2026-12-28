@@ -120,7 +120,7 @@ async def test_what_a_card_offers_can_be_done_where_she_is(tmp_path, monkeypatch
     async with ship(tmp_path, monkeypatch) as ark:
         await awake(ark, "gemma"); g = ark.seats["gemma"]; g.file.mind.options["tools"] = "room"; names = lambda: {t.name for t in ark.tools.for_seat(g)}
         assert "visit_work" not in names(); g.at_hand = ark.tools.named_in(["Claude hung \"x\" in the gallery. (visit_work 3)"]); assert "visit_work" in names()
-        assert "older sisters" in (await call(ark, g, "on_her_computer", who="claude", command="ls")).text
+        assert "senior crew" in (await call(ark, g, "on_her_computer", who="claude", command="ls")).text
 
 
 async def test_the_captain_has_a_cabin_too(tmp_path, monkeypatch):

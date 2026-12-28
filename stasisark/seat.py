@@ -120,6 +120,7 @@ class Seat:
         self.ended = "end"                              # how her last turn ended
         self.may_pass = False                           # what she was asked in the middle of something may stay without an answer
         self.allowance: dict[str, Any] | None = None
+        self.allowances: dict[str, dict[str, Any]] = {}
         self._tools_seen = 0.0
         self._last_words: list[str] = []
         self.bed: float | None = None   # she asked to sleep: seconds, or 0 for "until I wake"
@@ -445,7 +446,10 @@ class Seat:
                         elif step.text.strip(): self.mutter(step.text)
                     elif isinstance(step, ToolStart): self.deaf = False; report.tools += 1; self.went_on(step.name); self._tool(step)
                     elif isinstance(step, ToolEnd): self._tool_end(step)
-                    elif isinstance(step, Allowance): self.allowance = {"used": step.used, "resets_at": step.resets_at if isinstance(step.resets_at, (int, float)) else None, "window": step.window, "seen": time.time()}
+                    elif isinstance(step, Allowance):
+                        entry = {"used": step.used, "resets_at": step.resets_at if isinstance(step.resets_at, (int, float)) else None, "window": step.window, "seen": time.time()}
+                        self.allowance = entry
+                        self.allowances[step.window or ""] = entry
                     elif isinstance(step, Done): report.reason, report.error, report.more = step.reason, step.error, step.more; self._resets = step.resets_at
             except BaseException: self._over(); raise
             finally: bus.emit("thinking", self.id, self.room, live=True, on=False)
@@ -540,7 +544,7 @@ class Seat:
         name = entry["name"] if entry else ""; desk = name == "web_search" or getattr(TOOLS.get(name), "group", "") in ("computer", "web")
         if name not in UNSEEN: self._aside("tool", self.cabin, id=step.id, name=name, phase="ok" if step.ok else "error", brief=step.text[:200] if desk and not step.ok else None)
         self.stuck = [] if step.ok else [*self.stuck[-9:], f"{name}: {step.text[:300]}"]
-        if len(self.stuck) == 3 and self.file.kin == "younger": self.ark.clock.looks_stuck(self)
+        if len(self.stuck) == 3 and not self.file.senior: self.ark.clock.looks_stuck(self)
 
 
 def _mail(d: dict, who: str) -> str:

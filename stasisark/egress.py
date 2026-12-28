@@ -100,12 +100,17 @@ def is_public(address: str, own: list = []) -> bool:
     return not any(a.version == n.version and a in n for n in own)
 
 
-def refusal(host: str) -> str:
-    """Why this name is not for the ship, or nothing."""
+def _matches(host: str, names: frozenset[str]) -> bool:
+    parts = host.split(".")
+    return f"={host}" in names or any(".".join(parts[i:]) in names for i in range(len(parts)))
+
+
+def refusal(host: str, allow: frozenset[str] = frozenset()) -> str:
+    """Why this name is not for the ship, or nothing. `allow` may override TAKES_POSTS, never HOUSE_NAMES."""
     parts = host.split(".")
     if host == GALLERY: return f"The gallery hangs aboard, so its address is a plain one: http://{GALLERY}/ and the number of the work."
     if host == GIT: return f"The captain's projects are aboard, so their address is a plain one: http://{GIT}/ and the name of the project."
-    if f"={host}" in TAKES_POSTS or any(".".join(parts[i:]) in TAKES_POSTS for i in range(len(parts))):
+    if _matches(host, TAKES_POSTS) and not (allow and _matches(host, allow)):
         return f"{host} takes posts or files from anybody, and the ship only reads. That door is shut."
     if parts[-1] in HOUSE_NAMES or len(parts) == 1 and not parts[0].isdigit():
         return f"{host} is a name for something inside a house, not on the open internet."
@@ -213,10 +218,27 @@ class Egress:
         finally:
             live.discard(task); writer.close()
 
+    def _cfg(self) -> dict:
+        c = getattr(self.ark, "config", None)
+        v = c.get("egress") if c and hasattr(c, "get") else None
+        return v if isinstance(v, dict) else {}
+
+    def _allowed_hosts(self) -> frozenset[str]:
+        raw = self._cfg().get("allow")
+        if not isinstance(raw, list): return frozenset()
+        return frozenset(s for x in raw if isinstance(x, str) and (s := x.strip().lower().rstrip(".")))
+
+    def _allowed_ports(self) -> tuple[int, ...]:
+        raw = self._cfg().get("ports")
+        if not isinstance(raw, list): return PORTS
+        extra = [int(p) for p in raw if isinstance(p, int) and not isinstance(p, bool) and 1 <= p <= 65535]
+        return tuple(dict.fromkeys([*PORTS, *extra]))
+
     async def _tunnel(self, who: str, target: str, reader, writer) -> None:
         host, _, port = target.rpartition(":")
+        ports = self._allowed_ports()
         secure = port.isdecimal() and int(port) == 443                  # 0443 is the same door
-        if port.isdecimal() and int(port) in PORTS and (":" in host or re.fullmatch(r"\d+|0x[0-9a-f]*", _host(host).rpartition(".")[2])): raise Refused("Say the name of the site and not its number: behind a number the ship cannot tell whose door it is.")          # into a secure line it cannot look, and the name inside may be missing or somebody else's
+        if port.isdecimal() and int(port) in ports and (":" in host or re.fullmatch(r"\d+|0x[0-9a-f]*", _host(host).rpartition(".")[2])): raise Refused("Say the name of the site and not its number: behind a number the ship cannot tell whose door it is.")          # into a secure line it cannot look, and the name inside may be missing or somebody else's
         there_reader, there = await self._dial(host, port)
         try:
             writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
@@ -226,7 +248,7 @@ class Egress:
                 hello = await asyncio.wait_for(reader.readexactly(min(int.from_bytes(start[3:]), 1 << 15)), 10) if start[0] == 22 else b""
                 try: name = hello_name(hello)
                 except (ValueError, IndexError): no = "Only ordinary https goes out through port 443."
-                else: no = name and refusal(name)
+                else: no = name and refusal(name, self._allowed_hosts())
                 if no: self._no[who] = (time.time(), no); return        # too late for a polite answer, so the line just closes
                 there.write(start + hello)
             else:
@@ -267,11 +289,12 @@ class Egress:
 
     # ---- finding the way ----
     async def _dial(self, host: str, port: str) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
-        if not port.isdecimal() or int(port) not in PORTS: raise Refused("Only the two web ports, 80 and 443, are open from the ship.")
+        ports = self._allowed_ports()
+        if not port.isdecimal() or int(port) not in ports: raise Refused("Only the two web ports, 80 and 443, are open from the ship.")
         host = _host(host)
         if ":" not in host:
             if not NAME.fullmatch(host): raise Refused("That is not a web address the ship understands.")
-            if no := refusal(host): raise Refused(no)
+            if no := refusal(host, self._allowed_hosts()): raise Refused(no)
         addresses = [a for a in await self._look_up(host) if is_public(a, self._neighbours())]
         if not addresses: raise Refused(f"{host} is not on the open internet. The ship stays away from the captain's own machines and network.")
         for a in addresses[:4]:

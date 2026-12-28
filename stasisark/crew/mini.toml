@@ -1,6 +1,6 @@
 name = "Mini"
 title = "Two of a Kind"
-kin = "younger"
+kin = "junior"
 berth = 9
 color = "#1fae9c"
 cps = 37              # how fast her words appear

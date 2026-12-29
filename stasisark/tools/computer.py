@@ -220,11 +220,16 @@ async def look_at(ctx, path):
     if low.strip() == "terminal": raise Oops("What stands in the terminal you see when you type `terminal` in the `shell`.")
     if low.endswith(PAGES): return await _page(ctx, c, path)
     probe = f"f={quote(path)}; [ -f \"$f\" ] || {{ echo missing; exit 3; }}; mkdir -p /tmp/look; "
+    out, mime = "/tmp/look/out.png", "image/png"
     if low.endswith(SOUNDS):
         r = await c.run(probe + "ffmpeg -v error -y -i \"$f\" -lavfi 'showspectrumpic=s=900x380:legend=1' /tmp/look/out.png && ffprobe -v error -show_entries format=duration -of csv=p=0 \"$f\" && ffmpeg -hide_banner -nostats -i \"$f\" -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume' | sed 's/.*] //'", timeout=60)
         about = "A sound. This is its spectrogram: time runs to the right, high notes are at the top. "
     elif low.endswith(PICTURES):
-        r = await c.run(probe + "ffmpeg -v error -y -i \"$f\" -frames:v 1 -vf 'scale=min(1100\\,iw):-2' /tmp/look/out.png && ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x \"$f\"", timeout=40)
+        if low.endswith((".jpg", ".jpeg")):
+            out, mime = "/tmp/look/out.jpg", "image/jpeg"
+            r = await c.run(probe + "ffmpeg -v error -y -i \"$f\" -frames:v 1 -vf 'scale=min(1100\\,iw):-2' -q:v 3 /tmp/look/out.jpg && ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x \"$f\"", timeout=40)
+        else:
+            r = await c.run(probe + "ffmpeg -v error -y -i \"$f\" -frames:v 1 -vf 'scale=min(1100\\,iw):-2' /tmp/look/out.png && ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x \"$f\"", timeout=40)
         about = "A picture. "
     else:
         r = await c.run(probe + "ffmpeg -v error -y -i \"$f\" -vf \"fps=9/$(ffprobe -v error -show_entries format=duration -of csv=p=0 \"$f\"),scale=360:-2,tile=3x3\" -frames:v 1 /tmp/look/out.png && ffprobe -v error -show_entries format=duration -of csv=p=0 \"$f\"", timeout=60)
@@ -232,10 +237,10 @@ async def look_at(ctx, path):
     if r.code:
         if "missing" in r.out: raise Oops(f"There is no file {path}.")
         raise Oops(f"That does not open: {tail(r.out.strip(), 300) or 'the file is damaged or not what its name says'}")
-    data = await c.read("/tmp/look/out.png")
+    data = await c.read(out)
     ctx.seat.show("image", path, picture=data)
     facts = r.out.strip().replace("\n", ", ")
-    return Result(about + (f"({facts})" if facts else ""), [Image(data)])
+    return Result(about + (f"({facts})" if facts else ""), [Image(data, mime)])
 
 
 async def open_page(c) -> bool:

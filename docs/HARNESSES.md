@@ -133,6 +133,9 @@ then stays out of the cell, because Codex renews it whenever any server at all a
   for five minutes first, in silence; `AGY_CLI_MODEL_API_MAX_RETRIES=2` makes that ten seconds.
 - A second prompt is taken up after the sentence or tool she is in. The first prompt is answered at that moment, and the turn goes
   on under the second. A second prompt that is cancelled at once is forgotten, so a stop waits until it was taken up.
+- **Pictures in MCP tool answers over 10 KiB raw** are offloaded by agy to a file under `/mind/.gemini/antigravity-cli/…`, which she
+  cannot open. `Antigravity.show_images` sends oversized tool images through `session/prompt` instead and waits until agy takes the
+  prompt up before the MCP call returns, so the pixels arrive inline right behind the tool result without an extra turn.
 - It demands a `toolSummary` with every call (we take it out again), runs tools one after another, and does not tell us what
   a web search found.
 - The 180 seconds can be moved with `timeoutSeconds`, but only for a server in its own `mcp_config.json`, and then our tools are

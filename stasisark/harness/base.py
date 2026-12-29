@@ -109,6 +109,10 @@ class Harness:
         """Slip a message into the running turn. False if there is none or it cannot be done."""
         return False
 
+    async def show_images(self, tool: str, images: Sequence[Image]) -> bool:
+        """Deliver tool images out of band when the harness cannot inline them in an MCP response."""
+        return False
+
     @property
     def unheard(self) -> bool:
         """Is something that was slipped in still on its way to her? Then what she writes now is not about it."""

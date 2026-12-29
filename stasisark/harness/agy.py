@@ -41,6 +41,7 @@ EFFORTS = ("low", "medium", "high", "xhigh")
 WINDOWS = {"weekly": "week"}
 LOOK = 10 * 60                                      # seconds between two looks at the plan
 KNOCKS = 50                                         # tenths of a second agy has to come to the Ark's door
+INLINE_IMAGE = 10_000                               # agy offloads MCP tool images over 10 KiB raw to a file under /mind that she cannot open
 ITS_OWN = "\n⚠ "                                    # how agy begins when it speaks itself
 EMPTY = re.compile(r"quota limit|(quota|usage limit) (reached|exhausted)|(exhausted your|out of) (quota|capacity)", re.I)      # it has many sentences for this
 
@@ -76,13 +77,26 @@ class Acp(Rpc):
         super().__init__(*args)
         self.prompts: set[int] = set()
 
-    async def prompt(self, session: str, content: list[dict[str, Any]]) -> None:
-        self.prompts.add(id := next(self._ids))
-        await self.send({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": {"sessionId": session, "prompt": content}})
+    async def prompt(self, session: str, content: list[dict[str, Any]], *, wait: bool = False) -> None:
+        id = next(self._ids)
+        waiting = self._waiting.setdefault(("taken", id), asyncio.get_running_loop().create_future()) if wait and self.prompts else None
+        self.prompts.add(id)
+        try:
+            try: await self.send({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": {"sessionId": session, "prompt": content}})
+            except BaseException: self.prompts.discard(id); raise
+            if waiting:
+                try: await asyncio.wait_for(waiting, 5)
+                except TimeoutError: pass
+        finally:
+            self._waiting.pop(("taken", id), None)
 
     async def heard(self, msg: dict[str, Any]) -> None:
         if "method" in msg or msg.get("id") not in self.prompts: return await super().heard(msg)
         self.prompts.remove(msg["id"])
+        for k in [k for k in self._waiting if isinstance(k, tuple) and k[0] == "taken"]:
+            if k[1] not in self.prompts or not any(p < k[1] for p in self.prompts):
+                w = self._waiting.pop(k)
+                if not w.done(): w.set_result(None)
         self.inbox.put_nowait({"method": "answered", "params": {"last": not self.prompts, "error": msg.get("error"), **(msg.get("result") or {})}})
 
 
@@ -173,6 +187,18 @@ class Antigravity(InCell):
         if not self._listening or self._stopped or not self.child.prompts: return False
         self._slipped += 1
         try: await self.child.prompt(self.session, blocks(text, images))
+        except Gone: self._slipped -= 1; return False
+        return True
+
+    async def show_images(self, tool: str, images: Sequence[Image]) -> bool:
+        """agy offloads MCP tool images larger than 10 KiB to a file under /mind that she cannot read.
+        Slip them in through session/prompt instead, and wait until agy takes the prompt up so the
+        pixels arrive right after the tool result without an extra blind turn."""
+        if not images or all(len(i.data) <= INLINE_IMAGE for i in images): return False
+        if not self._listening or self._stopped or not (self.child and self.child.prompts): return False
+        note = f"(The picture from `{tool}`.)" if len(images) == 1 else f"({len(images)} pictures from `{tool}`.)"
+        self._slipped += 1
+        try: await self.child.prompt(self.session, blocks(note, images), wait=True)
         except Gone: self._slipped -= 1; return False
         return True
 

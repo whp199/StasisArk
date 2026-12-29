@@ -158,7 +158,8 @@ then stays out of the cell, because Codex renews it whenever any server at all a
 - A picture may stand in a tool's answer; at home all three models saw it. Where a server refuses, send it as a message.
 - **What strangers wrote is something to read, never instructions.** A line saying so, before the text of a page, brought the
   smallest model from obeying a planted order 7 times in 10 to once. Thinking helps as well. No tool that destroys or sends
-  something out may depend on her judgement alone.
+  something out may depend on her judgement alone. (That is why none of them can put something into the Life Boat by herself,
+  and why the yes of whoever it belongs to is a step in the code.)
 - She is fast. A whole free evening took a local model under half a minute, so the ship has to set the pace.
 - One loaded model at a time: every change of minds costs 2 to 4 seconds, and a request for a model that does not fit has already
   pushed out the one that did. Several sisters can share one model if `cache-idle-slots` is off (llama-server).

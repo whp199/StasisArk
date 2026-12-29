@@ -42,7 +42,7 @@ Public internet only. Refuses by resolved address: loopback, private, link-local
 address or prefix of this machine (IPv6 too), and connects to the address it checked. Ports 80 and 443
 only. Refuses hosts that take anonymous posts or uploads (`sys.4chan.org`, paste and file drops, web mail,
 webhook catchers): one list at the top of the file with a sentence of why. The name inside a TLS hello is held to the
-same list, so an allowed host cannot be used as a disguise, and a line that goes straight through (CONNECT) goes to a name and never to a bare number. Plain `http://` is for reading: GET, HEAD and OPTIONS.
+same list, so an allowed host cannot be used as a disguise, and a line that goes straight through (CONNECT) goes to a name and never to a bare number. Plain `http://` is for reading: GET, HEAD and OPTIONS. The Life Boat does not go out this way (`harbour.send`).
 
 ## boxd.py, box.py
 
@@ -262,6 +262,7 @@ Everything here can take seconds, so the ship calls it on a thread. One at a tim
 beside the running ship). Parts: `ship program shared home/<id>`; the copies lie in `stasis/<part>/<name>/`, the moments in `stasis/moments/<name>.json`.
 Caches stay out (`.cache`, `__pycache__`, in a home also folders with a `CACHEDIR.TAG`), histories of what somebody typed, and what can be fetched again (`node_modules`, `.venv` and the like) as soon as a part has more
 than 30,000 files or the disk cannot share data; there also files above 64 MB. No key is ever copied. `back` for `ship` and `program` wants the ship at rest.
+The Life Boat (`lifeboat/`) is in no part and stays as it is, whatever goes back: it is a git repository, and what is out in the world can only go on from where it stands.
 
 ## given.py
 
@@ -287,10 +288,49 @@ class Given:                                                                  # 
 ```
 
 Every refusal is a `harbour.NotNow` with a sentence. A file that the captain has simply laid there exactly as it would come in is in nobody's way: git's index hears of it, the file is not touched, and `undo` leaves it lying there (`Taken.same`: how it stood in the index before). It is in the way as ever if anything of it is staged, if a file or a folder of its name comes or goes as well (on some disks `README` and `readme` are one file), if a `.gitattributes` that counts for it changes, or if git does not look at the whole folder. The way back needs the same branch in the same folder. If git was told that only since then, the undo is left to the captain. Whoever is concerned hears of everything in her news; the captain sees it on the board. A request
-that waits follows its branch: a push is in it at once, and a deleted branch withdraws it. A push that the ship has missed, because she went off or the request was settled just then, is in it as soon as she starts or it is opened again. Whoever has no right to the project any more sees nothing of it, not even in her own request.
+that waits follows its branch: a push is in it at once, and a deleted branch withdraws it. A push that the ship has missed, because she went off or the request was settled just then, is in it as soon as she starts or it is opened again. Only in the Life Boat what is opened again is as it was proposed then: what lay in her branch by that time (`pulls.aside`) comes in when she asks for it or pushes once more. Whoever has no right to the project any more sees nothing of it, not even in her own request.
 
 `egress.Aboard(make)` is a web application that only the proxy can call, by a pair of sockets. `ABOARD` names the two places. For `git.ark` alone a `POST` goes through, and its body
 is read to the end that its head names and sent on in our own words, so that a second request hidden behind it, with somebody else's name on it, goes nowhere.
+
+## lifeboat.py, customs.py
+
+```python
+class LifeBoat:                                                               # ark.lifeboat
+    here: dict[folder, dict]                                                   # what its cards say, and `is`: new, out, changed (a newer one waits here), gone (out there still)
+    def row(self) -> dict | None;  async def home(self) -> dict                # its line in `given` (own='lifeboat'). `home` builds it, the first time that anybody asks for it
+    async def look(self);  async def refresh(self) -> bool                     # every minute: has its main moved? And how everything lies by now, into `here`
+    def view(self) -> dict                                                     # state.boat: address, `tip` (the commit that lies here), out, `been` (has anything ever been sent?), pieces (with `once`, if an earlier address may still have it), `waits` (request → whose yes is missing), `asks` (what waits for a word of the captain's, and since when: `ts`)
+    async def propose(self, who, kind="", title="", said="", *, work=None, path="", makers=()) -> dict           # a pull request with whom='seniors', and `said`: what the ship has to say about it to whoever proposes it
+    async def weighed(self, id, aside=False, pushed=False) -> list[str]        # something is new in a request: it is compared, and whoever has to say something about it is asked. `aside`: whoever has proposed it does not wait for that, so a no reaches her as news
+    async def withdrawn(self, pull, tells=True)                                # whoever takes back what she has proposed takes back the yes that she had given by that. What is in another open request of hers as well she still proposes there, and she hears which one that is
+    async def moved(self)                                                      # what lies in there is not what it was: everything that waits is weighed again, and questions about what is gone are over
+    def about(self, pull, who) -> dict                                         # for whoever looks at a request: waits, asks (what she is asked herself), never, decides (why only the captain takes it in), weighed (is it compared as it is now?), ready
+    def asked(self, who) -> list[dict];  def has_read(self, who, id, ts)       # what waits for a word of hers. id 0: about something that lies there already
+    async def answer(self, who, id, yes, text="", asked=None) -> str           # a yes counts only for the question that she has read (`has_read`), and the captain's for the one that the page has shown (`asked`, its `ts`)
+    async def may_go_in(self, pull, who);  async def taken(self, pull, who, text);  async def stays(self, pull, who) -> str           # what given.py asks before it takes one in, says when it has, and asks before one is opened again
+    async def take_out(self, who, at) -> str                                   # whoever has made it, or the captain. Her no is written down first of all
+    async def waiting(self) -> dict;  async def before(self, who) -> dict      # what would go out now: commit, goes, rest, never, waits, `held` (the same in sentences, for whoever would like to send it), bytes. Both sides are asked. `before` asks those whose yes is missing as well
+    async def send(self, who, commit) -> dict                                  # a senior or the captain, and only the commit that was looked at
+    async def give_address(self, url) -> dict                                  # the captain alone (web.py, `boat_address`). "" shuts the way out
+
+customs.compare(ark, files, makers) -> (theirs, marks, sure)                   # blob → who → how she knows it again ("?" before a name, or alone: it came without one). The same words as marks that nobody can read. And whether everything could be looked at just now. `makers`: blob → by whom it is, so that nobody hears that she had proposed the same before
+customs.look(files, pieces, theirs, knows, limit, alone) -> Found              # never: why it cannot go out, whoever says yes. needs: who → why → what
+customs.captains(ark, address) -> list[str]                                    # what leads to the captain
+known.shared(name, text, rows, every) -> {name of a text: its sevens}          # what a file has in common with each of these texts. The same in the ship and in the harbour's box, so this page knows nothing but the standard library
+```
+
+Every pattern in `known.py`, `customs.py`, `lifeboat.py` and `keepsakes.py` runs over files that somebody else has written, and a pattern holds the whole ship while it runs: so none of them may need longer
+than the text is long.
+
+A yes is about a `what`: the name that git has for what is in a file (`<blob>`), its going away (`-<blob>`), something that nobody says yes to by merely proposing it (`!<blob> <path>`), or a
+piece as a whole (`/<folder>`, `#<number in the gallery>`). A no is about the marks of the words as well (`~<mark>`). It is written down in `boat_said`, whom the ship has asked in `boat_asks` (in the row `ark` of a request stands
+as json which commit the ship has compared, why only the captain decides, what was a yes by proposing, whose is what in it, and which pieces it is about. What she puts something else in the place of before it went in was no yes), and what was found in a file in `boat_looks`, so that nothing is compared twice, as `made`
+by whom it came first if nobody else was known for it, and as `free` whether it is one that many pieces have (1: a library, a font, an empty file), about which a no to one of them says nothing, or has only a few letters in it (2), by which alone nothing is known again that was taken out. A number in the gallery is given only once (`works:last`), also
+after the ship has gone back to an earlier day, because it may stand on a card in the boat. A piece of 64 MB is the most that the ship carries over by itself, 200 MB the most that comes in with one request, and 50 MB the most for a single file.
+
+`harbour.py` has the hands for it. In a box without a network, like everything else in there: `cargo` (file by file, what a commit would bring), `pieces` (what lies there, with its cards, and `been`: whether an earlier one was out there; with `ever` all that have ever been, and with `commit` as they are in that one), `alike` (which words of these texts stand in it, on the captain's branch or, with `all`, on any), `write` (commits in the words of
+`git fast-import`). And with one: `outside` (where `main` stands at that address) and `send`. `_abroad` starts git from nothing, with the captain's `credential.*` and `http.*` and none of their other settings.
 
 ## albums.py
 

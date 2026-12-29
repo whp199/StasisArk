@@ -778,7 +778,7 @@ async def test_gpu_run_wait_false_detached_notification_and_mcp_disconnect(gpu_s
 
     # Wait until the background job finishes while nobody is awaiting `check`
     assert await until(lambda: all(j.status != "running" for j in ship_.compute._jobs.values()), 5)
-    assert any("finished" in n and 'gpu_run(do="check")' in n for n in dipsy.news), dipsy.news
+    assert any("finished" in n and 'gpu_run(do="check", job=' in n for n in dipsy.news), dipsy.news
     assert dipsy.free_at <= time.time() + 20
 
     # Status overview shows uncollected finished job until `check()` collects it
@@ -848,24 +848,72 @@ async def test_gpu_run_stop_own_job_orphans_and_sister_protection(gpu_ship, tmp_
     assert "Stopped GPU job" in await ship_.compute.stop(qwen)
     assert not ship_.compute._active_colab
 
-    # 3. With no sister running Colab, `do="stop"` clears orphaned `[?]` ship sessions and leaves external ones alone
+    # 3. With no sister running Colab, `do="stop"` clears ONLY verified Ark orphans (persisted store or ark-*.jsonl history)
+    # and NEVER touches unknown `[?]` (captain's browser/VS Code notebooks) or named non-Ark sessions!
+    hist_dir = run_dir / "colab_history"; hist_dir.mkdir()
+    monkeypatch.setattr(compute, "COLAB_HISTORY_DIR", hist_dir)
+    # Pre-patch Ark orphan known via google-colab-cli's `ark-*.jsonl` history log (Slip #694 scenario)
+    (hist_dir / "ark-neon-deadbeef.jsonl").write_text(
+        json.dumps({"event_type": "session_created", "endpoint": "m-s-hist-orphan"}) + "\n"
+    )
+    # Post-patch Ark orphan known via persisted `ark.store["colab:endpoints"]`
+    ship_.compute._remember_colab_endpoint("m-s-store-orphan", "ark-dipsy-1111", "dipsy")
+    ship_.compute._remember_colab_endpoint("m-s-already-gone", "ark-dipsy-0000", "dipsy")
+
     log_file.write_text("")
     sessions_file.write_text(
-        "[?] m-s-orphan-t4 | Hardware: T4 | Shape: STANDARD | Variant: GPU\n"
+        "[colab] Pruned 1 stale local session(s) | info\n"
+        "[?] m-s-hist-orphan | Hardware: T4 | Shape: STANDARD | Variant: GPU\n"
+        "[?] m-s-store-orphan | Hardware: T4 | Shape: STANDARD | Variant: GPU\n"
+        "[?] m-s-captain-browser | Hardware: A100 | Shape: HIGH_RAM | Variant: GPU\n"
         "[captain-nb] m-s-cap-l4 | Hardware: L4 | Shape: STANDARD | Variant: GPU\n"
     )
     cleared = await ship_.compute.stop(dipsy, where="colab")
-    assert "Cleared 1 orphaned Colab session (m-s-orphan-t4)" in cleared
-    assert "captain-nb" in cleared
+    assert "Cleared 2 orphaned Colab sessions" in cleared
+    assert "m-s-hist-orphan" in cleared and "m-s-store-orphan" in cleared
+    assert "Left 2 external Colab sessions" in cleared
     calls = [json.loads(line) for line in log_file.read_text().splitlines()]
     assert any("sessions" in c for c in calls)
-    assert any("stop" in c and "m-s-orphan-t4" in c for c in calls)
+    assert any("stop" in c and "m-s-hist-orphan" in c for c in calls)
+    assert any("stop" in c and "m-s-store-orphan" in c for c in calls)
+    assert not any("m-s-captain-browser" in c for c in calls), "Must never stop unknown `[?]` browser/VS Code Colab session"
     assert not any("m-s-cap-l4" in c for c in calls), "Must never stop captain's external named Colab session"
+    assert not any("--all" in c for c in calls), "Must never run `colab stop --all`"
+    # Persisted store pruned both stopped and already-gone endpoints
+    assert ship_.compute._colab_store_map() == {}
+
+    # When ONLY unknown `[?]` / external sessions remain, nothing is stopped and they are reported as external
+    log_file.write_text("")
+    sessions_file.write_text(
+        "[?] m-s-captain-browser | Hardware: A100 | Shape: HIGH_RAM | Variant: GPU\n"
+        "[captain-nb] m-s-cap-l4 | Hardware: L4 | Shape: STANDARD | Variant: GPU\n"
+    )
+    ext_msg = await ship_.compute.stop(dipsy, where="colab")
+    assert "no orphaned StasisArk Colab sessions were found" in ext_msg and "left alone" in ext_msg
+    calls = [json.loads(line) for line in log_file.read_text().splitlines()]
+    assert not any("stop" in c for c in calls)
 
     # When server has no active sessions at all
     sessions_file.write_text("[colab] No active sessions found on server.\n")
     none_msg = await ship_.compute.stop(dipsy, where="colab")
     assert "no active Colab sessions were found" in none_msg
+
+    # When `colab sessions` fails (even with "No such command"), raises cleanly and NEVER falls back to `colab stop --all`
+    bad_colab = run_dir / "bad_colab.py"
+    bad_log = run_dir / "bad_calls.jsonl"
+    import sys
+    bad_colab.write_text(f"""#!{sys.executable}
+import json, sys
+with open({str(bad_log)!r}, "a") as f: f.write(json.dumps(sys.argv[1:]) + "\\n")
+print("No such command 'sessions'.", file=sys.stderr)
+sys.exit(2)
+""")
+    bad_colab.chmod(0o755)
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(bad_colab))
+    with pytest.raises(compute.ComputerError, match="Could not check remote Colab sessions"):
+        await ship_.compute.stop(dipsy, where="colab")
+    bad_calls = [json.loads(line) for line in bad_log.read_text().splitlines()]
+    assert not any("stop" in c for c in bad_calls)
 
 
 async def test_colab_shielded_cleanup_under_repeated_cancellation_and_mid_new(gpu_ship, tmp_path, monkeypatch):
@@ -1004,6 +1052,180 @@ async def test_gpu_run_local_background_handoff_stop_and_delayed_error(gpu_ship,
     with pytest.raises(compute.ComputerError, match="CUDA out of memory"):
         await ship_.compute.check(dipsy)
     assert "no active or uncollected" in (await ship_.compute.check(dipsy)).lower()
+
+
+async def test_gpu_run_at_home_sister_sync_local_and_review_regressions(gpu_ship, tmp_path, monkeypatch):
+    from stasisark import tools as tools_mod
+    ship_ = gpu_ship
+    qwen, dipsy = ship_.seats["qwen"], ship_.seats["dipsy"]
+    ship_.reactor.open()
+    monkeypatch.setattr(compute, "WAIT_SLICE", 0.1)
+
+    # 1. Local-GPU (`at_home`) sister on `where="local"` runs synchronously (never detaches while her LLM is unloaded!)
+    with pytest.raises(compute.ComputerError, match="shares the local graphics card"):
+        await ship_.compute.run(qwen, "python3 train.py", where="local", wait=False)
+
+    async def slow_local_qwen(seat, command, minutes, env_path):
+        async with ship_.reactor.compute_shift(seat, "qwen-local"):
+            assert not ship_.basalt.models["Qwen4"].loaded
+            await asyncio.sleep(0.25)  # > WAIT_SLICE (0.1s)
+            return "QWEN_LOCAL_DONE"
+    monkeypatch.setattr(ship_.compute, "_run_local", slow_local_qwen)
+
+    async with ship_.reactor.shift(qwen, qwen.file.mind):
+        assert ship_.basalt.models["Qwen4"].loaded
+        out = await ship_.compute.run(qwen, "python3 train.py", where="local")
+        assert out == "QWEN_LOCAL_DONE"
+        assert ship_.basalt.models["Qwen4"].loaded, "Local LLM must be reloaded cleanly before returning"
+
+    # Cancelling an `at_home` sister's synchronous local job aborts the compute task and releases the reactor shift
+    local_started = asyncio.Event()
+    async def hanging_local(seat, command, minutes, env_path):
+        async with ship_.reactor.compute_shift(seat, "hang"):
+            local_started.set()
+            await asyncio.sleep(10)
+            return "NEVER"
+    monkeypatch.setattr(ship_.compute, "_run_local", hanging_local)
+
+    q_task = asyncio.create_task(ship_.compute.run(qwen, "python3 hang.py", where="local"))
+    await asyncio.wait_for(local_started.wait(), 3)
+    assert ship_.reactor.holder == "qwen"
+    q_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await q_task
+    assert ship_.reactor.holder is None
+
+    # Meanwhile `at_home` sister on Colab STILL gets full background handoff
+    ship_.config.values["colab_compute"] = "auto"
+    cdir = tmp_path / "qwen_colab"; cdir.mkdir()
+    cmarkers = cdir / "m"; cmarkers.mkdir()
+    fc, _ = _make_fake_colab(cdir, exec_sleep=0.4, marker_dir=cmarkers)
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fc))
+    q_bg = await ship_.compute.run(qwen, "python3 train.py", where="colab")
+    assert "still running in the background" in q_bg
+    monkeypatch.setattr(compute, "WAIT_SLICE", 5.0)
+    assert "Epoch 2 loss=0.05" in await ship_.compute.check(qwen)
+
+    # 2. Same-tick waiter cancel + completion never loses completion notice; wait=False sleep(0) cancel also notifies
+    dipsy.news = []
+    dipsy.state = "awake"
+    dipsy.busy = False
+    dipsy.free_at = time.time() + 600
+    done_ev = asyncio.Event()
+    async def controlled_local(seat, command, minutes, env_path):
+        await done_ev.wait()
+        return "TICK_OK"
+    monkeypatch.setattr(ship_.compute, "_run_local", controlled_local)
+
+    w = asyncio.create_task(ship_.compute.run(dipsy, "echo tick", where="local"))
+    await asyncio.sleep(0.02)
+    done_ev.set()
+    w.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await w
+    assert await until(lambda: any("finished" in n for n in dipsy.news), 3)
+    assert len([n for n in dipsy.news if "finished" in n]) == 1
+    assert await ship_.compute.check(dipsy) == "TICK_OK"
+
+    # Also `wait=False` cancelled right during `sleep(0)` still sets detached and notifies on completion
+    dipsy.news = []
+    done_ev2 = asyncio.Event()
+    async def controlled_local2(seat, command, minutes, env_path):
+        await done_ev2.wait()
+        return "BG_CANCEL_OK"
+    monkeypatch.setattr(ship_.compute, "_run_local", controlled_local2)
+    w2 = asyncio.create_task(ship_.compute.run(dipsy, "echo bg", where="local", wait=False))
+    await asyncio.sleep(0)
+    w2.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await w2
+    done_ev2.set()
+    assert await until(lambda: any("finished" in n for n in dipsy.news), 3)
+    assert await ship_.compute.check(dipsy) == "BG_CANCEL_OK"
+
+    # 3. `_cancel_job` does NOT swallow result if job finishes right as `stop()` cancels it
+    in_finally = asyncio.Event()
+    release_finally = asyncio.Event()
+    async def race_local(seat, command, minutes, env_path):
+        try:
+            await asyncio.sleep(0.02)
+            return "FINISHED_RIGHT_BEFORE_STOP"
+        finally:
+            in_finally.set()
+            await compute._shield_cleanup(release_finally.wait())
+    monkeypatch.setattr(ship_.compute, "_run_local", race_local)
+    await ship_.compute.run(dipsy, "echo race", where="local", wait=False)
+    await asyncio.wait_for(in_finally.wait(), 3)
+    # Job is in its shielded finally (runner will return "FINISHED_RIGHT_BEFORE_STOP" before cancel unwinds?)
+    # Or directly when runner already set status="done" while task is still finishing _notify_finished:
+    release_finally.set()
+    assert await until(lambda: all(j.status != "running" for j in ship_.compute._jobs.values()), 3)
+    race_job = next(j for j in ship_.compute._jobs.values() if j.command == "echo race")
+    assert race_job.status == "done" and not race_job.collected
+    assert await ship_.compute._cancel_job(race_job) == "FINISHED_RIGHT_BEFORE_STOP"
+    assert race_job.collected is True
+
+    # 4. Duplicate job race across `_ask_captain` is blocked by re-checking after approval
+    ship_.config.values["gpu_compute"] = "ask"
+    hold_local = asyncio.Event()
+    async def block_local(seat, command, minutes, env_path):
+        await hold_local.wait()
+        return "FIRST_OK"
+    monkeypatch.setattr(ship_.compute, "_run_local", block_local)
+    t_a = asyncio.create_task(ship_.compute.run(dipsy, "echo first", where="local", wait=False))
+    t_b = asyncio.create_task(ship_.compute.run(dipsy, "echo second", where="local", wait=False))
+    await asyncio.sleep(0.05)
+    assert len(ship_.compute._pending) == 2
+    ids = sorted(ship_.compute._pending)
+    ship_.compute.decide(ids[0], True)
+    ship_.compute.decide(ids[1], True)
+    res_a, res_b = await asyncio.gather(t_a, t_b, return_exceptions=True)
+    ok_res = [r for r in (res_a, res_b) if isinstance(r, str)]
+    err_res = [r for r in (res_a, res_b) if isinstance(r, compute.ComputerError)]
+    assert len(ok_res) == 1 and len(err_res) == 1 and "already have GPU job" in str(err_res[0])
+    hold_local.set()
+    assert await ship_.compute.check(dipsy, where="local") == "FIRST_OK"
+    ship_.config.values["gpu_compute"] = "auto"
+
+    # 5. Multi-job `status_text` includes `job=N` hints; `waits=None` safe; `_gpu_label` normalizes case
+    from stasisark.tools import computer as _computer_tools  # noqa: F401
+    assert compute._wait_budget(SimpleNamespace(waits=None)) == compute.WAIT_SLICE
+    assert tools_mod.spoken_of("gpu_run", {"do": "STOP"}) == "stopping a GPU job"
+    assert tools_mod.spoken_of("gpu_run", {"do": " Check "}) == "checking a GPU job"
+
+    hold2 = asyncio.Event()
+    async def local_hold(seat, command, minutes, env_path):
+        await hold2.wait()
+        return "LOCAL_DONE"
+    monkeypatch.setattr(ship_.compute, "_run_local", local_hold)
+    # One finished uncollected Colab job + one running local job => multi-job status includes `job=N`
+    fc_fast, _ = _make_fake_colab(tmp_path / "mfast" if (tmp_path / "mfast").mkdir() or True else tmp_path, exec_sleep=0.05)
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fc_fast))
+    await ship_.compute.run(dipsy, "echo colab", where="colab", wait=False)
+    assert await until(lambda: any(j.where == "colab" and j.status == "done" and not j.collected for j in ship_.compute._jobs.values()), 5)
+    await ship_.compute.run(dipsy, "echo local", where="local", wait=False)
+    st = ship_.compute.status_text(seat=dipsy)
+    assert 'gpu_run(do="check", job=' in st and 'gpu_run(do="stop", job=' in st
+    hold2.set()
+    await ship_.compute.check(dipsy, where="local")
+    await ship_.compute.check(dipsy, where="colab")
+
+    # 6. `Compute.close()` stops multiple residual `_active_colab` entries concurrently and rejects late `run()`
+    rdir = tmp_path / "residual"; rdir.mkdir()
+    rm = rdir / "m"; rm.mkdir()
+    fc_res, _ = _make_fake_colab(rdir, stop_sleep=0.1, marker_dir=rm)
+    ship_.compute._active_colab["ark-dipsy-r1"] = (str(fc_res), [], "oauth2", "dipsy", "m-s-r1")
+    ship_.compute._active_colab["ark-qwen-r2"] = (str(fc_res), [], "oauth2", "qwen", "m-s-r2")
+    ship_.compute._remember_colab_endpoint("m-s-r1", "ark-dipsy-r1", "dipsy")
+    ship_.compute._remember_colab_endpoint("m-s-r2", "ark-qwen-r2", "qwen")
+    await ship_.compute.close()
+    assert not ship_.compute._active_colab
+    stopped_text = (rm / "stopped").read_text()
+    assert "ark-dipsy-r1" in stopped_text and "ark-qwen-r2" in stopped_text
+    assert ship_.compute._colab_store_map() == {}
+    with pytest.raises(compute.ComputerError, match="shutting down"):
+        await ship_.compute.run(dipsy, "echo late", where="local")
+
 
 
 

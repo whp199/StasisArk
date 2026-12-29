@@ -495,9 +495,9 @@ class Stasis:
         os.replace(self.paths.data / new, self.paths.db)
         for t, (rows, made) in along.items():
             with contextlib.suppress(sqlite3.Error), self._book() as db, db:
-                db.execute(re.sub(r"^create table ", "create table if not exists ", made, flags=re.I)); db.execute(f"delete from {t} where {ALONG[t]}")          # what she has taken back since then does not stand there again: a yes, most of all
+                db.execute(re.sub(r"^create table ", "create table if not exists ", made, flags=re.I)); db.execute(f"delete from {t} where {ALONG[t]}")
                 if rows: db.executemany(f"insert or replace into {t}({','.join(rows[0])}) values(:{',:'.join(rows[0])})", rows)
-        with contextlib.suppress(sqlite3.Error), self._book() as db, db: db.executemany("update pulls set state=?, taken=?, decided=?, updated=? where id=? and ts=? and who=? and whom='seniors' and state='open'", ended)          # nor does anything wait at the Life Boat again that she has withdrawn, or that somebody has said no to
+        with contextlib.suppress(sqlite3.Error), self._book() as db, db: db.executemany("update pulls set state=?, taken=?, decided=?, updated=? where id=? and ts=? and who=? and whom='seniors' and state='open'", ended)          # nor does anything wait at the Life Boat again that was already withdrawn, declined, or taken in
         for n in KEPT_FILES + (PULLS,) * (there / PULLS).is_dir():
             (self.paths.data / n).mkdir(parents=True, exist_ok=True); (there / n).mkdir(parents=True, exist_ok=True); lay(there / n, real(self.paths.data / n), frozenset({"open"}), self.shares)
 

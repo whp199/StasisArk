@@ -167,13 +167,14 @@ class LifeBoat:
 
     def lies(self) -> dict[str, dict[str, Any]]: return {at: p for at, p in self.here.items() if p["is"] != "gone"}
 
-    def flagged(self, id: int) -> bool: return bool((e := self._checked.get(id)) and e["flags"])
+    def flagged(self, id: int) -> bool:
+        return bool((e := self._checked.get(id)) and e["flags"] and e["base"] == self.tip and (p := self.ark.given.pull_row(id)) and e["tip"] == p["tip"])
 
     def view(self) -> dict[str, Any]:
         """For the captain's page. Nothing is asked for it."""
         row = self.row(); open_ = self.ark.given._asked_for(row["id"]) if row else []
-        flagged = {p["id"]: e["flags"] for p in open_ if (e := self._checked.get(p["id"])) and e["tip"] == p["tip"] and e["flags"]}
-        blocked = {p["id"]: e["never"] for p in open_ if (e := self._checked.get(p["id"])) and e["tip"] == p["tip"] and e["never"]}
+        flagged = {p["id"]: e["flags"] for p in open_ if (e := self._checked.get(p["id"])) and e["tip"] == p["tip"] and e["base"] == self.tip and e["flags"]}
+        blocked = {p["id"]: e["never"] for p in open_ if (e := self._checked.get(p["id"])) and e["tip"] == p["tip"] and e["base"] == self.tip and e["never"]}
         asked = [c for p in open_ if p["who"] == "captain" and (e := self._checked.get(p["id"])) for c in e["cards"]]
         return {"address": self.address, "there": bool(row), "asked": asked, "at": _at(self.top), "tip": self.tip, "out": self.ark.store.get("lifeboat:out"), "been": self.been_out(), "pieces": list(self.here.values()), "flagged": flagged, "blocked": blocked}
 
@@ -361,7 +362,7 @@ class LifeBoat:
             if f.flags: out.append(f"Before this goes in, the captain needs to take a look at it: {' '.join(f.flags[:4])} You can remove what tripped the check and push again, or leave it for the captain.")
             elif decides: out.append(decides)
             else:
-                self._notify_seniors(p)
+                if not aside: self._notify_seniors(p)
                 out.append("Now one of the senior crew can take it in, or you do." if p["who"] == "captain" else "Now a senior who has not proposed it herself can take it in.")
             if pushed and {f"{at}/{keepsakes.OPEN}" for at in f.pieces} & (f.paths | {*await given.harbour.files(given._berth(self.row()))}):
                 out.append(f"There is an `{keepsakes.OPEN}` in it, which has its modules inside of it. If the ship has made that one, it is still as it was before: propose the piece once more with `lifeboat`, and the ship makes it anew.")
@@ -387,7 +388,7 @@ class LifeBoat:
         """It lies in there now. Notify the proposer and piece makers."""
         entry = self._checked.pop(p["id"], None); self._told.discard(p["id"])
         title, name = words.quoted(p["title"]), self.ark.name_of(who)
-        await self.refresh()
+        await self.moved()
         folders = {c["folder"] for c in (entry or {}).get("cards", ())} or {p["branch"].partition("/")[2]}
         its = [x for at in folders if (x := self.here.get(at))]
         before = any(x["is"] != "new" or "once" in x or x.get("been") for x in its)

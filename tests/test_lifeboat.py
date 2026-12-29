@@ -87,20 +87,31 @@ async def test_captain_scrutiny_flags_and_no_false_positives(aboard):
 
 
 async def test_open_prs_visible_in_look_and_pulls(aboard):
-    """Both `lifeboat(do='look')` and `pull_request` list open Life Boat PRs with captain-scrutiny vs ready status."""
+    """Both `lifeboat(do='look')` and `pull_request` list open Life Boat PRs with captain-scrutiny vs ready status, stay fresh across merges, and never re-nag seniors on restart."""
     ark = aboard
     await story(ark, "gemma", "A bright story.", "Bright")
     await story(ark, "qwen", "Contact robin@example.org", "Secret")
+    await story(ark, "gemma", "A second story.", "Second")
     for who, expect_bright in (("claude", "ready for you or another senior to take in"), ("gemma", "ready for another senior or the captain"), ("qwen", "ready for the senior crew")):
         looked = (await boat(ark, who, do="look")).text
         listed = (await pull(ark, who)).text
         for text in (looked, listed):
             assert "Bright" in text and expect_bright in text, (who, text)
             assert "Secret" in text and "waits for the captain's eye" in text, (who, text)
+    # Merging PR #1 immediately re-checks open PRs #2 and #3 against the new main tip without re-notifying seniors
+    before_claude = heard(ark, "claude")
+    await through(ark, 1, "neon")
+    assert ark.lifeboat.about(ark.given.pull_row(3)) == {"checked": True, "never": [], "flags": [], "decides": "", "ready": True}
+    assert ark.lifeboat.flagged(2) and "Second" in ark.lifeboat.for_her(ark.seats["claude"])
+    assert heard(ark, "claude") == before_claude, "merging PR #1 must not re-notify seniors about PR #3"
+    # Restart (`start()` -> `moved()` -> `weigh(..., aside=True)`) populates `_checked` without re-notifying seniors
+    fresh = type(ark.lifeboat)(ark); ark.lifeboat = fresh; fresh.start()
+    await asyncio.gather(*[t for t in ark.tasks if t.get_name() == "lifeboat"])
+    assert fresh.about(ark.given.pull_row(3))["ready"] and fresh.flagged(2) and heard(ark, "claude") == before_claude
     # Also when the boat HAS an address, `lifeboat(do='look')` still includes open PRs waiting to go in
     await do(ark, "boat_address", url=ark.url)
     looked = (await boat(ark, "claude", do="look")).text
-    assert "Bright" in looked and "ready for you or another senior to take in" in looked and "Secret" in looked and "waits for the captain's eye" in looked
+    assert "Second" in looked and "ready for you or another senior to take in" in looked and "Secret" in looked and "waits for the captain's eye" in looked
 
 
 async def test_captain_scrutiny_on_send(aboard):

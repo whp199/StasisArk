@@ -608,3 +608,403 @@ else:
     assert str(1536 << 20) in pack_log.read_text()
 
 
+# ---- long-running GPU jobs: background handoff, check, stop, and shielded Colab cleanup ------
+def _make_fake_colab(tmp_path: Path, *, exec_sleep: float = 0.0, stop_sleep: float = 0.0,
+                     new_sleep_after_write: float = 0.0, out_tar: Path | None = None,
+                     sessions_file: Path | None = None, marker_dir: Path | None = None,
+                     endpoint: str = "m-s-test-ep1") -> tuple[Path, Path]:
+    """Create a fake `colab` CLI script that logs calls, writes realistic sessions.json, and streams output."""
+    import sys
+    log_file = tmp_path / "colab_calls.jsonl"
+    script = tmp_path / "fake_colab_bg.py"
+    script.write_text(f"""#!{sys.executable}
+import json, os, shutil, sys, time
+args = sys.argv[1:]
+with open({str(log_file)!r}, "a") as f:
+    f.write(json.dumps(args) + "\\n")
+
+cfg_path = None
+i = 0
+while i < len(args) and args[i].startswith("--"):
+    if args[i] == "--config":
+        cfg_path = args[i + 1]
+    i += 2
+cmd = args[i] if i < len(args) else ""
+rest = args[i + 1:]
+
+def opt(flag):
+    for j, a in enumerate(rest):
+        if a == flag and j + 1 < len(rest):
+            return rest[j + 1]
+    return ""
+
+marker_dir = {str(marker_dir) if marker_dir else ""!r}
+sessions_file = {str(sessions_file) if sessions_file else ""!r}
+
+if cmd == "usage":
+    print("Current balance: 1000.00 compute units\\nUsage rate: 1.32/hr\\nActive assignments: 1")
+elif cmd == "sessions":
+    if sessions_file and os.path.exists(sessions_file):
+        sys.stdout.write(open(sessions_file).read())
+    else:
+        print("[colab] No active sessions found on server.")
+elif cmd == "new":
+    sess = opt("-s")
+    if cfg_path and sess:
+        with open(cfg_path, "w") as f:
+            json.dump({{sess: {{"name": sess, "endpoint": {endpoint!r}, "url": "https://x", "token": "t"}}}}, f)
+    if marker_dir:
+        with open(os.path.join(marker_dir, "new_written"), "w") as f:
+            f.write(cfg_path or "")
+    if {new_sleep_after_write!r} > 0:
+        time.sleep({new_sleep_after_write!r})
+    print(f"[colab] Session READY.")
+elif cmd == "upload":
+    print("Uploaded")
+elif cmd == "exec":
+    body = open(rest[-1]).read()
+    if "_ark_out.tar.gz" in body:
+        print("Packed")
+    else:
+        print("Epoch 1 loss=0.50", flush=True)
+        if marker_dir:
+            with open(os.path.join(marker_dir, "exec_started"), "w") as f:
+                f.write("1")
+        if {exec_sleep!r} > 0:
+            time.sleep({exec_sleep!r})
+        print("Epoch 2 loss=0.05", flush=True)
+elif cmd == "download":
+    out_tar = {str(out_tar) if out_tar else ""!r}
+    if out_tar:
+        shutil.copyfile(out_tar, rest[-1])
+elif cmd == "stop":
+    sess = opt("-s")
+    cfg_exists = bool(cfg_path and os.path.exists(cfg_path))
+    if {stop_sleep!r} > 0:
+        time.sleep({stop_sleep!r})
+    if marker_dir:
+        with open(os.path.join(marker_dir, "stopped"), "a") as f:
+            f.write(f"sess={{sess}} CFG_EXISTS={{cfg_exists}}\\n")
+    print(f"[colab] Stopped {{sess}}")
+""")
+    script.chmod(0o755)
+    return script, log_file
+
+
+async def test_gpu_run_quick_vs_long_colab_handoff_check_and_status(gpu_ship, tmp_path, monkeypatch):
+    import tarfile
+    ship_ = gpu_ship
+    dipsy, qwen = ship_.seats["dipsy"], ship_.seats["qwen"]
+    proj = dipsy.home / "ml_long"; proj.mkdir(parents=True)
+    (proj / "train.py").write_text("print('train')\n")
+
+    out_tar = tmp_path / "out.tar.gz"
+    weights = tmp_path / "model.bin"; weights.write_text("TRAINED_WEIGHTS")
+    with tarfile.open(out_tar, "w:gz") as tf:
+        tf.add(weights, arcname="model.bin")
+
+    ship_.config.values["colab_compute"] = "auto"
+    ship_.config.values["colab_gpu"] = "T4"
+
+    # 1. Quick job finishing inside WAIT_SLICE returns directly (100% backwards-compatible)
+    fast_dir = tmp_path / "fast"; fast_dir.mkdir()
+    fast_colab, _ = _make_fake_colab(fast_dir, exec_sleep=0.0, out_tar=out_tar)
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fast_colab))
+
+    quick = await ship_.compute.run(dipsy, "python3 train.py", where="colab", folder="~/ml_long", gpu="T4")
+    assert "Epoch 2 loss=0.05" in quick and "runtime released" in quick and "still running" not in quick
+    assert (proj / "model.bin").read_text() == "TRAINED_WEIGHTS"
+    assert "no active or uncollected" in (await ship_.compute.check(dipsy)).lower()
+
+    # 2. Long job exceeding WAIT_SLICE hands off cleanly to background without cancelling
+    (proj / "model.bin").unlink()
+    slow_dir = tmp_path / "slow"; slow_dir.mkdir()
+    markers = slow_dir / "markers"; markers.mkdir()
+    slow_colab, slow_log = _make_fake_colab(slow_dir, exec_sleep=0.75, out_tar=out_tar, marker_dir=markers)
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(slow_colab))
+    monkeypatch.setattr(compute, "WAIT_SLICE", 0.25)
+
+    handoff = await ship_.compute.run(dipsy, "python3 train.py", where="colab", folder="~/ml_long", gpu="T4", minutes=10)
+    assert "GPU job #" in handoff and "still running in the background" in handoff
+    assert 'gpu_run(do="check")' in handoff and 'gpu_run(do="stop")' in handoff
+    assert "Epoch 1 loss=0.50" in handoff
+
+    # Overview shows caller's active tracked job, and never leaks it to another sister
+    overview_dipsy = await ship_.compute.status_text_async(seat=dipsy)
+    overview_qwen = await ship_.compute.status_text_async(seat=qwen)
+    assert "Your GPU jobs:" in overview_dipsy and "Google Colab T4" in overview_dipsy and "running" in overview_dipsy
+    assert "Your GPU jobs:" not in overview_qwen
+
+    # Duplicate launch on the same target is refused while her job is still running
+    with pytest.raises(compute.ComputerError, match="already have GPU job"):
+        await ship_.compute.run(dipsy, "nvidia-smi", where="colab")
+
+    # `do="check"` reattaches, waits for completion, and returns full output + downloaded files
+    monkeypatch.setattr(compute, "WAIT_SLICE", 5.0)
+    collected = await ship_.compute.check(dipsy)
+    assert "Epoch 1 loss=0.50" in collected and "Epoch 2 loss=0.05" in collected and "runtime released" in collected
+    assert (proj / "model.bin").read_text() == "TRAINED_WEIGHTS"
+
+    calls = [json.loads(line) for line in slow_log.read_text().splitlines()]
+    assert any("stop" in c for c in calls), "Colab VM must be stopped after background completion"
+    assert "no active or uncollected" in (await ship_.compute.check(dipsy)).lower()
+
+
+async def test_gpu_run_wait_false_detached_notification_and_mcp_disconnect(gpu_ship, tmp_path, monkeypatch):
+    import tarfile
+    ship_ = gpu_ship
+    dipsy = ship_.seats["dipsy"]
+    proj = dipsy.home / "ml_bg"; proj.mkdir(parents=True)
+    (proj / "train.py").write_text("print('ok')\n")
+
+    out_tar = tmp_path / "bg_out.tar.gz"
+    res = tmp_path / "result.txt"; res.write_text("BG_DONE")
+    with tarfile.open(out_tar, "w:gz") as tf:
+        tf.add(res, arcname="result.txt")
+
+    ship_.config.values["colab_compute"] = "auto"
+    bg_dir = tmp_path / "bg"; bg_dir.mkdir()
+    markers = bg_dir / "markers"; markers.mkdir()
+    fake_colab, log_file = _make_fake_colab(bg_dir, exec_sleep=0.35, out_tar=out_tar, marker_dir=markers)
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fake_colab))
+
+    # 1. `wait=False` starts in background immediately and notifies via seat.news when finished detached
+    dipsy.news = []
+    dipsy.state = "awake"
+    dipsy.busy = False
+    dipsy.free_at = time.time() + 600
+    started = await ship_.compute.run(dipsy, "python3 train.py", where="colab", folder="~/ml_bg", wait=False)
+    assert "started in the background" in started
+
+    # Wait until the background job finishes while nobody is awaiting `check`
+    assert await until(lambda: all(j.status != "running" for j in ship_.compute._jobs.values()), 5)
+    assert any("finished" in n and 'gpu_run(do="check")' in n for n in dipsy.news), dipsy.news
+    assert dipsy.free_at <= time.time() + 20
+
+    # Status overview shows uncollected finished job until `check()` collects it
+    status = ship_.compute.status_text(seat=dipsy)
+    assert "uncollected" in status
+    final = await ship_.compute.check(dipsy)
+    assert "Epoch 2 loss=0.05" in final and "runtime released" in final
+    assert (proj / "result.txt").read_text() == "BG_DONE"
+
+    # 2. Simulated MCP client disconnect (CancelledError on the waiter) does NOT cancel the running job!
+    (proj / "result.txt").unlink()
+    for f in markers.iterdir(): f.unlink()
+    nudges = []
+    async def fake_nudge(text, **kw): nudges.append(text); return True
+    dipsy.nudge = fake_nudge
+
+    waiter = asyncio.create_task(ship_.compute.run(dipsy, "python3 train.py", where="colab", folder="~/ml_bg"))
+    assert await until(lambda: (markers / "exec_started").exists(), 5)
+    waiter.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await waiter
+
+    # Background task keeps running cleanly, completes, nudges, and lets `check` collect output & files
+    assert await until(lambda: all(j.status != "running" for j in ship_.compute._jobs.values()), 5)
+    assert any("finished" in n for n in nudges), nudges
+    collected = await ship_.compute.check(dipsy)
+    assert "Epoch 2 loss=0.05" in collected and (proj / "result.txt").read_text() == "BG_DONE"
+
+
+async def test_gpu_run_stop_own_job_orphans_and_sister_protection(gpu_ship, tmp_path, monkeypatch):
+    ship_ = gpu_ship
+    dipsy, qwen = ship_.seats["dipsy"], ship_.seats["qwen"]
+    ship_.config.values["colab_compute"] = "auto"
+
+    run_dir = tmp_path / "stop_test"; run_dir.mkdir()
+    markers = run_dir / "markers"; markers.mkdir()
+    sessions_file = run_dir / "sessions.txt"
+    fake_colab, log_file = _make_fake_colab(
+        run_dir, exec_sleep=10.0, sessions_file=sessions_file, marker_dir=markers, endpoint="m-s-live-1",
+    )
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fake_colab))
+
+    # 1. `do="stop"` cancels caller's own active job and releases Colab runtime cleanly
+    await ship_.compute.run(dipsy, "python3 long_train.py", where="colab", wait=False)
+    assert await until(lambda: (markers / "exec_started").exists(), 5)
+    stopped = await ship_.compute.stop(dipsy)
+    assert "Stopped GPU job" in stopped and "released the Colab runtime" in stopped
+    assert not ship_.compute._active_colab
+    assert (markers / "stopped").exists()
+
+    # 2. Refuses to stop another sister's active in-flight Colab job (by id, default, or where="colab")
+    (markers / "exec_started").unlink()
+    await ship_.compute.run(qwen, "python3 sister_job.py", where="colab", wait=False)
+    assert await until(lambda: (markers / "exec_started").exists(), 5)
+    qwen_job = ship_.compute._running_for(qwen.id, "colab")
+    assert qwen_job is not None
+
+    with pytest.raises(compute.ComputerError, match="no GPU job"):
+        await ship_.compute.stop(dipsy, job_id=qwen_job.id)
+    with pytest.raises(compute.ComputerError, match="another crewmate"):
+        await ship_.compute.stop(dipsy)
+    with pytest.raises(compute.ComputerError, match="another crewmate"):
+        await ship_.compute.stop(dipsy, where="colab")
+    assert qwen_job.status == "running"
+
+    # Qwen stops her own job cleanly
+    assert "Stopped GPU job" in await ship_.compute.stop(qwen)
+    assert not ship_.compute._active_colab
+
+    # 3. With no sister running Colab, `do="stop"` clears orphaned `[?]` ship sessions and leaves external ones alone
+    log_file.write_text("")
+    sessions_file.write_text(
+        "[?] m-s-orphan-t4 | Hardware: T4 | Shape: STANDARD | Variant: GPU\n"
+        "[captain-nb] m-s-cap-l4 | Hardware: L4 | Shape: STANDARD | Variant: GPU\n"
+    )
+    cleared = await ship_.compute.stop(dipsy, where="colab")
+    assert "Cleared 1 orphaned Colab session (m-s-orphan-t4)" in cleared
+    assert "captain-nb" in cleared
+    calls = [json.loads(line) for line in log_file.read_text().splitlines()]
+    assert any("sessions" in c for c in calls)
+    assert any("stop" in c and "m-s-orphan-t4" in c for c in calls)
+    assert not any("m-s-cap-l4" in c for c in calls), "Must never stop captain's external named Colab session"
+
+    # When server has no active sessions at all
+    sessions_file.write_text("[colab] No active sessions found on server.\n")
+    none_msg = await ship_.compute.stop(dipsy, where="colab")
+    assert "no active Colab sessions were found" in none_msg
+
+
+async def test_colab_shielded_cleanup_under_repeated_cancellation_and_mid_new(gpu_ship, tmp_path, monkeypatch):
+    ship_ = gpu_ship
+    dipsy = ship_.seats["dipsy"]
+    target = compute.RemoteTarget("colab", "colab", gpu="T4")
+
+    # 1. Repeated CancelledError during `colab stop` must still finish stop BEFORE deleting sessions.json
+    d1 = tmp_path / "shield1"; d1.mkdir()
+    m1 = d1 / "markers"; m1.mkdir()
+    fc1, _ = _make_fake_colab(d1, exec_sleep=10.0, stop_sleep=0.25, marker_dir=m1, endpoint="m-s-shield-1")
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fc1))
+
+    t1 = asyncio.create_task(ship_.compute._run_colab(dipsy, target, "sleep 10", 5, "", "gpu", "T4"))
+    assert await until(lambda: (m1 / "exec_started").exists(), 5)
+    t1.cancel()
+    await asyncio.sleep(0.05)
+    t1.cancel()
+    await asyncio.sleep(0.05)
+    t1.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t1
+
+    assert (m1 / "stopped").exists(), "colab stop must complete even under repeated CancelledError"
+    assert "CFG_EXISTS=True" in (m1 / "stopped").read_text(), "sessions.json must remain on disk until colab stop finishes"
+    cfg_path = Path((m1 / "new_written").read_text())
+    assert not cfg_path.parent.exists(), "temp dir must be deleted after colab stop finishes"
+    assert not ship_.compute._active_colab
+
+    # 2. Cancellation mid-`colab new` right after sessions.json is written still stops the assigned runtime
+    d2 = tmp_path / "shield2"; d2.mkdir()
+    m2 = d2 / "markers"; m2.mkdir()
+    fc2, _ = _make_fake_colab(d2, new_sleep_after_write=5.0, marker_dir=m2, endpoint="m-s-midnew-1")
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fc2))
+
+    t2 = asyncio.create_task(ship_.compute._run_colab(dipsy, target, "echo hi", 5, "", "gpu", "T4"))
+    assert await until(lambda: (m2 / "new_written").exists(), 5)
+    t2.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t2
+
+    assert (m2 / "stopped").exists(), "session written during `colab new` must still be stopped on cancellation"
+    assert "CFG_EXISTS=True" in (m2 / "stopped").read_text()
+    assert not ship_.compute._active_colab
+
+
+async def test_gpu_run_tool_end_to_end_and_agy_wait_budget(tmp_path, monkeypatch):
+    # Wait budget always stays well below agy's 180s MCP timeout (waits = 170), even after captain approval delay
+    agy_seat = SimpleNamespace(id="neon", waits=170)
+    assert compute._wait_budget(agy_seat) <= 120.0
+    assert compute._wait_budget(agy_seat, began=time.monotonic() - 100.0) <= 36.0
+
+    # End-to-end via real Ark Toolbox `gpu_run`
+    tdir = tmp_path / "tool_e2e"; tdir.mkdir()
+    markers = tdir / "markers"; markers.mkdir()
+    fake_colab, _ = _make_fake_colab(tdir, exec_sleep=0.5, marker_dir=markers)
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fake_colab))
+    monkeypatch.setattr(compute, "WAIT_SLICE", 0.2)
+
+    async with ship(tmp_path / "ship", monkeypatch, chatter=0, only=("neon",)) as ark_:
+        await awake(ark_, "neon", room="lounge")
+        neon = ark_.seats["neon"]
+        ark_.config.values["colab_compute"] = "auto"
+
+        r0 = await ark_.tools.call(neon, "gpu_run", {})
+        assert r0.ok and "Google Colab" in r0.text
+
+        r1 = await ark_.tools.call(neon, "gpu_run", {"command": "python3 train.py", "where": "colab", "minutes": 10})
+        assert r1.ok and "still running in the background" in r1.text
+
+        r_status = await ark_.tools.call(neon, "gpu_run", {})
+        assert r_status.ok and "Your GPU jobs:" in r_status.text and "running" in r_status.text
+
+        r_bad = await ark_.tools.call(neon, "gpu_run", {"do": "check", "command": "echo nope"})
+        assert not r_bad.ok and "leave `command` empty" in r_bad.text
+
+        monkeypatch.setattr(compute, "WAIT_SLICE", 5.0)
+        r2 = await ark_.tools.call(neon, "gpu_run", {"do": "check"})
+        assert r2.ok and "Epoch 2 loss=0.05" in r2.text and "runtime released" in r2.text
+
+        # Start with wait=False and stop via `gpu_run(do="stop")`
+        (markers / "exec_started").unlink(missing_ok=True)
+        r3 = await ark_.tools.call(neon, "gpu_run", {"command": "sleep 30", "where": "colab", "wait": False})
+        assert r3.ok and "started in the background" in r3.text
+        assert await until(lambda: (markers / "exec_started").exists(), 5)
+        r4 = await ark_.tools.call(neon, "gpu_run", {"do": "stop"})
+        assert r4.ok and "Stopped GPU job" in r4.text and "released the Colab runtime" in r4.text
+
+        # Ship shutdown (`compute.close()`) cancels any still-running background Colab job and releases its VM
+        (markers / "exec_started").unlink(missing_ok=True)
+        (markers / "stopped").unlink(missing_ok=True)
+        r5 = await ark_.tools.call(neon, "gpu_run", {"command": "sleep 30", "where": "colab", "wait": False})
+        assert r5.ok and "started in the background" in r5.text
+        assert await until(lambda: (markers / "exec_started").exists(), 5)
+        await ark_.compute.close()
+        assert (markers / "stopped").exists(), "compute.close() must stop active background Colab runtimes"
+        assert not ark_.compute._active_colab
+
+
+async def test_gpu_run_local_background_handoff_stop_and_delayed_error(gpu_ship, monkeypatch):
+    ship_ = gpu_ship
+    dipsy = ship_.seats["dipsy"]
+    ship_.reactor.open()
+    monkeypatch.setattr(compute, "WAIT_SLICE", 0.15)
+
+    # 1. Local GPU long job hands off at WAIT_SLICE and `do="stop"` releases reactor.compute_shift
+    started = asyncio.Event()
+    async def slow_local(seat, command, minutes, env_path):
+        async with ship_.reactor.compute_shift(seat, "slow-local"):
+            started.set()
+            await asyncio.sleep(10)
+            return "DONE"
+    monkeypatch.setattr(ship_.compute, "_run_local", slow_local)
+
+    handoff = await ship_.compute.run(dipsy, "python3 local_train.py", where="local", minutes=5)
+    assert "still running in the background" in handoff and "local GPU" in handoff
+    assert started.is_set() and ship_.reactor.holder == "dipsy"
+
+    stopped = await ship_.compute.stop(dipsy, where="local")
+    assert "Stopped GPU job" in stopped and "local GPU" in stopped
+    assert ship_.reactor.holder is None
+
+    # 2. Delayed ComputerError after background handoff notifies seat and surfaces on `do="check"`
+    dipsy.news = []
+    async def failing_local(seat, command, minutes, env_path):
+        await asyncio.sleep(0.3)
+        raise compute.ComputerError("CUDA out of memory")
+    monkeypatch.setattr(ship_.compute, "_run_local", failing_local)
+
+    handoff2 = await ship_.compute.run(dipsy, "python3 oom.py", where="local", minutes=5)
+    assert "still running in the background" in handoff2
+    assert await until(lambda: all(j.status != "running" for j in ship_.compute._jobs.values()), 5)
+    assert any("stopped with an error" in n for n in dipsy.news), dipsy.news
+    assert "failed" in ship_.compute.status_text(seat=dipsy)
+
+    with pytest.raises(compute.ComputerError, match="CUDA out of memory"):
+        await ship_.compute.check(dipsy)
+    assert "no active or uncollected" in (await ship_.compute.check(dipsy)).lower()
+
+
+
+

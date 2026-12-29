@@ -41,6 +41,22 @@ def test_nothing_is_written_over_and_nothing_twice(home, tmp_path):
     r = keepsakes.keep(put(tmp_path / "t", poem_DOT_txt="x"), "poem.txt", "text", "Poem", "Neon"); assert r["open"] == "poem.txt" and sorted(p.name for p in (home / r["at"][2:]).iterdir()) == ["poem.txt"] and not list(at.parent.glob(".new*"))
 
 
+@pytest.mark.parametrize("odd", ["<script>", "<script ", "<!--", "<", "</script ", "a=\"", " ", "<!--a-->", "<script type=module>import '", "\\"])
+def test_an_odd_page_holds_nobody_up(tmp_path, odd):
+    """While a pattern looks at a page the whole ship waits for it. So it must never begin all over again at every letter."""
+    import signal
+    def late(*_): raise TimeoutError(f"{odd!r} takes far too long")
+    f = put(tmp_path / "p", index_DOT_html=(text := odd * (200_000 // len(odd))), main_DOT_js=text); f["b.html"] = tmp_path / "p/b.html"; f["b.html"].write_text("<script type=module src=main.js></script>"); was = signal.signal(signal.SIGALRM, late); signal.alarm(5)          # it takes a tenth of a second, and minutes with a pattern that does that
+    try: assert all(isinstance(keepsakes.alone(f, page), str) for page in ("index.html", "b.html"))
+    finally: signal.alarm(0); signal.signal(signal.SIGALRM, was)
+
+
+def test_scripts_are_found_as_a_browser_finds_them(tmp_path):
+    """Not in a comment, not inside another one, and whatever stands around it."""
+    f = put(tmp_path / "p", index_DOT_html="""<!-- a --><!-- b --><!DOCTYPE html><script>a = "<!-- <script type=module>"</script><SCRIPT TYPE = 'module' SRC=./main.js data-x="a > b"></SCRIPT ><p>end""", main_DOT_js="export const it = 1"); out = keepsakes.alone(f, "index.html")
+    assert out.startswith("<!-- a --><!-- b --><!DOCTYPE html>") and 'a = "<!-- <script type=module>"' in out and "SRC=./main.js" not in out and out.endswith("<p>end") and "ZXhwb3J0IGNvbnN0IGl0ID0gMQ" in out
+
+
 @pytest.mark.skipif(not play.chrome(), reason="needs Chrome")
 def test_it_opens_from_the_bare_file(home, tmp_path):
     """Modules that need each other, an import map, one that comes later, data. And no way out to the network."""

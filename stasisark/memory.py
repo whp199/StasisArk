@@ -11,12 +11,14 @@ import contextlib
 import ipaddress
 import json
 import logging
+import mimetypes
 import os
 import re
 import time
 from urllib.parse import urlsplit
 
 from . import places, safe, words
+from .known import lines, sevens
 from .store import SPOKEN, day
 
 log = logging.getLogger("ark.memory")
@@ -47,29 +49,29 @@ def hers(*said: str | None) -> bool:
 
 
 def _pieces(text: str) -> set[int]:
-    """A text in pieces by which it is known again: seven words in a row, however the lines break, and every short line by itself."""
-    lines = [re.findall(r"\w+", re.sub(r"^\W*\d+\W+", "", l)) for l in text.lower().splitlines()]; row = [w for l in lines for w in l]
-    return {hash(tuple(row[i:i + 7])) for i in range(len(row) - 6)} | {hash(tuple(l)) for l in lines if 2 < len(l) < 7 and sum(map(len, l)) > 11}
+    """A text in pieces by which it is known again: seven words in a row, and every short line by itself."""
+    return {*sevens(text)} | {hash(tuple(l)) for l in lines(text.lower()) if 2 < len(l) < 7 and sum(map(len, l)) > 11}
 
 
-def _written(seat) -> list[set[int]]:
-    """Her diary and her notes in such pieces. Only what has changed is read again."""
-    home, there, left, known = drawer(seat) if drawer(seat).exists() else seat.home, [], 1 << 20, seat.pages
+def _written(seat) -> tuple[dict[tuple, set[int]], bool]:
+    """Her diary and her notes in such pieces, each by where it lies, how long it is and how old. And whether all of them could be read. Only what has changed is read again."""
+    home, there, left, known, whole = drawer(seat) if drawer(seat).exists() else seat.home, [], 1 << 20, seat.pages, True
     for n in ("diary", "people"):
         with contextlib.suppress(OSError): there += [(e.path, e.size, e.mtime) for e in safe.tree(home, n) if e.kind == "file"]
     for n in ("notes.md", "promises.md"):
         with contextlib.suppress(OSError): st = os.lstat(home / n); there.append((n, st.st_size, st.st_mtime))
     seat.pages = {}
     for page in sorted(there, key=lambda p: -p[2]):
-        if page[1] > left: continue
+        if page[1] > left or (mimetypes.guess_type(page[0])[0] or "").startswith(("image/", "audio/", "video/")) and not page[0].endswith(".svg"): continue          # a drawing beside her pages is none, and takes no room away from them
         left -= page[1]
-        with contextlib.suppress(OSError): seat.pages[page] = known[page] if page in known else _pieces(safe.read_beneath(home, page[0], 1 << 20).decode("utf-8", "replace"))
-    return list(seat.pages.values())
+        try: seat.pages[page] = known[page] if page in known else _pieces(safe.read_beneath(home, page[0], 1 << 20).decode("utf-8", "replace"))
+        except OSError: whole = False
+    return seat.pages, whole
 
 
 def quotes(seat, text: str | None) -> bool:
     """Do words of her diary or her notes stand in this? Whoever opens a page in an ordinary way names it, and `hers` hears that. This knows the page itself, whatever brought it there."""
-    return bool(text and (said := _pieces(text))) and any(not said.isdisjoint(p) for p in _written(seat))
+    return bool(text and (said := _pieces(text))) and any(not said.isdisjoint(p) for p in _written(seat)[0].values())
 
 
 def without(seat, text: str) -> str:

@@ -191,6 +191,8 @@ class InCell(Harness):
         self.busy, self._stopped, self._asked, self._insist = True, False, False, None
         self.usage.turn_in = self.usage.turn_out = 0; self.usage.turn_usd = 0.0
         self._tell = tell = Telling(lambda: self.unheard); done = None
+        prev_mind = getattr(self.seat, "_active_mind", None)
+        with contextlib.suppress(AttributeError): self.seat._active_mind = self
         try:
             try:
                 if not (self.child and self.child.alive): await self.wake()
@@ -224,6 +226,8 @@ class InCell(Harness):
             yield done
         finally:
             self.busy = self._listening = False; self._tell = Telling()
+            with contextlib.suppress(AttributeError):
+                if getattr(self.seat, "_active_mind", None) is self: self.seat._active_mind = prev_mind
             if self._insist: self._insist.cancel()
             if not done and self.child: self.child.kill()       # nobody listens any more, so she should not talk on
 

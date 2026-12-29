@@ -415,6 +415,20 @@ async def test_her_screen(gemma):
     assert a[:3] == b[:3] == b"\xff\xd8\xff" and len(a) > 1000
 
 
+async def test_look_at_keeps_jpeg_compact(gemma):
+    """look_at keeps JPEG inputs as JPEG instead of inflating them into large PNGs, and keeps PNGs as PNG."""
+    if not shutil.which("ffmpeg"): pytest.skip("needs ffmpeg")
+    shown, seat = [], SimpleNamespace(id="gemma", to_desk=lambda: None, show=lambda *a, **k: shown.append((a, k)))
+    ctx = SimpleNamespace(ark=SimpleNamespace(computers={"gemma": gemma}), seat=seat); tools.Toolbox(None); look = tools.TOOLS["look_at"].fn
+    r = await gemma.run("ffmpeg -v error -y -f lavfi -i 'nullsrc=s=640x384,noise=alls=60:allf=t' -frames:v 1 ~/sample.png && ffmpeg -v error -y -i ~/sample.png -q:v 8 ~/sample.jpg")
+    assert r.code == 0, r.out
+    rp = await look(ctx, "~/sample.png")
+    rj = await look(ctx, "~/sample.jpg")
+    assert rp.images[0].mime == "image/png" and rp.images[0].data[:4] == b"\x89PNG" and "640x384" in rp.text
+    assert rj.images[0].mime == "image/jpeg" and rj.images[0].data[:3] == b"\xff\xd8\xff" and "640x384" in rj.text
+    assert len(rj.images[0].data) < len(rp.images[0].data)
+
+
 async def test_a_computer_without_a_screen(gemma, monkeypatch):
     """Xvfb is not on every machine. Then she hears that, also when her browser is open and could be drawn instead."""
     was = box.has; monkeypatch.setattr(box, "has", lambda t, *a: None if t == "Xvfb" else was(t, *a)); tools.Toolbox(None); ctx = SimpleNamespace(ark=SimpleNamespace(computers={"gemma": gemma}), seat=SimpleNamespace(id="gemma", to_desk=lambda: None, show=lambda *a, **k: None))

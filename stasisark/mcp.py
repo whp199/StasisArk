@@ -43,9 +43,15 @@ async def answer(ark, seat, msg: dict[str, Any]) -> dict[str, Any] | None:
         seat.saw_tools()                                    # agy says nothing when it cannot reach us; this is how we know it did
         result = {"tools": [{"name": t.name, "description": t.about, "inputSchema": t.schema, "_meta": LONG} for t in ark.tools.for_seat(seat)]}
     elif method == "tools/call":
-        await _in_order(seat, params.get("name", ""))
-        r = await ark.tools.call(seat, params.get("name", ""), params.get("arguments"))
-        content = [{"type": "text", "text": r.text}] + [{"type": "image", "data": base64.b64encode(i.data).decode(), "mimeType": i.mime} for i in r.images]
+        name = params.get("name", "")
+        await _in_order(seat, name)
+        r = await ark.tools.call(seat, name, params.get("arguments"))
+        show = getattr(getattr(seat, "_active_mind", None) or getattr(seat, "mind", None), "show_images", None)
+        shown = False
+        if r.images and show:
+            try: shown = bool(await show(name, r.images))
+            except Exception: log.warning("show_images failed for %s (%s)", name, seat.id, exc_info=True)
+        content = [{"type": "text", "text": r.text}] + ([] if shown else [{"type": "image", "data": base64.b64encode(i.data).decode(), "mimeType": i.mime} for i in r.images])
         result = {"content": content, "isError": not r.ok}
     elif method in ("resources/list", "prompts/list", "resources/templates/list"):
         result = {{"resources/list": "resources", "prompts/list": "prompts"}.get(method, "resourceTemplates"): []}

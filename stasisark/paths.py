@@ -23,6 +23,7 @@ class Paths:
         self.works = self.data / "works"
         self.photos = self.data / "photos"
         self.enclosed = self.data / "enclosed"              # what lies in letters
+        self.lifeboat = self.data / "lifeboat"              # what may go out into the world (lifeboat.py). It is made when somebody first asks for it
         self.cache = self.data / "cache"
         self.logs = self.data / "logs"
         self.run = self.data / "run"

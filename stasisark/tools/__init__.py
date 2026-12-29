@@ -167,7 +167,7 @@ AS_IT_IS = {"computer", "older", "web", "scripture", "pulls"}         # what a f
 class Toolbox:
     def __init__(self, ark):
         self.ark = ark
-        from . import body, chapel, computer, feast, fun, help, home, making, memory, myself, photos, projects, pulls, rest, social, web, works  # noqa: F401  (they register themselves)
+        from . import body, chapel, computer, feast, fun, help, home, lifeboat, making, memory, myself, photos, projects, pulls, rest, social, web, works  # noqa: F401  (they register themselves)
 
     def for_seat(self, seat) -> list[Tool]:
         """What she can use now. Older sisters see everything; a younger one sees what fits where she is."""

@@ -9,6 +9,9 @@ a copy to read, at /ark/captain/<name>, without what looks like a secret.
 
 A sister's project in /ark/shared/projects can be asked for in the same way. The git in there is the girls' own, so
 it runs on their computers and never out here (tools/pulls.py). The ship only remembers who asked whom.
+
+And one repository is the ship's own: the Life Boat (lifeboat.py), from where things go out into the world. It lies in the
+harbour like a project of the captain's, but it is open to everybody, and the senior crew takes things in there.
 """
 
 from __future__ import annotations
@@ -55,7 +58,7 @@ NO = {"declined": ("said no to something in it", "said no to this branch"), "und
 LESS = {"look": "only look at it now", "propose": "propose changes now, but not take them in yourself any more"}          # after there was more
 
 
-CALLED = ("claude", "codex", "agy", "ffmpeg", "ffprobe", "yt-dlp", "git", "bwrap", "nice", "sh", "node", "python3", "nvidia-smi", "lms", "ssh", "rsync", "colab", *BROWSERS, "xdg-open", "open")          # programs that this ship starts by their names alone
+CALLED = ("claude", "codex", "agy", "ffmpeg", "ffprobe", "yt-dlp", "git", "bwrap", "nice", "sh", "node", "python3", "nvidia-smi", "lms", "ssh", "rsync", "colab", "gh", *BROWSERS, "xdg-open", "open")          # programs that this ship starts by their names alone
 
 
 def _ways(p: str | Path) -> tuple[str, ...]:
@@ -129,7 +132,7 @@ class Given:
                 try: await self.harbour.cast_off(slug)
                 except Exception as e: log.warning("the copy of %s is still there: %s", slug, e or type(e).__name__)
         for g in self._rows():
-            if g["kind"] == "git": await self._tie_up(g)
+            if g["kind"] == "git" and not g["own"]: await self._tie_up(g)
 
     async def _tie_up(self, g: dict) -> None:
         if not self._still(g["id"]): return                                         # closed in the meantime, and nothing of it may come back
@@ -150,7 +153,8 @@ class Given:
     def _rows(self) -> list[dict[str, Any]]:
         rows, to = self.ark.store.rows("select * from given where gone is null order by updated desc"), {}
         for r in self.ark.store.rows("select * from given_to"): to.setdefault(r["given"], {})[r["who"]] = r["may"]
-        return [{**r, "to": self._at_most(r["path"], {w: m for w, m in to.get(r["id"], {}).items() if w in self.ark.seats})} for r in rows]
+        every = {s.id: "commit" if s.file.senior else "propose" for s in self.ark.seats.values()}          # in what is the ship's own. Nobody gives that right, and nobody takes it away
+        return [{**r, "to": dict(every) if r["own"] else self._at_most(r["path"], {w: m for w, m in to.get(r["id"], {}).items() if w in self.ark.seats})} for r in rows]
 
     def runs(self, top: str | Path) -> str:
         """What this ship starts with the captain's rights and in no box, if that folder has a part in it: the ship itself, a station of the radio, a server for the minds at home, a program that is called by its name, or what the settings say. As it was found at the last look: no disk is asked here, because the page wants to know it all the time."""
@@ -200,16 +204,20 @@ class Given:
         if g := self._still(id): return g
         raise NotNow("That is not open to anybody any more.")
 
+    def _captains(self, id: int) -> dict[str, Any]:
+        if (g := self._row(id))["own"]: raise NotNow("The Life Boat is everybody's, so it stays open to everybody. Without an address nothing goes out from there.")
+        return g
+
     @staticmethod
-    def _berth(g: dict) -> Berth: return Berth(g["slug"], Path(g["path"]), g["branch"])
+    def _berth(g: dict) -> Berth: return Berth(g["slug"], Path(g["path"]), g["branch"], bool(g["own"]))
 
     def rows(self) -> list[dict[str, Any]]:
         """For the captain's page."""
         waits = {r["given"]: r["n"] for r in self.ark.store.rows("select given, count(*) n from pulls where state='open' group by given")}
-        return [{k: g[k] for k in ("id", "name", "kind", "branch", "about", "to", "ts", "slug")} | {"path": _short(Path(g["path"])), "open": waits.get(g["id"], 0), "away": self.away.get(g["id"], ""), "runs": self.runs(g["path"]) if g["kind"] == "git" else ""} for g in self._rows()]
+        return [{k: g[k] for k in ("id", "name", "kind", "branch", "about", "to", "ts", "slug")} | {"path": _short(Path(g["path"])), "open": waits.get(g["id"], 0), "away": self.away.get(g["id"], ""), "runs": self.runs(g["path"]) if g["kind"] == "git" else ""} for g in self._rows() if not g["own"]]
 
     def open_to(self, who: str) -> list[dict[str, Any]]:
-        """For her: what is open to her, and what she may do there."""
+        """For her: what is open to her, and what she may do there. Of the captain's, and the Life Boat, which is `own`."""
         mine = [g for g in self._rows() if who in g["to"]]; names = [g["name"] for g in mine]
         return [{**g, "may": g["to"][who], "at": f"http://{HOST}/{g['slug']}" if g["kind"] == "git" else f"/ark/captain/{g['slug']}", "called": g["name"] + (f" (branch {g['branch']})" if g["branch"] and names.count(g["name"]) > 1 else "")} for g in mine]
 
@@ -230,8 +238,9 @@ class Given:
 
     def _front(self, who: str) -> str:
         hers = self.open_to(who); mine = [g for g in hers if g["kind"] == "git"]; read = "".join(f"\nOnly to read, and without git: {g['at']}\n" for g in hers if g["kind"] == "folder")
-        if not mine: return f"No git project of the captain's is open to you just now.\n{read}" if read else "Nothing of the captain's is open to you just now.\n"
-        return "These projects of the captain's are open to you:\n\n" + "\n".join(f"  git clone {g['at']}    you can {MAY[g['may']]}" + (f", branch {g['branch']}" if g["called"] != g["name"] else "") + (f". {words.line(g['about'], 200)}" if g["about"] else "") for g in mine) + f"\n{read}"
+        way = lambda g: f"  git clone {g['at']}    you can {MAY[g['may']]}" + (f", branch {g['branch']}" if g["called"] != g["name"] else "") + (f". {words.line(g['about'], 200)}" if g["about"] else ""); boat = "".join(f"\nThe Life Boat, from where things go out into the world:\n\n{way(g)}\n" for g in mine if g["own"])
+        if not (mine := [g for g in mine if not g["own"]]): return (f"No git project of the captain's is open to you just now.\n{read}" if read else "Nothing of the captain's is open to you just now.\n") + boat
+        return "These projects of the captain's are open to you:\n\n" + "\n".join(map(way, mine)) + f"\n{read}{boat}"
 
     # ---- choosing a folder ----
     def folders(self, under: str = "") -> dict[str, Any]:
@@ -284,7 +293,7 @@ class Given:
 
     async def regive(self, id: int, to: dict[str, str] | None = None, about: str | None = None) -> None:
         if to is not None: await self._see()
-        g, st = self._row(id), self.ark.store
+        g, st = self._captains(id), self.ark.store
         if about is not None: st.update("given", id, about=words.line(about, 400), updated=time.time())
         if to is not None:
             to = self._at_most(g["path"], self._rights(to)); self._entitle(id, to); new = [w for w in to if w not in g["to"]]; asked = self._asked_for(id)
@@ -300,7 +309,7 @@ class Given:
         self._emit("given", id=id, name=g["name"], do="changed")
 
     async def take_back(self, id: int) -> None:
-        g, st = self._row(id), self.ark.store
+        g, st = self._captains(id), self.ark.store
         st.update("given", id, gone=time.time(), slug=f"{g['slug']}~{id}")                 # the name is free again
         for p in (asked := self._asked_for(id)): self._settle(p, "closed", "captain")
         for w in dict.fromkeys([*g["to"], *(p["who"] for p in asked)]): self._closed(g, w, [p for p in asked if p["who"] == w], "With it went")          # also somebody who had no right to it any more, and still had asked for something
@@ -371,6 +380,7 @@ class Given:
         else:
             if g["id"] in self.away or not (self.harbour.folder / f"{g['slug']}.git").is_dir(): await self._tie_up(g)          # it could not be reached when the ship started, and now it can
             await self._follow(g)
+            if g["own"]: await self.ark.lifeboat.look()
 
     async def _read(self, g: dict) -> None:
         """A disk can stop answering in the middle of it as well. Then it is not read a second time, and the others get their look all the same."""
@@ -392,7 +402,7 @@ class Given:
         if waits := self._asked_for(g["id"]):
             there = {b["name"]: b["tip"] for b in await self.harbour.branches(self._berth(g))}
             for p in waits:
-                if (tip := there.get(p["branch"], p["tip"])) != p["tip"]: await self._pushed(p["who"], g["slug"], p["branch"], tip)          # one that is not there at all may be gone because the ship had to make its copy anew
+                if (tip := there.get(p["branch"], p["tip"])) != p["tip"] and p["aside"] not in (tip, "?"): await self._pushed(p["who"], g["slug"], p["branch"], tip)          # one that is not there at all may be gone because the ship had to make its copy anew
         base, met, other = "", set(), False
         for p in self._asked_for(g["id"]) + [p for p in self._taken_in(g["id"]) if _how(p) == "branch"]:
             try: c = await self.harbour.compare(self._berth(g), p["tip"])
@@ -419,7 +429,9 @@ class Given:
             async with self.lock(p):
                 try: out = await self._lost(p := self.pull_row(p["id"]), g)
                 except NotNow: continue
-                if out and self._still(g["id"]): self._settle(p, "open", who, do="undone"); self._others(p, "captain", f"Your pull request {_called(p)} is not in {g['branch']} any more, so it is open again.")
+                if not out or not self._still(g["id"]): continue
+                self._settle(p, "open", who, do="undone"); self._others(p, "captain", f"Your pull request {_called(p)} is not in {g['branch']} any more, so it is open again.{await self._since(g, p)}")
+                if g["own"]: await self.ark.lifeboat.weighed(p["id"], aside=True)          # somebody may have said no since then
 
     async def _lost(self, p: dict, g: dict, c: Any = None) -> bool:
         """It was taken in, and the ship does not find it in the captain's branch any more: `git reset`, or a history that was written anew. Or it lay there as a branch of its own, and that one was deleted. `c`: how it compares, if somebody has just asked."""
@@ -464,14 +476,14 @@ class Given:
 
     # ---- pull requests ----
     def pulls(self) -> list[dict[str, Any]]:
-        """Open ones, and the last twenty that are done: of the captain's, and of those between the girls."""
-        rows = [p for which, most in (("state='open'", 200), ("state<>'open' and whom='captain'", 20), ("state<>'open' and whom<>'captain'", 20)) for p in self.ark.store.rows(f"select {LISTED} from pulls where {which} order by updated desc limit {most}")]
+        """Open ones, and the last twenty that are done: of the captain's, of the Life Boat's, and of those between the girls."""
+        rows = [p for which, most in (("state='open'", 200), ("state<>'open' and whom='captain'", 20), ("state<>'open' and whom='seniors'", 20), ("state<>'open' and whom not in ('captain','seniors')", 20)) for p in self.ark.store.rows(f"select {LISTED} from pulls where {which} order by updated desc limit {most}")]
         return [self._view(p) for p in rows]
 
     def _view(self, p: dict) -> dict[str, Any]:
         st = self.ark.store; n = st.row("select count(*) n, max(ts) last from pull_words where pull=?", p["id"])
         return {k: p[k] for k in ("id", "given", "project", "who", "title", "state", "ts", "updated", "files", "plus", "minus", "branch")} | {
-            "on": p["name"], "to": p["whom"], "by": p["decided"] or "", "how": _how(p), "words": n["n"], "fresh": p["whom"] == "captain" and max(p["pushed"] or p["ts"], st.row("select coalesce(max(ts),0) t from pull_words where pull=? and who<>'captain'", p["id"])["t"]) > (p["seen"] or 0)}
+            "on": p["name"], "to": p["whom"], "by": self._aloud(p, p["decided"] or ""), "how": _how(p), "words": n["n"], "fresh": p["whom"] == "captain" and max(p["pushed"] or p["ts"], st.row("select coalesce(max(ts),0) t from pull_words where pull=? and who<>'captain'", p["id"])["t"]) > (p["seen"] or 0)}
 
     def pull_row(self, id: int) -> dict[str, Any]:
         if p := self.ark.store.row("select * from pulls where id=?", id): return p
@@ -484,8 +496,8 @@ class Given:
 
     def may_take(self, who: str) -> list[dict[str, Any]]:
         """What waits in the projects into which she may take something herself, from somebody else."""
-        ids = [g["id"] for g in self._rows() if g["to"].get(who) == "commit"]
-        return self.ark.store.rows(f"select {LISTED} from pulls where state='open' and who<>? and given in ({','.join('?' * len(ids))}) order by updated desc limit 20", who, *ids)
+        ids = lambda own: [g["id"] for g in self._rows() if g["to"].get(who) == "commit" and bool(g["own"]) == own]
+        return [p for some in (ids(False), ids(True)) for p in self.ark.store.rows(f"select {LISTED} from pulls where state='open' and who<>? and given in ({','.join('?' * len(some))}) order by updated desc limit 20", who, *some)]          # each a twenty of its own: what waits for the boat does not hide what waits in a project
 
     def talk(self, id: int) -> list[dict[str, Any]]: return self.ark.store.rows("select who, ts, text from pull_words where pull=? order by id", id)
 
@@ -498,18 +510,18 @@ class Given:
             raise NotNow(f"There is no branch {name} at {HOST}/{g['slug']} yet." + (f" Yours there: {', '.join(list(there)[:8])}." if there else "") + f" Commit your work and push it first: git push origin HEAD:{name if GOOD.fullmatch(name) else f'{seat.id}/what-it-is'}")          # she types this into a terminal, and "gemma/x -> main" would be more than a name there
         c = await self.harbour.compare(b, there[name])
         if c.in_already: raise NotNow(f"Everything in {name} is in {g['branch']} already, so there is nothing to take.")
-        if (self._still(g["id"]) or g | {"to": {}})["to"].get(seat.id, "look") == "look": raise NotNow(f"The captain has just closed {g['name']} to you, or lets you only look at it now, so nothing was asked.")
-        st, now = self.ark.store, time.time(); size = _measured(c)
+        if not g["own"] and (self._still(g["id"]) or g | {"to": {}})["to"].get(seat.id, "look") == "look": raise NotNow(f"The captain has just closed {g['name']} to you, or lets you only look at it now, so nothing was asked.")
+        st, now, whom = self.ark.store, time.time(), "seniors" if g["own"] else "captain"; size = _measured(c)
         if old := st.row("select * from pulls where given=? and branch=? and state='open'", g["id"], name):
             async with self.lock(old):
                 if waits := (old := self.pull_row(old["id"]))["state"] == "open":
-                    if new := _anew(old, there[name], title, text): st.update("pulls", old["id"], title=title or old["title"], text=text or old["text"], updated=now, pushed=now)
+                    if new := _anew(old, there[name], title, text): st.update("pulls", old["id"], title=title or old["title"], text=text or old["text"], updated=now, pushed=now, aside=None)
                     c = await self._weigh_again(old["id"], g, name) or c
             if not waits: return await self.open(seat, g, branch, title, text)          # it was decided in this very moment
-            if new: self._emit("pull", seat.id, id=old["id"], on=g["name"], to="captain", title=title or old["title"], do="pushed")
-            return self.pull_row(old["id"]) | {"compare": c}, False
-        id = st.insert("pulls", ts=now, updated=now, pushed=now, given=g["id"], name=g["name"], who=seat.id, whom="captain", title=title, text=text, branch=name, state="open", **size)
-        self._emit("pull", seat.id, id=id, on=g["name"], to="captain", title=title, do="opened"); return self.pull_row(id) | {"compare": c}, True
+            if new: self._emit("pull", seat.id, id=old["id"], on=g["name"], to=whom, title=title or old["title"], do="pushed")
+            said = await self.ark.lifeboat.weighed(old["id"]) if g["own"] else []; return self.pull_row(old["id"]) | {"compare": c, "said": said}, False
+        id = st.insert("pulls", ts=now, updated=now, pushed=now, given=g["id"], name=g["name"], who=seat.id, whom=whom, title=title, text=text, branch=name, state="open", **size)
+        self._emit("pull", seat.id, id=id, on=g["name"], to=whom, title=title, do="opened"); said = await self.ark.lifeboat.weighed(id) if g["own"] else []; return self.pull_row(id) | {"compare": c, "said": said}, True
 
     def opened(self, seat, project: dict, branch: str, title: str, text: str, tip: str, files: list[dict], diff: str) -> dict[str, Any]:
         """A sister's project, or one they share. What git says about it was asked on her own computer."""
@@ -536,11 +548,15 @@ class Given:
         for p in self.ark.store.rows("select * from pulls where given=? and branch=? and state='open'", g["id"], branch) if g else ():
             async with self.lock(p):
                 if (p := self.pull_row(p["id"]))["state"] != "open":
-                    if tip and p["state"] in ("taken", "declined") and p["decided"] != who: self._tell(who, f"What you have just pushed to {branch} came after {self.ark.name_of(p['decided'])} had decided about your pull request {_called(p)}, so it is not in that one. If it should go in as well, ask once more.")
+                    if tip and p["state"] in ("taken", "declined") and p["decided"] != who: self._tell(who, f"What you have just pushed to {branch} came after {self.ark.name_of(p['decided']) if p['decided'] else 'somebody'} had decided about your pull request {_called(p)}, so it is not in that one. If it should go in as well, ask once more.")
                     continue
-                if not tip: self._settle(p, "withdrawn", who); self._tell(p["who"], f"The branch {branch} is gone, and your pull request {_called(p)} is withdrawn with it."); continue
-                self.ark.store.update("pulls", p["id"], tip=tip, updated=(now := time.time()), pushed=now); await self._weigh_again(p["id"], g, branch, p["tip"])          # first the commit, because the rest can go wrong
+                if not tip:
+                    self._settle(p, "withdrawn", who)
+                    if g["own"]: await self.ark.lifeboat.withdrawn(p)
+                    self._tell(p["who"], f"The branch {branch} is gone, and your pull request {_called(p)} is withdrawn with it."); continue
+                self.ark.store.update("pulls", p["id"], tip=tip, updated=(now := time.time()), pushed=now, aside=None); await self._weigh_again(p["id"], g, branch, p["tip"])          # first the commit, because the rest can go wrong
             self._emit("pull", who, id=p["id"], on=p["name"], to=p["whom"], title=p["title"], do="pushed")
+            if g["own"]: self._tell(who, f"About your pull request {_called(p)}, with what you have just pushed: {' '.join(await self.ark.lifeboat.weighed(p['id'], pushed=True))}")
 
     async def _weigh_again(self, id: int, g: dict, branch: str, was: str = ""):
         """What is in that branch by now goes into the request. `was`: the commit it was about until now. If that one is in the captain's branch already, and nothing new has come on top of it, the request stays with it: about a branch with nothing in it nobody would ever find out that it came in."""
@@ -558,7 +574,11 @@ class Given:
     def _settle(self, p: dict, state: str, who: str, taken: Any = None, do: str = "") -> None:
         self.ark.store.update("pulls", p["id"], state=state, updated=time.time(), taken=json.dumps(taken) if taken else None, decided=who if state != "open" else None, **({"word": do or state} if who == "captain" and (do or state) != "closed" else {}))          # the captain's last word about it stays, whatever becomes of it. That a project was closed is none
         if state == "open": self._bases.pop(p["given"], None)                       # it is asked about again, also if their branch comes back to where it stood
-        self._emit("pull", who, id=p["id"], on=p["name"], to=p["whom"], title=p["title"], do=do or state, **({"how": taken["how"]} if taken else {}))
+        self._emit("pull", self._aloud(p, who) or None, id=p["id"], on=p["name"], to=p["whom"], title=p["title"], do=do or state, **({"how": taken["how"]} if taken else {}))
+
+    def _aloud(self, p: dict, who: str) -> str:
+        """Who has decided, for everybody to see. About the Life Boat somebody may have said no because something in it is hers, and that stays between her and whoever has asked."""
+        return "" if p["whom"] == "seniors" and who != p["who"] and who in self.ark.seats and not self.ark.seats[who].file.senior else who
 
     def lock(self, p: dict) -> asyncio.Lock:
         """Whoever decides about a request, or changes what it is about, does it alone. A sister's project is one folder for all of its requests, so there it is one after the other."""
@@ -579,6 +599,7 @@ class Given:
         out = self._view(p) | {"text": p["text"] or "", "tip": p["tip"], "talk": self.talk(id), "lost": False, "taken": taken and {k: v for k, v in taken.items() if k != "same"} | {"at": _short(Path(taken["at"])) if taken["at"] else ""}, "can_undo": False, "command": "", "commits": [], "more": 0, "files": [], "diff": "", "fits": True, "collides": [], "behind": 0, "in_already": False, "stirs": [], "whole": p["files"], "goes": 0, "passing": [], "base": "", "why": ""}
         if p["project"]: d = json.loads(p["data"] or "{}"); return out | {"files": d.get("files", []), "diff": d.get("diff", "")}
         g = next((g for g in self._rows() if g["id"] == p["given"]), None)
+        if g and g["own"]: out["boat"] = self.ark.lifeboat.about(p, who)
         if not g or who != "captain" and who not in g["to"]: return out | {"why": self._over(p, who)}          # what is around her changes is the captain's, and as it is now
         b = self._berth(g)
         try:
@@ -588,10 +609,11 @@ class Given:
             out["lost"] = await self._lost(p, g, c); out["can_undo"] = bool(taken) and not out["lost"] and taken["how"] != "hand" and (taken["how"] == "branch" or c.base == taken["commit"])
             if p["state"] == "open" and c.fits: out["why"] = too_many(c)          # or the card says that it fits, and the button can only refuse
         except NotNow as e: out["why"] = str(e)
+        if g["own"] and p["state"] == "open" and out["fits"] and not out["in_already"] and not out["why"] and not out["boat"]["weighed"]: await self.ark.lifeboat.weighed(id, aside=True); out["boat"] = self.ark.lifeboat.about(self.pull_row(id), who)          # something was in the way when it came. Whoever looks makes the ship try again
         now, then = self.pull_row(id), self._still(g["id"])
         if (now["state"], now["tip"], now["taken"]) != (p["state"], p["tip"], p["taken"]) or not then or who != "captain" and who not in then["to"]: return await self.pull(id, who)          # decided, pushed to or closed while git was looking
         if not out["why"]: self.saw(id, who, p["tip"], out["base"])
-        if p["state"] == "open": out["command"] = f"git -C {shlex.quote(g['path'])} fetch {shlex.quote(str(self.harbour.folder / (g['slug'] + '.git')))} {shlex.quote(p['branch'])}"
+        if p["state"] == "open": out["command"] = f"git -C {shlex.quote(g['path'])} fetch {shlex.quote(str(self.harbour.folder / (g['slug'] + '.git')))} {p['tip'] if g['own'] else shlex.quote(p['branch'])}"
         return out
 
     def _over(self, p: dict, who: str) -> str:
@@ -609,6 +631,10 @@ class Given:
         """What a sister takes in is what she has seen, and not what was pushed over it a moment ago."""
         if p["who"] == who or (seen := self._seen.get((p["id"], who), ("",))[0]) == tip: return
         raise NotNow(f"{self.ark.name_of(p['who'])} has pushed something new since you looked. Look at it again first (do: look, number: {p['id']}); nothing is taken in yet." if seen else f"Look at it first, as it is now: do: look, number: {p['id']}. Nothing is taken in yet.")
+
+    def unseen(self, id: int) -> None:
+        """Something was said about it that everybody who decides should know. So whoever has looked looks once more."""
+        for k in [k for k in self._seen if k[0] == id]: del self._seen[k]
 
     async def act(self, id: int, do: str, who: str = "captain", text: str = "", tip: str = "", base: str = "") -> None:
         """What somebody does about a request, whether it is the captain or whoever has the right to."""
@@ -629,8 +655,11 @@ class Given:
             if p["state"] != "declined" and not (g and await self._lost(p, g)): raise NotNow("Only what was declined, or what is not in the project any more, can be opened again.")
             if g: self._row(g["id"])                                                # still open, after all that looking
             if again := self.ark.store.row("select id from pulls where given is ? and project is ? and branch=? and state='open'", p["given"], p["project"], p["branch"]): raise NotNow(f"{self.ark.name_of(p['who'])} has asked for that branch once more since then. That is pull request {again['id']}.")
+            if g and g["own"] and (no := await self.ark.lifeboat.stays(p, who)): raise NotNow(no)
             if text: self._write(p, who, text)
-            self._settle(p, "open", who, do="reopened"); self._others(p, who, f"{name} has opened your pull request {_called(p)} again."); self._decided(p, who, f"{name} has opened the pull request {_called(p)} again, which you had {'declined' if p['state'] == 'declined' else 'taken in'}."); await self._newest(p); return
+            self._settle(p, "open", who, do="reopened"); self._others(p, who, f"{name} has opened your pull request {_called(p)} again.{await self._since(g, p)}"); self._decided(p, who, f"{name} has opened the pull request {_called(p)} again, which you had {'declined' if p['state'] == 'declined' else 'taken in'}."); await self._newest(p)
+            if g and g["own"]: await self.ark.lifeboat.weighed(p["id"], aside=True)
+            return
         if do == "decline":
             if p["state"] != "open": raise NotNow("It is not open any more.")
             self._settle(p, "declined", who)
@@ -640,6 +669,7 @@ class Given:
             if p["who"] != who: raise NotNow("Only who asked can take the question back.")
             if p["state"] != "open": raise NotNow("It is not open any more.")
             self._settle(p, "withdrawn", who)
+            if p["whom"] == "seniors": await self.ark.lifeboat.withdrawn(p)
             if text: self._write(p, who, text, quiet=True)
             self._others(p, who, f"{name} has taken back the pull request {_called(p)}." + (f" {name} says: \"{words.quoted(text)}\"" if text else "")); return
         if do not in ("take", "branch", "undo"): raise NotNow("That cannot be done with a pull request.")
@@ -650,14 +680,22 @@ class Given:
             if how == "hand": raise NotNow("As far as the ship knows it did not come in with this button, so there is nothing here to undo. Your own git can.")          # it did, if she went off before that was written down
             came = [q for q in self._taken_in(g["id"]) if _how(q) == "hand" and await self.harbour.holds(b, json.loads(q["taken"])["commit"])]          # what else is in, and may go out with it
             await self.harbour.undo(b, t := Taken(**json.loads(p["taken"]))); still = bool(self._still(g["id"])); self._settle(p, "open" if still else "closed", who, do="undone")          # closed in this very moment: then it has ended with the project
-            now, out = "open again" if still else "not in there any more", f"the branch {t.into} is gone from the captain's project." if how == "branch" else f"{g['branch']} is as it was before."; says = f" {name} says: \"{words.quoted(text)}\"" if text else ""; back = lambda w: "" if how == "branch" else self._brings(g, w, out=True)          # what was only a branch beside it has never been in her clone
-            self._others(p, who, f"{name} has undone it: your pull request {_called(p)} is {now}, and {out}{back(p['who'])}{says}")
+            now, out = "open again" if still else "not in there any more", f"the branch {t.into} is gone from the captain's project." if how == "branch" else f"{'the Life Boat' if g['own'] else g['branch']} is as it was before."; says = f" {name} says: \"{words.quoted(text)}\"" if text else ""; back = lambda w: "" if how == "branch" else self._brings(g, w, out=True)          # what was only a branch beside it has never been in her clone
+            self._others(p, who, f"{name} has undone it: your pull request {_called(p)} is {now}, and {out}{await self._since(g, p) if still else ''}{back(p['who'])}{says}")
             self._decided(p, who, f"{name} has undone it: the pull request {_called(p)}, which you had taken in, is {now}, and {out}{back(p['decided'])}{says}")
             if text: self._write(p, who, text, quiet=True)
             if came: self.ark.spawn(self._went_out(g, who, came), "given")
-            await self._newest(p); return
+            await self._newest(p)
+            if g["own"]: await self.ark.lifeboat.moved()
+            return
         may = lambda at="": None
-        if who != "captain":
+        if g["own"]:
+            if do == "branch": raise NotNow("Into the Life Boat things go as they are, or not at all.")
+            if who != "captain" and g["to"].get(who) != "commit": raise NotNow("Into the Life Boat the senior crew takes things in. What you think of it you can `say`.")
+            if who != "captain": self.has_looked(p, who, p["tip"]); base = self._seen.get((p["id"], who), ("", ""))[1]
+            await self.ark.lifeboat.may_go_in(p, who)
+            if who != "captain" and (why := self.captains_word(p, await self.harbour.compare(b, p["tip"]))): raise NotNow(why)
+        elif who != "captain":
             if not await self._see(): raise NotNow(f"A disk does not answer just now, so the ship cannot tell whether it starts something out of {g['name']} itself. Until it can, the captain takes things in there. What you think of it you can `say`.")
             def may(at: str = "") -> None:                                          # `at`: the folder in which files would change. It can be another one than was opened, if the repository has several
                 if self._row(p["given"])["to"].get(who) != "commit" or at and self.runs(at): raise NotNow(f"Into {g['name']} the captain takes things in. What you think of it you can `say`.")
@@ -674,21 +712,30 @@ class Given:
         if done["was"]: self.ark.store.update("pulls", p["id"], data=json.dumps({"base": done["was"]}))          # what it has brought is what is new since there, and their branch may have moved after it was measured
         self._settle(p, "taken", who, done)
         if text: self._write(p, who, text, quiet=True)
+        if g["own"]: await self.ark.lifeboat.taken(p, who, text); return
         self._others(p, who, f"{name} has taken in your pull request {_called(p)}" + (f": it is in {taken.into} now.{self._brings(g, p['who'])}" if do == "take" else f" as a branch of its own, {taken.into}.") + (f" {name} says: \"{words.quoted(text)}\"" if text else ""))
 
     def captains_word(self, p: dict, c) -> str:
-        """Why not even somebody with commit access takes this in alone, or nothing. What the captain has said no to, or has taken out again, does not come in by asking once more, under another number, nor by putting something else on top of it. It is a no among friends and not a wall: the same thing written anew on another branch is not recognised."""
-        if why := first_the_captain(c): return why
+        """Why not even somebody with commit access takes this in alone, or nothing. What the captain has said no to, or has taken out again, does not come in by asking once more, under another number, nor by putting something else on top of it. It is a no among friends and not a wall: the same thing written anew on another branch is not recognised. In the Life Boat the same folder is the same thing, whoever proposes it."""
+        if p["whom"] == "captain" and (why := first_the_captain(c)): return why
         if p["word"] == "undone": return "The captain has undone it before. So this time the captain decides."
-        there, last = {c.tip, *(x["id"] for x in c.commits), *c.rest}, True
-        for q in self.ark.store.rows("select q.id, q.title, q.tip, q.word, q.branch=? and a.branch=b.branch as same from pulls q, given a, given b where q.given=a.id and a.path=b.path and b.id=? and q.id<>? and q.word is not null order by q.id desc", p["branch"], p["given"], p["id"]):          # also if the project was closed and opened again since then
+        there, last, boat = {c.tip, *(x["id"] for x in c.commits), *c.rest}, True, p["whom"] == "seniors"
+        for q in self.ark.store.rows(f"select q.id, q.title, q.tip, q.word, {'substr(q.branch, instr(q.branch, char(47)) + 1)' if boat else 'q.branch'}=? and a.branch=b.branch as same from pulls q, given a, given b where q.given=a.id and a.path=b.path and b.id=? and q.id<>? and q.word is not null order by q.id desc", p["branch"].partition("/")[2] if boat else p["branch"], p["given"], p["id"]):          # also if the project was closed and opened again since then
             if (no := NO.get(q["word"])) and ((it := q["tip"] in there) or last and q["same"]): return f"The captain has {no[not it]} before: that was pull request {_called(q, True)}. So this time the captain decides."
             if q["same"]: last = False                                              # what they said last about that branch counts
         return ""
 
     async def _newest(self, p: dict) -> None:
-        """While a request is not open nobody is told what she pushes. When it is open again it is about what lies in her branch by now."""
-        if p["given"] and (g := self._still(p["given"])) and (c := await self._weigh_again(p["id"], g, p["branch"], p["tip"])) and c.tip != p["tip"]: self.ark.store.update("pulls", p["id"], pushed=time.time())
+        """While a request is not open nobody is told what she pushes. When it is open again it is about what lies in her branch by now. Only in the Life Boat it stays with what she had proposed: what she has pushed there since, or has taken back again, she has not said yes to."""
+        if p["given"] and (g := self._still(p["given"])) and (c := await self._weigh_again(p["id"], g, p["tip"] if g["own"] else p["branch"], p["tip"])) and c.tip != p["tip"]: self.ark.store.update("pulls", p["id"], pushed=time.time())
+
+    async def _since(self, g: dict | None, p: dict) -> str:
+        """That something else lies in her branch by now than what is open again. Only in the Life Boat that is not in it, and there it is written down, so that nobody takes it for a push that the ship has missed."""
+        if not g or not g["own"]: return ""
+        try: now = next((x["tip"] for x in await self.harbour.branches(self._berth(g), p["who"]) if x["name"] == p["branch"]), p["tip"])
+        except NotNow: now = "?"
+        self.ark.store.update("pulls", p["id"], aside=now if now != p["tip"] else None)
+        return f" The request is as you had proposed it then: what lies in {p['branch']} by now is not in it. If that should go in, ask for it once more." if now not in (p["tip"], "?") else ""
 
     def taken_by_her(self, p: dict, who: str, commit: str, text: str, *what) -> None:
         """A sister's project: the merge was made on her computer, and this is the news of it. `what`: the commit that went in, its files and the diff, whatever was pushed in the meantime."""
@@ -700,11 +747,12 @@ class Given:
         st = self.ark.store; st.insert("pull_words", pull=p["id"], ts=time.time(), who=who, text=text); st.update("pulls", p["id"], updated=time.time())
         if quiet: return
         self._emit("pull", who, id=p["id"], on=p["name"], to=p["whom"], title=p["title"], do="said")
-        self._others(p, who, f"{self.ark.name_of(who)} wrote about the pull request {_called(p)}: \"{words.quoted(text[:600])}\" (To answer: `pull_request`, do: say, number: {p['id']}.)")
+        self._others(p, who, f"{self.ark.name_of(who)} wrote about the pull request {_called(p)}: \"{words.quoted(text[:600])}\" (To answer: `pull_request`, do: say, number: {p['id']}.)", said=True)
 
-    def _others(self, p: dict, who: str, line: str, asked: str = "") -> None:
-        """Whoever asked and whoever was asked, but not the one who did it. The captain sees it on the board. `asked`: what to say to the second of them, for whom it is not her own."""
+    def _others(self, p: dict, who: str, line: str, asked: str = "", said: bool = False) -> None:
+        """Whoever asked and whoever was asked, but not the one who did it. The captain sees it on the board. `asked`: what to say to the second of them, for whom it is not her own. About the Life Boat nobody was asked in particular, so there it is whoever has said something, and if this is something that was `said`, the seniors, who decide."""
         for w in {p["who"], p["whom"]} - {who, "captain"}: self._tell(w, asked if asked and w != p["who"] else line)
+        for w in ({t["who"] for t in self.talk(p["id"])} | ({s.id for s in self.ark.lifeboat.seniors()} if said else set())) - {who, p["who"], "captain"} if p["whom"] == "seniors" else (): self._tell(w, re.sub(r"\b([Yy])our pull request", lambda m: f"{'T' if m[1] == 'Y' else 't'}he pull request", line, count=1))          # the first one is the ship's own word, before anybody's title
 
     def _decided(self, p: dict, who: str, line: str) -> None:
         """A sister who may commit had decided about it, and now it is otherwise."""

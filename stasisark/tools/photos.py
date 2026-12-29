@@ -62,7 +62,7 @@ async def _one(ctx, n: int, show, save_as, throw_away) -> Result:
         at = save_as.strip(); at += f"photo-{n}.jpg" if at.endswith("/") else "" if re.search(r"\.jpe?g$", at, re.I) else ".jpg"; at = re.sub(r"\.(?:png|gif|webp|bmp|svg)\.jpg$", ".jpg", at, flags=re.I)
         try: await (await machine(ctx)).write(at, img.data)
         except OSError as e: raise Oops(f"That could not be written: {trouble(e)}") from None
-        text.append(f"It is on your computer now: {at}")
+        ark.lifeboat.photographed(img.data, p); text.append(f"It is on your computer now: {at}")
     return Result("\n".join(text + ([] if img else [f"({DARK})"])), [img] if img else [])
 
 

@@ -2,7 +2,7 @@
 
 Chrome is steered over the line that started it, so nothing else can steer it. A page is read by a script in
 a world of its own, which the page can neither see nor change: it writes down what a person would read, in
-order, and gives a number to everything that can be used. The ship reads the web and does not write to it, so
+order, and gives a number to everything that can be used. She reads the web and does not write to it, so
 forms that would be sent off are stopped here. Everything a page says is a stranger's word.
 """
 

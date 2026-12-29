@@ -87,6 +87,7 @@ SMALL = [
     "Your window. There is a planet in it tonight.",
     "A page in your diary that is not about today. Nobody reads it but you. (diary)",
     "A plan, a list or a half-thought, written down where nobody looks. (write_file)",
+    "The Life Boat, down in the gallery. Is there something aboard that the whole world should have, yours or somebody else's? (lifeboat)",
     "The suggestion box. What would you like the ship to have, or what squeaks? (suggestion_box)",
 ]
 REST = [
@@ -159,7 +160,7 @@ def _family(ark, seat, rng) -> str | None:
         if len(out) >= 4: break
     for p in st.rows("select * from projects where status='open' and id not in (select project from members where who=?) order by updated desc limit 3", seat.id):
         out.append(f"{ark.name_of(p['owner'])} has something on the bench in the workshop: \"{p['title']}\". {p['about'][:160]} The door is open. (project {p['id']}, join)")
-    for g in ark.given.open_to(seat.id):
+    for g in (g for g in ark.given.open_to(seat.id) if not g["own"]):
         if st.get(key := f"offered:given:{g['id']}:{seat.id}", 0) < 3:
             out.append((f"The captain's {'project' if g['kind'] == 'git' else 'folder'} {g['name']} is open to you" + (f": \"{words.quoted(g['about'][:200])}\"" if g["about"] else ".") + (f" (shell: git clone {g['at']})" if g["kind"] == "git" else f" (list_files {g['at']})"), key))
     if not out: return None

@@ -17,6 +17,7 @@ from . import harness, memory, places, slips, words
 from .bus import Event
 from .harness import Allowance, Delta, Done, Forgotten, HarnessError, Image, Text, ToolEnd, ToolStart
 from .made import KINDS
+from .store import SHUT_IN
 
 log = logging.getLogger("ark.seat")
 QUIET = {"", ".", "..", "...", "…", "nothing", "(nothing)", "(stays quiet)", "(silence)", "no reply", "pass"}
@@ -324,6 +325,7 @@ class Seat:
         elif ev.type == "work" and not d.get("action"): line = f"(A small bell: {who} hung \"{d['title']}\" in the gallery. It is number {d['id']}.)"
         elif ev.type == "work" and d.get("action") == "opened": line = f"(A present in the gallery unwraps itself: \"{d['title']}\" by {who}. It is number {d['id']}.)"
         elif ev.type == "tidy" and d.get("broom"): line = f"(A small bell: {who} {'has' if s else 'have'} tidied up in the gallery, and the golden broom is {self.ark.seats[ev.who].they.hers if ev.who in self.ark.seats else 'theirs'} now.)"
+        elif ev.type == "boat" and d.get("do") == "sent" and self.id not in d["told"]: line = f"(A long, low horn: {who} {'has' if s else 'have'} sent the Life Boat out into the world{', with ' + words.listed([f'\"{words.quoted(t)}\"' for t in d['titles'][:3]] + ([f'{n} more'] if (n := d['n'] - 3) > 0 else [])) + ' in it' if d['titles'] else ''}.)"
         elif ev.type == "guest" and self.ark.maker_of(d["work"]) == self.id: line = f"({who} {'crossed out a line' if d.get('again') else 'wrote'} in the guestbook of your work number {d['work']}{' and wrote instead' if d.get('again') else ''}: \"{d['loved']}\"" + (f" One thing they would change: \"{d['change']}\"" if d.get("change") else "") + ")"
         elif ev.type == "gift" and d["to"] == self.id: line = f"({who} gives you a present: \"{d['name']}\", {KINDS[d['kind']].about}, made by hand. It is in your chest as number {d['id']}." + (f" With it: \"{d['note']}\"" if d.get("note") else "") + ")"
         elif ev.type == "gift" and near: line = f"({who} gives {self.ark.name_of(d['to'])} something wrapped up.)"
@@ -356,7 +358,9 @@ class Seat:
             size += min(len(l), 1000)                                   # something long that was pasted into the talk is heard whole
             if size > 5000 or len(keep) >= 30: keep.append("(…and some talk before that.)"); break
             keep.append(l)
-        return "\n".join([*reversed(typed), *reversed(keep)])
+        said = "\n".join([*reversed(typed), *reversed(keep)])
+        if "the Life Boat" in said: self.ark.lifeboat.heard(self.id, said)          # a question she has read she can say yes to
+        return said
 
     def touched(self, line: str) -> None:
         """Somebody had a hand on her computer. Written down at once, so she is told whatever happens to the ship before her next turn."""
@@ -405,7 +409,7 @@ class Seat:
 
     def forget(self) -> None:
         """The day is over, and nobody will go on with its conversation. What stays of it is what she wrote down herself."""
-        self.ark.store.unsay(self.cabin); self.ark.store.set(f"taste:{self.id}", {}); self.ark.store.set(f"likes:chapel:{self.id}", False)          # nor a tally of what she opened, or of whether she prayed
+        self.ark.store.unsay(self.cabin); self.news = [l.replace(SHUT_IN, "something of yours") for l in self.news]; self.ark.store.set(f"taste:{self.id}", {}); self.ark.store.set(f"likes:chapel:{self.id}", False)          # nor a tally of what she opened, or of whether she prayed
         try: harness.forget(self.harness_dir)
         except OSError as e: log.warning("the last day of %s is not quite gone yet: %s", self.id, e)
 

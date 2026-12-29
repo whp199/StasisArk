@@ -75,7 +75,8 @@ async def visit_work(ctx, number):
 @tool("take_down", "Take something of yours off the wall of the gallery again. Nobody can open it there any more. If it should only make room, let it rest in the storeroom (tidy_gallery). What is on your own computer stays as it is.", {"number": "integer: which"}, group="works", label="taking something down")
 async def take_down(ctx, number):
     w = ctx.ark.works.take_down(number, ctx.seat.id)
-    return f"\"{w['title']}\" is off the wall, and the place is empty."
+    boat = next((p["folder"] for p in ctx.ark.lifeboat.lies().values() if p["work"] == number), "")
+    return f"\"{w['title']}\" is off the wall, and the place is empty." + (f" It lies in the Life Boat as well, and there it stays until you take it out (`lifeboat`, do: take_out, piece: {boat})." if boat else "")
 
 
 @tool("sign_guestbook", "Write in the guestbook of a work you have visited. Do it again to cross out what you wrote and put this instead.", {"number": "integer: which", "loved": "string: what you loved, and be particular", "change": "string?: one thing you would change, if there is one"}, group="works")

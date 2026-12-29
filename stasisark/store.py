@@ -17,6 +17,8 @@ from .bus import Event
 
 BEHIND = "type in ('say','act','react','share','mood') and json_extract(data,'$.behind')"          # said, done or felt behind a shut door: it goes at the end of her day
 HUSHED = "update events set data=json_replace(data,'$.why','','$.label','') where type in ('state','doing') and json_extract(data,'$.behind') and (json_extract(data,'$.why')<>'' or json_extract(data,'$.label')<>'')"          # and so do her own words for what she did in there. That she rested stays
+SHUT_IN = "something you said behind a shut door"          # so the ship calls it if it finds words from there in something that wants to go out with the Life Boat (customs.py). In the evening it forgets where it had them from
+UNSAID = tuple(f"update {t} set {c}=replace({c}, '{SHUT_IN}', 'something of yours') where instr({c}, '{SHUT_IN}')" for t, c in (("boat_looks", "found"), ("boat_asks", "why"), ("state", "value")))          # the last: the news that she has not read yet
 LAST = "select max(coalesce((select max(id) from events),0), coalesce((select id from used where name='events'),0))"          # the highest number an event ever had. None is given twice, or a window would think it knows the second one already
 SCHEMA = """
 create table if not exists events(id integer primary key, ts real not null, type text not null, who text, room text, data text not null);
@@ -39,11 +41,14 @@ create table if not exists promises(id integer primary key, ts real, who text, t
 create table if not exists ideas(id integer primary key, ts real, who text, to_whom text, text text, taken text, done real, said text);          -- taken: whoever likes it, one after the other, with commas between them. said: what they say about it, as json
 create table if not exists slips(id integer primary key, ts real, who text, kind text, text text, seen real, done real);          -- who: null if she left her name off, and then ts is only the day
 create table if not exists slip_words(id integer primary key autoincrement, slip integer, ts real, by_whom text, text text, done integer, told real);          -- autoincrement: a number that was taken back never comes again, and what is told is known by it
-create table if not exists given(id integer primary key, ts real, updated real, slug text unique, name text, path text, kind text, branch text, about text, gone real);          -- a folder of the captain's, open to somebody
+create table if not exists given(id integer primary key, ts real, updated real, slug text unique, name text, path text, kind text, branch text, about text, gone real, own text);          -- a folder of the captain's, open to somebody. own: it is none of theirs but the ship's, and everybody's
 create table if not exists given_to(given integer, who text, may text, ts real, primary key(given, who));
-create table if not exists pulls(id integer primary key autoincrement, ts real, updated real, pushed real, given integer, project integer, name text, who text, whom text, word text, title text, text text, branch text, tip text, state text, files integer default 0, plus integer default 0, minus integer default 0, data text, taken text, decided text, seen real);
+create table if not exists pulls(id integer primary key autoincrement, ts real, updated real, pushed real, given integer, project integer, name text, who text, whom text, word text, title text, text text, branch text, tip text, state text, files integer default 0, plus integer default 0, minus integer default 0, data text, taken text, decided text, aside text, seen real);          -- aside: what lay in the branch when it was opened again, and is not in it
 create table if not exists pull_words(id integer primary key, pull integer, ts real, who text, text text);
 create index if not exists pull_words_pull on pull_words(pull);
+create table if not exists boat_asks(pull integer, who text, what text, why text, ts real, said text, primary key(pull, who));          -- who was asked whether something of hers may go out with the Life Boat, for which request (0: for what lies there already), and what she has said
+create table if not exists boat_said(who text, what text, yes integer, ts real, primary key(who, what));          -- her word, for each file that it was about. A minus before it: that it may go away
+create table if not exists boat_looks(blob text primary key, ts real, found text, marks text, made text, free integer);          -- whose words and files were found in it, as json, on the day it was first compared with what is aboard. marks: by which words, for each of them, in a form that nobody can read. None: it is a photograph, and the ship knows who is on it. made: with which piece it came first, and by whom that was, if nobody else was known to be its owner. free: 1 is a library, a font or an empty file. Many pieces have the same, so a no to one of them is not about that. 2 is one with only a few letters in it: by that alone nothing is known again that was taken out
 create table if not exists made(id integer primary key, ts real, who text, kind text, name text, about text, art text);
 create table if not exists chest(made integer, who text, ts real, giver text, primary key(made, who));
 create table if not exists wants(id integer primary key, ts real, who text, text text, next text, touched real, done real, how text);
@@ -166,7 +171,7 @@ class Store:
         for at in range(0, len(gone), 500):
             some = gone[at:at + 500]; these = ",".join("?" * len(some))
             self.db.execute(f"delete from lines where event in ({these})", some); self.db.execute(f"delete from events where id in ({these})", some)
-        self.db.execute("update shares set comment='' where json_extract(data,'$.room')=? and json_extract(data,'$.behind')", (room,)); self.db.execute(f"{HUSHED} and room=?", (room,))
+        self.db.execute("update shares set comment='' where json_extract(data,'$.room')=? and json_extract(data,'$.behind')", (room,)); self.db.execute(f"{HUSHED} and room=?", (room,)); [self.db.execute(q) for q in UNSAID]
         self.db.execute("pragma wal_checkpoint(truncate)")          # also when nothing was said: in the -wal every slip without a name lies beside the turn in which it was written
 
     def last_id(self) -> int: return self.db.execute(LAST).fetchone()[0]

@@ -405,6 +405,7 @@ async def test_taken_down_again(gallery, quick):
     with pytest.raises(Oops, match="number 2"): await w.look(2, "claude")
     with pytest.raises(Oops, match="number 2"): w.take_down(2, "gemma")
     assert (await w.hang(ark.seats["gemma"], desk(ark, "gemma", "moon", index_html=MOON), "Stars"))["id"] == 3, "a number means one thing for ever"
+    ark.store.db.execute("delete from works"); shutil.rmtree(ark.paths.works); ark.paths.works.mkdir(); ark.works = w = Works(ark); assert (await w.hang(ark.seats["gemma"], desk(ark, "gemma", "moon", index_html=MOON), "Mars"))["id"] == 4, "also after the way back to a day on which it was not given yet"
 
 
 # ---- on their own computers --------------------------------------------------------------------

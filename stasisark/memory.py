@@ -162,6 +162,7 @@ def waking_page(ark, seat) -> str:
     if mine: out.append("Your projects:\n" + "\n".join(f"- {p['title']} ({p['status']}, last touched {words.ago(p['updated'])}), in /ark/shared/projects/{p['slug']}" for p in mine))
     if theirs := opened(ark, seat): out.append(theirs)
     if asked := [p for p in ark.given.for_her(seat.id) if p["state"] == "open"]: out.append("Pull requests:\n" + "\n".join(f"- {p['id']}. \"{words.quoted(p['title'])}\" ({words.quoted(p['name'])}), " + ("yours, and not decided yet" if p["who"] == seat.id else f"from {ark.name_of(p['who'])}, for you to decide") for p in asked[:6]) + _more(asked))
+    if boat := ark.lifeboat.for_her(seat): out.append(boat)
     return "\n\n".join(out) + ("\n" if out else "")
 
 
@@ -170,7 +171,7 @@ def _more(all: list) -> str: return f"\n- and {len(all) - 6} more. `pull_request
 
 def opened(ark, seat) -> str:
     """The captain's own folders that she may look into. On her first day as well, because nobody was there to be told."""
-    return "What the captain has opened to you:\n" + "\n".join(f"- {g['called']}, {g['at']}" + ("" if g["kind"] == "folder" else f" (you can {ark.given.MAY[g['may']]})") + (f": {words.quoted(g['about'][:160])}" if g["about"] else "") for g in theirs[:6]) + _more(theirs) if (theirs := ark.given.open_to(seat.id)) else ""
+    return "What the captain has opened to you:\n" + "\n".join(f"- {g['called']}, {g['at']}" + ("" if g["kind"] == "folder" else f" (you can {ark.given.MAY[g['may']]})") + (f": {words.quoted(g['about'][:160])}" if g["about"] else "") for g in theirs[:6]) + _more(theirs) if (theirs := [g for g in ark.given.open_to(seat.id) if not g["own"]]) else ""
 
 
 def _last_pages(diary: list[dict], most: int = 2400) -> str:

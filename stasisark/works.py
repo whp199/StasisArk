@@ -85,6 +85,7 @@ class Works:
         self.ark, self.cache, self._inside = ark, ark.paths.cache / "works", Aboard(lambda: snap.shelf(self._open, NAME, self._front))
         self.cache.mkdir(parents=True, exist_ok=True)
         for left in ark.paths.works.glob(".new-*"): shutil.rmtree(left, ignore_errors=True)       # the ship went off in the middle
+        ark.store.set("works:last", self._last())
 
     # ---- hanging ------------------------------------------------------------------
     async def hang(self, seat, path: str, title: str, note: str = "", project: int | None = None, sealed: str | None = None, instead_of: int | None = None) -> dict:
@@ -114,17 +115,21 @@ class Works:
             shot = await self._photograph(kind, entry, room, Path(d))
             _must_open(kind, shot, len(files))
             for f in files.values(): f.chmod(0o444)
-            id = was["id"] if was else 1 + max([st.row("select coalesce(max(id), 0) n from works")["n"], *(int(n) for p in at.iterdir() if (n := p.name.split(".")[0]).isdigit())])       # a number is used once
+            id = was["id"] if was else self._last() + 1
             if was: self._hers(id, seat.id); self._put_by(id)                       # it may have been taken down while the picture was made
             room.rename(at / str(id))
         self._keep(id, kind, shot)
         row = dict(ts=time.time(), who=seat.id, project=project, title=title, note=note or None, kind=kind, entry=entry, thumb=f"works/{id}-small.jpg" if shot else None, sealed=sealed, bytes=sum(f.stat().st_size for f in snap.files_in(at / str(id)).values()), stored=None, hung_for=hung_for)
         if was: st.update("works", id, **row)
-        else: st.insert("works", id=id, **row)
+        else: st.insert("works", id=id, **row); st.set("works:last", id)
         shut = self._wrapped({"id": id, "sealed": sealed})
         self.ark.bus.emit("work", seat.id, "gallery", id=id, title=WRAPPED if shut else title, kind="wrapped" if shut else kind, again=True if was else None)
         self.unwrap()
         return {**self._view(self._row(id), seat.id), "remarks": (shot.notes if shot else []) + ([f"Only the {entry} hangs there. If it tells about a program, hang the folder with both in it, and instead_of: {id}: then the captain can run it right there."] if len(files) == 1 and Path(entry).stem.lower() == "readme" else [])}
+
+    def _last(self) -> int:
+        """The last number that was given. One is used once: what was taken down keeps its own in the back room, and what hung there after the day to which the ship has gone back (stasis.ALONG) may still stand on a card in the Life Boat, or in somebody's letter."""
+        return max(self.ark.store.get("works:last", 0), self.ark.store.row("select coalesce(max(id), 0) n from works")["n"], *(int(n) for p in self.ark.paths.works.iterdir() if (n := p.name.split(".")[0]).isdigit()), 0)
 
     def take_down(self, id: int, who: str) -> dict:
         """What she has shown is hers to take back."""

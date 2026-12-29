@@ -26,6 +26,7 @@ from .feasts import Feasts
 from .finds import Finds
 from .floor import Floor
 from .given import Given
+from .lifeboat import LifeBoat
 from .paths import PACKAGE, WEB, Paths
 from .seat import Seat
 from .stasis import ROOM, Moment, Stasis, because
@@ -90,7 +91,7 @@ class Ark:
         self.stopping = asyncio.Event()
         self.started = self._looked = 0.0
         self.stasis, self.begun, self.next_moment = Stasis(self.paths), None, time.time() + 3600          # begun: a moment of which the first half was kept before the ship woke
-        self._free, self._told_low, self._sorry, self.given = 0, False, "", Given(self)
+        self._free, self._told_low, self._sorry, self.given, self.lifeboat = 0, False, "", Given(self), LifeBoat(self)
         self.bus.listen(self._notice)
 
     # ---- coming and going ---------------------------------------------------------
@@ -101,7 +102,7 @@ class Ark:
             if beat and s.woke and s.woke > (s.slept or 0): s.slept = min(max(beat, s.woke), now)          # she was up when the ship went off, and nobody saw it. It was after this
         self.store.set("beat", now); self.started = now
         self.http = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30))
-        self.given.start(); self._build()
+        self.given.start(); self.lifeboat.start(); self._build()
         self._stock_library()
         for s in self.seats.values(): s.set_state("asleep" if s.boarded else "stasis", None if not s.until or s.until < now else s.until, ""); self.doors.night(s)
         self._step_outside(); self.doors.tidy()
@@ -293,6 +294,7 @@ class Ark:
     def name_of(self, who: str | None) -> str:
         if who == "captain": return self.captain.name
         if who in (None, "", "ark"): return "the ship"
+        if who == "seniors": return "the senior crew"
         return self.seats[who].name if who in self.seats else who
 
     def calls(self, seat) -> list[str]:

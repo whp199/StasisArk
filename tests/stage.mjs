@@ -194,5 +194,9 @@ const tests = {
     const { stage } = await open(1200, 800, 1, { pulls: [{ to: 'qwen', state: 'open' }, { to: 'captain', state: 'taken' }] }), note = () => stage.scenery.dress.workshop.day.pulls; assert.equal(note(), 0); stage.S.pulls.push({ to: 'captain', state: 'open' }); stage.dress('workshop'); assert.equal(note(), 1);
     delete stage.S.pulls; stage.dress('workshop'); assert.equal(note(), 0, 'a ship that knows nothing of them yet'); let n = 0; const pen = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'at' ? (...a) => { n++; a.at(-1)(); } : anything), apply: () => anything }), notes = o => { n = 0; ROOMS.workshop(pen, 504, 384, null, o); return n; }; assert.equal(notes({ pulls: 1 }), notes({}) + 1);
   },
+  async 'what looks over the side of the Life Boat lies in it'() {
+    globalThis.Image = class { set src(_) { setTimeout(() => this.onload()); } }; const p = (folder, more = {}) => ({ folder, title: folder, cover: '', tree: 'abcdef0123456', is: 'out', ...more }), { stage } = await open(1200, 800, 1, { boat: { pieces: [p('stories/a'), p('art/gone', { cover: 'cover.png', is: 'gone' }), p('projects/b', { cover: 'cover.png' }), p('art/c', { cover: 'cover.jpg', is: 'new' }), p('art/d')] } }), boat = () => stage.scenery.dress.lifeboat.day.boat;
+    await stage.dress('lifeboat'); assert.deepEqual(boat(), [{ aboard: 'projects/b?abcdef012' }, { aboard: 'art/c?abcdef012' }, {}], 'three of them, and first those with a picture'); delete stage.S.boat; await stage.dress('lifeboat'); assert.deepEqual(boat(), [], 'a ship that knows nothing of it yet');
+  },
 };
 const one = process.argv[2]; if (one === '--list') console.log(Object.keys(tests).join('\n')); else await tests[one]();

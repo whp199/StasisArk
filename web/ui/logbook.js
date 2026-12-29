@@ -1,7 +1,7 @@
 // The logbook: any day again, the way it was said and done.
 
 import { call } from './ship.js';
-import { clock, h, icon, once, portrait } from './kit.js';
+import { clock, h, icon, listed, once, portrait } from './kit.js';
 import { Lines } from './talk.js';
 import { happened } from './feasts.js';
 import { round, those } from './post.js';
@@ -14,7 +14,7 @@ const cap = t => t[0].toUpperCase() + t.slice(1), PAUSE = 900;                  
 function scenes(events) {
   const open = new Map(), all = [];
   for (const e of events) {
-    const room = ['work', 'guest', 'tidy'].includes(e.type) ? 'gallery' : e.type === 'pull' ? 'workshop' : e.room || 'lounge', s = open.get(room);
+    const room = ['work', 'guest', 'tidy'].includes(e.type) ? 'gallery' : e.type === 'boat' || (e.type === 'pull' && e.data.to === 'seniors') ? 'lifeboat' : e.type === 'pull' ? 'workshop' : e.room || 'lounge', s = open.get(room);
     if (s && e.ts - s.to < PAUSE) { s.events.push(e); s.to = e.ts; } else { const n = { room, from: e.ts, to: e.ts, events: [e] }; open.set(room, n); all.push(n); }
   }
   return all;
@@ -31,7 +31,8 @@ function told(ship, { type, who, data: d }) {
     case 'gift': if (!d.name) return `gives ${n(d.to)} something wrapped up.`; return `gives ${n(d.to)} “${d.name}”.${d.note ? ` With it: “${d.note}”` : ''}`;
     case 'candle': return `lights a candle${d.text ? ` for ${d.text}` : ''}.`;
     case 'project': return d.action === 'start' ? `starts something new: “${d.title}”.` : `finishes “${d.title}”.`;
-    case 'pull': return d.do === 'undone' ? `takes “${d.title}” out of ${d.on} again.` : d.do === 'taken' ? (d.how === 'hand' ? `has “${d.title}” in ${d.on} now.` : `takes “${d.title}” into ${d.on}${d.how === 'branch' ? ', as a branch' : ''}.`) : `asks ${d.to === 'captain' ? 'you' : n(d.to)} to take something into ${d.on}: “${d.title}”.`;
+    case 'boat': return d.do === 'out' ? `takes “${d.title}” out of the Life Boat again.` : `sends the Life Boat out into the world${d.titles.length ? `, with ${listed([...d.titles.slice(0, 5).map(t => `“${t}”`), ...(d.n > 5 ? [`${d.n - 5} more`] : [])])}` : ''}.`;
+    case 'pull': { const on = d.to === 'seniors' ? 'the Life Boat' : d.on; return d.do === 'undone' ? `takes “${d.title}” out of ${on} again.` : d.do === 'taken' ? (d.how === 'hand' ? `has “${d.title}” in ${on} now.` : `takes “${d.title}” into ${on}${d.how === 'branch' ? ', as a branch' : ''}.`) : `asks ${d.to === 'captain' ? 'you' : n(d.to)} to take something into ${on}: “${d.title}”.`; }
     case 'album': return `makes a photo album: “${d.title}”.`;
     case 'letter': return `writes to you: “${d.subject}”`;
     case 'feast': return happened(ship, d, who);

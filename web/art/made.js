@@ -10,12 +10,12 @@ import { WHITE, box, circle, mix, write } from './sketch.js';
 const have = new Map(), pictures = new Map(), turns = new Map(), HEX = /^#[0-9a-f]{6}$/i;
 export const known = n => have.get(Number(n));
 
-// Everything a look or a cabin refers to: made things by number, gallery works as "work:5".
+// Everything a look or a room refers to: made things by number, gallery works as "work:5", and what lies in the Life Boat as "aboard/art/its-name?1f3c", with the beginning of what git calls it by now.
 export function used(v, out = new Set()) {
   if (Array.isArray(v)) v.forEach(x => used(x, out));
   else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) {
     if (k === 'made') { if (Number.isInteger(x)) out.add(x); else if (x && typeof x === 'object') Object.values(x).forEach(n => Number.isInteger(n) && out.add(n)); }
-    else if (k === 'work') { if (Number.isInteger(x)) out.add(`work:${x}`); } else used(x, out);
+    else if (k === 'work') { if (Number.isInteger(x)) out.add(`work:${x}`); } else if (k === 'aboard') { if (typeof x === 'string') out.add(`aboard/${x}`); } else used(x, out);
   }
   return out;
 }
@@ -29,7 +29,7 @@ export async function keep(things) {
 // Resolves when all of it can be drawn. A thing never changes, so each is fetched once.
 export async function need(...looks) {
   const want = looks.reduce((s, v) => used(v, s), new Set()), ids = [...want].filter(n => Number.isInteger(n) && !have.has(n)), works = [...want].filter(n => typeof n === 'string' && !pictures.has(n));
-  await Promise.all([ids.length && fetch(`/made?ids=${ids.join(',')}`).then(r => r.ok ? r.json() : {}).then(keep).catch(() => {}), ...works.map(async w => pictures.set(w, await load(`/thumb/${w.slice(5)}?${turns.get(w) || 0}`)))]);
+  await Promise.all([ids.length && fetch(`/made?ids=${ids.join(',')}`).then(r => r.ok ? r.json() : {}).then(keep).catch(() => {}), ...works.map(async w => pictures.set(w, await load(w.startsWith('aboard/') ? `/${w.replace(/\?\w*$/, '').split('/').map(encodeURIComponent).join('/')}?${w.split('?').pop()}` : `/thumb/${w.slice(5)}?${turns.get(w) || 0}`)))]);
 }
 
 // ---- drawing ----------------------------------------------------------------
@@ -77,8 +77,10 @@ function framed(sk, img, iw, ih, W, H, low, y0) {
   if (img) sk.fill.drawImage(img, -w / 2, top, w, h);
 }
 export function drawWork(sk, n) { const img = pictures.get(`work:${n}`); if (img) framed(sk, img, img.naturalWidth, img.naturalHeight, 150, 110, false, h => -h / 2); }
-// The same picture, filling a frame that hangs already.
-export function inFrame(sk, { work, text }, x, y, w, h) { const img = pictures.get(`work:${work}`); if (!img) return; const k = Math.max(w / img.naturalWidth, h / img.naturalHeight) * (text ? 1.6 : 1), W = img.naturalWidth * k, H = img.naturalHeight * k; sk.clip(box(x, y, w, h, 2), () => sk.fill.drawImage(img, text ? x : x + (w - W) / 2, y, W, H)); sk.shape(box(x, y, w, h, 2), null, { ink: .5, cover: false }); }
+// The same picture, filling a frame that hangs already. `seen`: whether there is one at all.
+const pictured = ({ work, aboard }) => pictures.get(aboard ? `aboard/${aboard}` : `work:${work}`);
+export const seen = it => !!pictured(it);
+export function inFrame(sk, it, x, y, w, h) { const img = pictured(it), { text } = it; if (!img) return; const k = Math.max(w / img.naturalWidth, h / img.naturalHeight) * (text ? 1.6 : 1), W = img.naturalWidth * k, H = img.naturalHeight * k; sk.clip(box(x, y, w, h, 2), () => sk.fill.drawImage(img, text ? x : x + (w - W) / 2, y, W, H)); sk.shape(box(x, y, w, h, 2), null, { ink: .5, cover: false }); }
 
 // Wallpaper: her motif over and over, a little paler than she drew it, without lines.
 export function wallpaper(sk, t, w, h, wall) {

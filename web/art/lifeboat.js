@@ -3,7 +3,7 @@
 
 import { WHITE, box, circle, dice, mix, write } from './sketch.js';
 import { FLOOR, RED, SKY, planet, prop, shell, stars } from './parts.js';
-import { inFrame } from './made.js';
+import { inFrame, seen } from './made.js';
 
 const CREAM = '#fffaf0', NAVY = '#2a3768', ROPE = '#7a5a3a', HALF = 120, RIM = 118;          // half as long as the boat is, and how high its rim hangs
 // The way up to the pictures. In the gallery only its upper end looks out of the floor.
@@ -21,7 +21,7 @@ function ring(s, x, y) {
 // One thing that is to go ashore. What has no picture is a sheet with writing on it.
 function piece(s, it, x, y, w, h, a) {
   s.at(x, y, 1, a, 1, () => {
-    if (it.aboard && it.cover) { s.shape(box(-w / 2, -h, w, h + 14, 2), '#d9a441', { ink: .7 }); s.shape(box(-w / 2 + 5, -h + 5, w - 10, h - 8, 1), WHITE, { ink: .4 }); inFrame(s, it, -w / 2 + 5, -h + 5, w - 10, h - 8); return; }
+    if (seen(it)) { s.shape(box(-w / 2, -h, w, h + 14, 2), '#d9a441', { ink: .7 }); s.shape(box(-w / 2 + 5, -h + 5, w - 10, h - 8, 1), WHITE, { ink: .4 }); inFrame(s, it, -w / 2 + 5, -h + 5, w - 10, h - 8); return; }
     s.shape(box(-w / 2 + 4, -h, w - 8, h + 14, 2), '#fff3d2', { ink: .7 }); for (let k = 0; k < 4; k++) s.pen([[-w / 2 + 11, -h + 12 + k * 9], [w / 2 - (k % 2 ? 20 : 12), -h + 11 + k * 9]], .5, .4, '#9a8a6a');
   });
 }

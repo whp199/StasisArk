@@ -19,6 +19,11 @@ export class Sound {
     const at = []; if (why === 'new year') for (let i = 0; i < 16; i++) at.push(Math.floor(i / 2) * 1.7 + (i % 2) * .55); else if (['christmas', 'easter'].includes(why)) for (let i = 0; i < 24; i++) at.push(i * 1.05); else { for (let g = 0; g < 3; g++) for (let i = 0; i < 3; i++) at.push(g * 6 + i * 1.5); for (let i = 0; i < 9; i++) at.push(19 + i * 1.4); }
     if (this.voices && this.ctx?.state === 'running') at.forEach((t, i) => this.#strike(t, ['christmas', 'easter'].includes(why) && i % 2 ? 370 : 311)); return at.at(-1);
   }
+  // The Life Boat goes out: one long, low note, as large ships have it, and it is heard all over the Ark.
+  horn() {
+    if (!this.voices || this.ctx?.state !== 'running') return; const c = this.ctx, t = c.currentTime, f = c.createBiquadFilter(), v = c.createGain(); f.type = 'lowpass'; f.frequency.setValueAtTime(180, t); f.frequency.linearRampToValueAtTime(620, t + .7); f.frequency.linearRampToValueAtTime(240, t + 3.8);
+    v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(.2 * this.volume, t + .35); v.gain.setValueAtTime(.2 * this.volume, t + 2.7); v.gain.exponentialRampToValueAtTime(.0001, t + 4); f.connect(v).connect(c.destination); for (const hz of [87.3, 87.9, 130.8, 174.2]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(hz * .97, t); o.frequency.linearRampToValueAtTime(hz, t + .3); o.connect(f); o.start(t); o.stop(t + 4.1); }
+  }
   // A wooden bead against its neighbour.
   bead(large) {
     if (!this.ctx || this.ctx.state !== 'running') return; const c = this.ctx, t = c.currentTime, b = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), n = c.createBuffer(1, 1200, c.sampleRate), x = n.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * Math.exp(-i / 90);

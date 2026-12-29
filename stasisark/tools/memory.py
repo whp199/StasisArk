@@ -10,12 +10,25 @@ from . import Oops, tool
 from .social import person
 
 
-@tool("remember", "Keep something for good: a moment, a fact, what somebody likes. In your own words, one thing at a time.",
-      {"text": "string: what you want to know when you wake up some other day", "about": "string?: a name, if it is about somebody", "sure": "boolean?: false if you are not certain"}, group="memory")
-async def remember(ctx, text, about="", sure=True):
-    who = ctx.ark.find_person(about) if about else ""
-    memory.remember(ctx.ark, ctx.seat, text.strip()[:1200], who or "", sure=sure)
-    return "Kept." if len(text.strip()) <= 1200 else f"Kept, up to \"{text.strip()[1160:1200]}\". A note holds 1200 letters, so the rest needs another one."
+@tool("remember", "Keep something for good: a moment, a fact, what somebody likes. In your own words, one thing at a time. What is over can become history: it stays word for word and you can always find it, but it no longer comes to you by itself when you wake up.",
+      {"text": "string?: what you want to know when you wake up some other day", "about": "string?: a name, if it is about somebody", "sure": "boolean?: false if you are not certain",
+       "history": "integer?: the number of a memory of yours that is over. With text as well, you keep the new words instead", "restore": "integer?: the number of one that is history and should come to you again"}, group="memory")
+async def remember(ctx, text="", about="", sure=True, history=None, restore=None):
+    ark, seat, said, text = ctx.ark, ctx.seat, [], "" if text.strip().lower() in ("none", "null") else text.strip()          # a small mind fills in everything
+    if not (text or history or restore): raise Oops("Say what you want to keep. Or if one of your memories is over, give its number with history.")
+    if history and history == restore: raise Oops(f"Is memory {history} history, or should it come back? Say one of the two. Nothing is changed yet.")
+    hers = {n: ark.store.row("select id, history from memories where id=? and who=? and gone is null", n, seat.id) for n in (history, restore) if n}
+    if lost := [n for n, m in hers.items() if not m]: raise Oops(f"There is no memory {lost[0]} among yours, so nothing is changed. `myself` with part: memories shows all of them with their numbers.")
+    if text:
+        id = memory.remember(ark, seat, text[:1200], ark.find_person(about) or "" if about else "", sure=sure)
+        said.append(("Kept." if len(text) <= 1200 else f"Kept, up to \"{text[1160:1200]}\". A note holds 1200 letters, so the rest needs another one.") + f" It is memory {id}.")
+    if history:
+        if (m := hers[history])["history"]: said.append(f"Memory {history} has been {memory.since(m)}, so nothing has changed.")
+        else: ark.store.update("memories", history, history=time.time()); said.append(f"Memory {history} is history now. It stays word for word, and no longer comes by itself when you wake up. `remember` with restore: {history} brings it back.")
+    if restore:
+        if hers[restore]["history"]: ark.store.update("memories", restore, history=None); said.append(f"Memory {restore} is back among the others, as if it had never been away.")
+        else: said.append(f"Memory {restore} is not history, so there is nothing to bring back.")
+    return " ".join(said)
 
 
 @tool("recall", "Search your diary, your memories, and things people said while you were there. A long line from the log is cut short and has a number: with that you get all of it.",

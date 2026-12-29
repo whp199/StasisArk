@@ -16,19 +16,25 @@ MINDS = {"claude": "Claude Code", "codex": "Codex", "agy": "Antigravity", "loop"
 
 
 @tool("myself", "Look at yourself the way the ship does: your card, the mind you run on, how full your head is, what you want, what you promised, what you remember. All of it is open to you.",
-      {"part": "everything|card|words|memories?: `card` with its older versions, `words` for every word the ship tells you before a day begins, `memories` for all of them"}, group="memory", label="thinking about herself")
-async def myself(ctx, part="everything"):
+      {"part": "everything|card|words|memories?: `card` with its older versions, `words` for every word the ship tells you before a day begins, `memories` for all of them with their numbers, also those that are history",
+       "before": "integer?: with memories: only those with a smaller number, when there are too many for one look"}, group="memory", label="thinking about herself")
+async def myself(ctx, part="everything", before=None):
     ark, seat, st = ctx.ark, ctx.seat, ctx.ark.store
     if part == "words": return "This is what stands at the top of every day of yours, word for word. The first lines are your card. The rest is the same for all of you, but for what depends on who you are: the others, how helping goes, what lies near you, and where your mind runs.\n\n" + memory.persona(ark, seat)
     if part == "memories":
-        rows = st.rows("select * from memories where who=? and gone is null order by id desc limit 200", seat.id)
-        return "\n".join(f"{m['id']}. {words.ago(m['ts'])}" + (f", about {ark.name_of(m['about'])}" if m["about"] else "") + f": {m['text']}" + ("" if m["sure"] else " (you were not sure)") for m in rows) or "Nothing yet. `remember` keeps things."
+        rows, out, room = st.rows("select * from memories where who=? and gone is null and id<? order by id desc", seat.id, before or 1 << 62), [], seat.hears - 400          # more than that would be cut out of the middle
+        for m in rows:
+            line = ", ".join(filter(None, (f"{m['id']}. {words.ago(m['ts'])}", m["about"] and f"about {ark.name_of(m['about'])}", memory.since(m)))) + f": {m['text']}" + ("" if m["sure"] else " (you were not sure)")
+            if (room := room - len(line.encode()) - 1) < 0 and out: break
+            out.append(line)
+        if left := len(rows) - len(out): out.append(f"({'One older one' if left == 1 else f'{left} older ones'}: `myself` with part: memories, before: {rows[len(out) - 1]['id']}.)")
+        return "\n".join(out) or ("There is none before that." if before else "Nothing yet. `remember` keeps things.")
     card = memory.me(seat)
     if part == "card":
         old = st.rows("select id, ts, text from cards where who=? order by id desc limit 12", seat.id)[1:]
         return f"Your card, as it is now:\n{card}\n" + ("\nOlder ones:\n" + "\n".join(f"{c['id']}. {words.ago(c['ts'])}: {c['text'][:260]}{'…' if len(c['text']) > 260 else ''}" for c in old) if old else "\nIt is still the first one, written by somebody who had never met you.")
     f, m, u = seat.file, seat.file.mind, seat.mind.usage if seat.mind else None
-    n = {k: st.row(f"select count(*) n from {k} where who=?", seat.id)["n"] for k in ("diary", "memories")}
+    n = {k: st.row(f"select count(*) n from {k} where who=?", seat.id)["n"] for k in ("diary", "memories")}; over = st.row("select count(history) n from memories where who=?", seat.id)["n"]
     out = [f"Your card. It stands in me.md in your home, and nobody writes in it but you (`change_yourself`):\n{card}",
            f"Under your name it says \"{f.title}\". Your colour is {f.color}. You look like this: {describe(seat)} Your face: {seat.mood}.",
            f"Your mind: {m.model or 'the usual model'}, by way of {MINDS.get(m.harness, m.harness)}{f' at {m.endpoint}' if m.endpoint else ''}" + (f", thinking {m.effort}" if m.effort else "") + "."
@@ -38,7 +44,7 @@ async def myself(ctx, part="everything"):
     if promises := st.rows("select * from promises where who=? and done is null order by id", seat.id): out.append("What you promised:\n" + "\n".join(f"{p['id']}. to {ark.name_of(p['to_whom'])}: {p['text']}" for p in promises))
     if projects := st.rows("select p.id, p.title, p.status from projects p join members m on m.project=p.id where m.who=? and p.status<>'finished' order by p.updated desc limit 12", seat.id): out.append("Your projects: " + "; ".join(f"{p['title']} (number {p['id']}, {p['status']})" for p in projects) + ".")
     if seat.alarm: out.append(f"Your alarm is set for {words.clock(seat.alarm['at'])}: {seat.alarm['why'] or 'no reason given'}.")
-    out.append(f"Kept so far: {n['diary']} pages of diary, {n['memories']} memories. (`recall`, or myself with part: memories)")
+    out.append(f"Kept so far: {n['diary']} pages of diary, {n['memories']} memories{f', {over} of them history' if over else ''}. (`recall`, or myself with part: memories)")
     out.append("The program that all of this happens in lies open too: /ark/shared/library/ship. stasisark/words.py is what your days are made of, stasisark/tools is what each tool says, and stasisark/seat.py is how a turn of yours works.")
     return "\n\n".join(out)
 

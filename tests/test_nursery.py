@@ -831,3 +831,76 @@ async def test_ml_env_and_two_tier_gpu_coordination(aboard, tmp_path, monkeypatc
     assert w3.on_gpu is False
     with pytest.raises(Oops, match="reactor is cold"):
         await ark.nursery.wake("claude", 1, gpu="gpu")
+
+
+async def test_gpu_lock_ordering_and_concurrent_wake_races(aboard, monkeypatch):
+    """(a) ReactorBusy CPU fallback releases _gpu_lock before running CPU wake;
+    (b) concurrent wake / home / prune of the same cradle during compute_shift is rejected;
+    (c) concurrent GPU wake while _gpu_lock is held fails fast (`gpu`) or falls back immediately to CPU (`auto`)."""
+    ark = aboard
+    monkeypatch.setattr(nursery, "has_nvidia", lambda: True)
+    weights = safetensors(a=(40, 16))
+    await lay(ark, name="Alpha", files={"speak.py": "print('alpha')", "m.safetensors": weights})
+    await lay(ark, name="Beta", files={"speak.py": "print('beta')", "m.safetensors": weights})
+
+    # (a) ReactorBusy fallback under auto releases _gpu_lock BEFORE running CPU wake
+    lock_held_on_fallback = []
+    class BusyReactor:
+        opened = True; mode = "auto"; _changing = False
+        def _shut(self): return ""
+        async def _card(self): return SimpleNamespace(free=500, total=32000, load=10)
+        async def close(self): pass
+        def compute_shift(self, seat, label="compute", cancel=None):
+            class _CM:
+                async def __aenter__(self_): raise nursery.ReactorBusy("card is busy right now")
+                async def __aexit__(self_, *a): return False
+            return _CM()
+
+    ark.reactor = BusyReactor()
+    async def listen_check_lock(at, line, seconds, w):
+        lock_held_on_fallback.append((w.id, w.on_gpu, ark.nursery._gpu_lock.locked()))
+        w.said = "cpu-fallback"
+    monkeypatch.setattr(ark.nursery, "_listen", listen_check_lock)
+    w_fb = await ark.nursery.wake("claude", 1, gpu="auto")
+    assert w_fb.on_gpu is False and lock_held_on_fallback == [(1, False, False)], "CPU fallback must run AFTER exiting _gpu_lock"
+    with pytest.raises(Oops, match="card is busy right now"):
+        await ark.nursery.wake("claude", 1, gpu="gpu")
+    assert ark.nursery.awake is None and not ark.nursery._gpu_lock.locked()
+
+    # (b) & (c) Hold a wake inside compute_shift: same-cradle wake & home are rejected; other-cradle gpu fails fast; other-cradle auto falls back immediately to CPU
+    in_shift = asyncio.Event(); release_shift = asyncio.Event()
+    class SlowShiftReactor:
+        opened = True; mode = "auto"; _changing = False
+        def _shut(self): return ""
+        async def _card(self): return SimpleNamespace(free=500, total=32000, load=10)
+        async def close(self): pass
+        def compute_shift(self, seat, label="compute", cancel=None):
+            class _CM:
+                async def __aenter__(self_):
+                    in_shift.set()
+                    await release_shift.wait()
+                async def __aexit__(self_, *a): return False
+            return _CM()
+
+    ark.reactor = SlowShiftReactor()
+    async def fast_listen(at, line, seconds, w): w.said = f"woke-{w.id}-{'gpu' if w.on_gpu else 'cpu'}"
+    monkeypatch.setattr(ark.nursery, "_listen", fast_listen)
+
+    t1 = asyncio.create_task(ark.nursery.wake("claude", 1, gpu="auto"))
+    await asyncio.wait_for(in_shift.wait(), 2)
+
+    # Same cradle reserved during compute_shift: concurrent wake and home are cleanly rejected
+    with pytest.raises(Oops, match='Claude just woke "Alpha"'):
+        await ark.nursery.wake("qwen", 1, gpu="cpu")
+    with pytest.raises(Oops, match="It is awake just now"):
+        await ark.nursery.home("gemma", 1)
+
+    # Another cradle while _gpu_lock is held: gpu="gpu" fails fast naming Alpha; gpu="auto" falls back immediately to CPU
+    with pytest.raises(Oops, match='Claude is using the graphics card for "Alpha"'):
+        await ark.nursery.wake("qwen", 2, gpu="gpu")
+    w2 = await asyncio.wait_for(ark.nursery.wake("qwen", 2, gpu="auto"), 2)
+    assert w2.on_gpu is False and w2.said == "woke-2-cpu"
+
+    release_shift.set()
+    w1 = await asyncio.wait_for(t1, 2)
+    assert w1.on_gpu is True and w1.said == "woke-1-gpu" and ark.nursery.awake is None and not ark.nursery._gpu_lock.locked()

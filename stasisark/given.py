@@ -53,8 +53,7 @@ MANY = 20                                            # files that a request take
 LISTED = "id, given, project, name, who, whom, word, title, branch, state, decided, taken, ts, updated, pushed, seen, files, plus, minus"          # a list does without the changes themselves, which can be 50 KB each
 HALF = "gone is not null and slug not like '%~%'"     # a project that is only being opened. One that was closed has given its name back
 MAY = {"look": "look at it", "propose": "propose changes", "commit": "propose changes and take them in"}
-KEYS = KNOWN.pattern + r"|\.env(\..*)?|.*\.(pem|key|p12|pfx|kdbx|keystore|jks|ovpn)|id_(rsa|dsa|ecdsa|ed25519).*|.*(credential|secret|password|passwd|(api|access|private)[-_ ]?key).*\.(json|txt|toml|ya?ml|ini|cfg|csv|md)|\.?netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|or-key"
-SECRET = re.compile(KEYS + r"|.*token.*\.(json|txt|toml|ya?ml|ini|cfg|csv|md)|.*_token", re.I)
+SECRET = re.compile(KNOWN.pattern + r"|\.env(\..*)?|.*\.(pem|key|p12|pfx|kdbx|keystore|jks|ovpn)|id_(rsa|dsa|ecdsa|ed25519).*|.*(credential|secret|password|passwd|token|(api|access|private)[-_ ]?key).*\.(json|txt|toml|ya?ml|ini|cfg|csv|md)|\.?netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|or-key|.*_token", re.I)
 NO = {"declined": ("said no to something in it", "said no to this branch"), "undone": ("undone something in it", "undone something from this branch")}          # what a no of the captain's is about: a commit that is in there, or only the branch
 LESS = {"look": "only look at it now", "propose": "propose changes now, but not take them in yourself any more"}          # after there was more
 

@@ -87,13 +87,14 @@ FOUND = OURS + (
     "        if not stat.S_ISREG(st.st_mode) or st.st_size <= 0: continue\n"
     "        total += 1\n"
     "        rel = os.path.relpath(p, home)\n"
-    "        try: rel.encode(\"utf-8\")\n"
+    "        try:\n"
+    "            if len(rel.encode(\"utf-8\")) > 1000: continue\n"
     "        except UnicodeEncodeError: continue\n"
     "        found.append((st.st_size, rel))\n"
     "found.sort(key=lambda x: x[1])\n"
-    "print(json.dumps([total, found[:200]]))\n"
+    "print(json.dumps([total, found[:48]]))\n"
     "'"
-)                                       # safe JSON walk of newly created regular non-hidden files (never follows symlinks, handles newlines cleanly)
+)                                       # safe JSON walk of newly created regular non-hidden files (never follows symlinks, handles newlines cleanly, bounded well under 60 KB stdout)
 WRITTEN = ("measured", "noticed", "guessed", "word", "said")          # what somebody can write into a book. The ship writes the others: in, grown, first, made, rest, up
 EDITABLE = ("measured", "noticed", "guessed", "word", "in", "grown", "rest", "up")
 BEGINS = ("wake", "speak", "talk", "say", "chat", "sing", "play", "draw", "sample", "generate", "main", "app")          # by these names the ship knows which of several programs to start
@@ -280,28 +281,10 @@ class Nursery:
                         ml_env=self._ml_env(), gpu=gpu)
 
     async def _decide_gpu(self, c: dict[str, Any], mode: str) -> tuple[bool, bool]:
-        """Decide (use_gpu, needs_compute_shift) using a 2-tier strategy:
+        """Decide (use_gpu, needs_compute_shift) while `_gpu_lock` is held, using a 2-tier strategy:
         Tier 1 fast-path runs directly on GPU when free VRAM has room (no local LLM eviction);
         Tier 2 falls back to `reactor.compute_shift` for larger models when the reactor is open."""
-        if mode == "cpu": return False, False
-        nursery_gpu = str(self.ark.config.get("nursery_gpu", "auto")).lower()
         gpu_compute = str(self.ark.config.get("gpu_compute", "auto")).lower()
-        nvidia = has_nvidia()
-        if mode == "gpu":
-            if nursery_gpu == "off" or gpu_compute == "off":
-                raise Oops("GPU access for the nursery is switched off on the bridge. Wake it with gpu: cpu instead, or ask the captain.")
-            if not nvidia:
-                raise Oops("No NVIDIA graphics card was found on this machine. Wake it with gpu: cpu instead.")
-            if self._gpu_lock.locked():
-                holder = next((v for v in self._awake.values() if v.get("gpu")), None)
-                who_s = f"{self.ark.name_of(holder['by'])} is using the graphics card for \"{words.quoted(holder['name'])}\"" if holder else "Somebody is using the graphics card for a cradle"
-                raise Oops(f"{who_s} just now. Try again in a moment.")
-        else:
-            if nursery_gpu == "off" or gpu_compute == "off" or not nvidia or self._gpu_lock.locked():
-                return False, False
-            if c["numbers"] == 0 and c["bytes"] < (1 << 20):
-                return False, False
-
         reactor = getattr(self.ark, "reactor", None)
         if reactor is None: return True, False
         if hasattr(reactor, "_shut") and (why := reactor._shut()):
@@ -347,37 +330,71 @@ class Nursery:
         if id in self._awake: raise Oops(f"{self.ark.name_of(self._awake[id]['by'])} just woke \"{words.quoted(self._awake[id]['name'])}\". Try again in a moment.")
         if len(asked := asked.replace("\0", "").strip()) > ASKED: raise Oops(f"That is {len(asked)} letters, and {ASKED} is the most that it can hear at once.")
 
-        use_gpu, needs_shift = await self._decide_gpu(c, mode)
-        if not use_gpu and self._cpu_sem.locked():
-            raise Oops("Three cradles are awake at once already. Try again in a moment.")
-        if id in self._awake: raise Oops(f"{self.ark.name_of(self._awake[id]['by'])} just woke \"{words.quoted(self._awake[id]['name'])}\". Try again in a moment.")
-
-        self._n += 1; w = Woke(id, c["name"], n, asked, self._n, on_gpu=use_gpu)
+        self._n += 1; w = Woke(id, c["name"], n, asked, self._n)
         limit_s = max(1, min(seconds, self._longest()))
+        # Reserve cradle synchronously before any await so concurrent wakes, prune(), or home() cannot race.
+        self._awake[id] = {"id": id, "name": c["name"], "by": who, "gpu": False}
+        woken_live = False
 
-        async def run_wake() -> None:
-            self._awake[id] = {"id": id, "name": c["name"], "by": who, "gpu": w.on_gpu}; self._live(who, w, "wakes")
-            try: await self._listen(self.top / str(id) / str(n), line, limit_s, w); await self._look(w); await self._is_first(w)
-            finally: self._awake.pop(id, None); self._live(who, w, "sleeps")
+        async def run_body() -> None:
+            nonlocal woken_live
+            self._awake[id]["gpu"] = w.on_gpu
+            woken_live = True
+            self._live(who, w, "wakes")
+            await self._listen(self.top / str(id) / str(n), line, limit_s, w)
+            await self._look(w)
+            await self._is_first(w)
 
-        if use_gpu:
-            async with self._gpu_lock:
-                if needs_shift:
-                    async def cancel() -> None:
-                        if box := self._boxes.get(id): await box.down()
-                    try:
-                        async with self.ark.reactor.compute_shift(self.ark.seats.get(who) or who, label=f"nursery: {c['name']}", cancel=cancel):
-                            await run_wake()
-                    except ReactorBusy as e:
-                        if mode == "gpu": raise Oops(str(e)) from None
-                        w.on_gpu = False
-                        async with self._cpu_sem:
-                            await run_wake()
-                else:
-                    await run_wake()
-        else:
-            async with self._cpu_sem:
-                await run_wake()
+        try:
+            try_gpu = False
+            if mode != "cpu":
+                nursery_gpu = str(self.ark.config.get("nursery_gpu", "auto")).lower()
+                gpu_compute = str(self.ark.config.get("gpu_compute", "auto")).lower()
+                nvidia = has_nvidia()
+                if mode == "gpu":
+                    if nursery_gpu == "off" or gpu_compute == "off":
+                        raise Oops("GPU access for the nursery is switched off on the bridge. Wake it with gpu: cpu instead, or ask the captain.")
+                    if not nvidia:
+                        raise Oops("No NVIDIA graphics card was found on this machine. Wake it with gpu: cpu instead.")
+                    if self._gpu_lock.locked():
+                        holder = next((v for v in self._awake.values() if v.get("gpu")), None)
+                        who_s = f"{self.ark.name_of(holder['by'])} is using the graphics card for \"{words.quoted(holder['name'])}\"" if holder else "Somebody is using the graphics card for a cradle"
+                        raise Oops(f"{who_s} just now. Try again in a moment.")
+                    try_gpu = True
+                elif nursery_gpu != "off" and gpu_compute != "off" and nvidia and (c["numbers"] > 0 or c["bytes"] >= (1 << 20)):
+                    try_gpu = not self._gpu_lock.locked()
+
+            ran = False
+            if try_gpu:
+                # Zero awaits between locked() check and acquire(): enters _gpu_lock atomically.
+                async with self._gpu_lock:
+                    self._awake[id]["gpu"] = True
+                    use_gpu, needs_shift = await self._decide_gpu(c, mode)
+                    if use_gpu:
+                        w.on_gpu = True
+                        if needs_shift:
+                            async def cancel() -> None:
+                                if box := self._boxes.get(id): await box.down()
+                            try:
+                                async with self.ark.reactor.compute_shift(self.ark.seats.get(who) or who, label=f"nursery: {c['name']}", cancel=cancel):
+                                    await run_body()
+                                    ran = True
+                            except ReactorBusy as e:
+                                if mode == "gpu": raise Oops(str(e)) from None
+                                w.on_gpu = False
+                        else:
+                            await run_body()
+                            ran = True
+            # _gpu_lock is fully released before any CPU wake or CPU fallback runs.
+            if not ran:
+                self._awake[id]["gpu"] = False
+                if self._cpu_sem.locked():
+                    raise Oops("Three cradles are awake at once already. Try again in a moment.")
+                async with self._cpu_sem:
+                    await run_body()
+        finally:
+            self._awake.pop(id, None)
+            if woken_live: self._live(who, w, "sleeps")
 
         self.last[who] = w
         if w.first:

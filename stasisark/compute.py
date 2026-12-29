@@ -667,7 +667,7 @@ class Compute:
         if (local_dir or cradle_info) and not timed_out:
             try:
                 if local_dir:
-                    await _ssh_pull(ssh_base, dest, remote_dir, local_dir)
+                    await _ssh_pull(ssh_base, dest, remote_dir, local_dir, exclude=("/cradle/",) if cradle_info else ())
                 else:
                     pull_dir, pull_label = _fresh_run_dir(seat.home, slug(cradle_info[0]["name"]))
                     await _ssh_pull(ssh_base, dest, remote_dir, pull_dir)
@@ -786,9 +786,10 @@ async def _ssh_push(ssh_base: list[str], dest: str, local_dir: Path, remote_dir:
     raise ComputerError("Remote folder sync needs `rsync` installed on the host machine.")
 
 
-async def _ssh_pull(ssh_base: list[str], dest: str, remote_dir: str, local_dir: Path) -> None:
+async def _ssh_pull(ssh_base: list[str], dest: str, remote_dir: str, local_dir: Path, *, exclude: tuple[str, ...] = ()) -> None:
     if shutil.which("rsync"):
         cmd = ["rsync", "-az", "--exclude=.git", "--exclude=__pycache__", "--exclude=.venv", "--exclude=venv",
+               *(f"--exclude={e}" for e in exclude),
                "-e", shlex.join(ssh_base), f"{dest}:{remote_dir}/", f"{local_dir}/"]
         p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
         _, err = await asyncio.wait_for(p.communicate(), 120)

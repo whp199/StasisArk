@@ -99,7 +99,7 @@ async def test_a_no_to_an_older_one_of_what_she_has_put_in_herself(aboard):
     """Qwen had proposed it with both of them on the card. All that was new to her in that was the card, so that is what her no is about, and not the piece that she has put in by herself."""
     ark = aboard; await do(ark, "boat_address", url=ark.url); id = hang(ark, "gemma", "Moth", {"index.html": "<p>moth</p>"}); await boat(ark, "gemma", do="propose", number=id); await pull(ark, "claude", do="decline", number=1)
     await boat(ark, "qwen", do="propose", number=id, with_whom=["qwen"]); assert waits(ark, 2) == {"gemma"}; await pull(ark, "claude", do="decline", number=2); await boat(ark, "gemma", do="propose", number=id); await through(ark, 3)
-    r = await boat(ark, "gemma", do="no", number=2); assert r.ok and "That is decided already, and it stays aboard." in r.text and "take it out" not in r.text; assert (await out(ark)).ok and lies(ark) == {"projects/moth": "out"}
+    r = await boat(ark, "gemma", do="no", number=2); assert r.ok and "That is decided already, and it does not go in." in r.text and "take it out" not in r.text; assert (await out(ark)).ok and lies(ark) == {"projects/moth": "out"}
 
 
 async def test_a_no_to_a_piece_that_lies_there(aboard):
@@ -430,7 +430,7 @@ async def test_the_list_on_the_first_page_is_no_question(aboard):
 
 async def test_nothing_hides_in_the_ships_own_words(aboard):
     """What the ship itself writes into a README is nobody's. But somebody else can write into the same lines, or into the list on the first page, which nobody would look at twice."""
-    ark = aboard; diary(ark, "gemma", STARS); q = STARS.rstrip("."); front = (Path((await ark.lifeboat.home())["path"]) / "README.md").read_text(); page = front.replace("The boat is still empty.", STARS); assert page != front
+    ark = aboard; diary(ark, "gemma", STARS); q = STARS.rstrip("."); front = (Path((await ark.lifeboat.home())["path"]) / "README.md").read_text(); page = front.replace("The boat is still empty.", f"{STARS} And then it was late."); assert page != front
     for n, line in enumerate((f"It begins with [story.md](<story.md>). {STARS}", f"A story by {q}, made aboard the StasisArk.", f"It begins with [{q}](<story.md>).", f"It begins with [a](<a.md>). A double click opens it, as long as it lies beside the other files. {STARS}"), 1): r = await story(ark, "qwen", f"The number {n}.", f"Number {n}", README_md=f"# Number\n\n{line}\n"); assert r.ok and waits(ark, n) == {"gemma"}, line
     await pushes(ark, "qwen", "qwen/front", {"README.md": page}, "The front"); assert waits(ark, 5) == {"gemma"}; r = await story(ark, "neon", page, "Something else"); assert r.ok and waits(ark, 6) == {"gemma"}, "and that it stood there before says nothing about it"
 
@@ -488,7 +488,7 @@ async def test_half_a_question(aboard):
 
 async def test_a_piece_is_known_again_whoever_stands_on_its_card(aboard):
     """Gemma's piece with Qwen on the card, and without her. She says no to the first, and the second hears of it at once."""
-    ark = aboard; id = hang(ark, "gemma", "Moth", {"index.html": "<p>moth</p>"}); await boat(ark, "gemma", do="propose", number=id, with_whom=["Qwen"]); await boat(ark, "gemma", do="propose", number=id, title="Butterfly"); assert about(ark, 2)["ready"]
+    ark = aboard; id = hang(ark, "gemma", "Moth", {"index.html": "<p>moth</p>"}); await boat(ark, "gemma", do="propose", number=id, with_whom=["Qwen"]); await boat(ark, "gemma", do="propose", number=id, title="Butterfly", with_whom=[]); assert about(ark, 2)["ready"]
     r = await boat(ark, "qwen", do="no", number=1); assert "of the same in pull request 2, so your no counts there as well" in r.text and state(ark, 2) == "declined"
 
 

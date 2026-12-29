@@ -1053,6 +1053,7 @@ async def test_what_would_go_out(boat):
     assert f["art/x/plain.md"]["named"] == ["Cap Tain"] and f["art/x/weights.bin"]["named"] == ["captain77"] == f["art/x/captain77.txt"]["named"] and [p for p, x in f.items() if x.get("key")] == ["art/x/key.txt"] and [p for p, x in f.items() if x.get("place")] == ["art/x/photo.jpg"] and [p for p, x in f.items() if x["odd"]] == [odd]
     assert f["art/x/plain.md"]["text"].startswith("Dear") and f["art/x/pic.png"]["text"] is None and f["art/x/other.txt"]["old"] == git(y.own, "rev-parse", "main:art/x/other.txt") and f["art/x/old.txt"]["blob"] == "" and f["art/x/plain.md"]["size"] == 21
     assert {x["path"] for x in (await h.cargo(b, since=y.first))["files"]} == {"art/x/old.txt", "art/x/other.txt"} and {x["path"] for x in (await h.cargo(b))["files"]} == {"README.md", ".gitattributes", "art/x/old.txt", "art/x/other.txt"}, "without a commit, what is there already"
+    assert {x["path"] for x in (await h.cargo(b, only=["art/x"]))["files"]} == {"art/x/old.txt", "art/x/other.txt"} and not (await h.cargo(b, only=["art/*", "art/y"]))["files"], "and in one folder, whatever its name would mean elsewhere"
     clash = await lay(y, put("art/x/other.txt", b"three\n"), ref="refs/heads/gemma/y"); assert "art/x/other.txt" in str((await h.cargo(b, tip=clash))["collides"])
     alone = (await h.write(b, b"commit refs/heads/gemma/z\ncommitter Ark <ark@example.net> 1700000000 +0000\ndata 1\nz\n" + put("a") + b"\ndone\n", "refs/heads/gemma/z"))["refs/heads/gemma/z"]; await y.no(h.cargo(b, tip=alone), "no beginning in common")
 

@@ -45,9 +45,10 @@ NOBODY = {"root", "user", "captain", "admin", "ubuntu", "guest"}          # a lo
 AWAY = "The ship cannot look just now into something that it has to compare this with, so nothing goes in. It may work again in a moment, and if it stays like that, the captain should know."
 HERS = "words from your diary or your notes"
 PRIVATE = {HERS, SHUT_IN, "from a letter of yours", "from your diary", "from your own notes", "from your card", "what you said with a candle", "from the suggestion box", "the same file as in a letter of yours", "the same as in a letter of yours"}          # where nobody else can read it, or only the one it was for. If the same came without a name as well, then to ask her by name would tell whose it was
-Theirs, Marks = dict[str, dict[str, str]], dict[str, dict[str, list[str]]]          # blob → who → how she knows it again, or the words by which
+Theirs, Marks = dict[str, dict[str, str]], dict[str, dict[str, list[str]]]          # blob → who → how she knows it again, each of them in a line of its own, or the words by which
 _DATA = "coalesce(json_extract(data,'$.{}'),'')"
 NOTE, THINGS = "what you wrote under a piece of yours", ("from your piece", "from an earlier piece", "from your project", "from \"")
+SAID_SO, BEFORE = "you have said something about this very file before", re.compile(r"(?:packed into it, )?(?:from|the same file as in) \"[^\"]*\", which you had proposed for the Life Boat")
 SAID = (                                # where words of somebody's are written down: whose they are, when, what, whether she has left her name off, and how she knows them again
     ("select sender, ts, coalesce(subject,'')||char(10)||coalesce(body,''), secret from letters", "from a letter of yours"),
     ("select who, ts, json_extract(data,'$.text'), 0 from events where type in ('say','act') and not coalesce(json_extract(data,'$.behind'), 0)", "something you said"),
@@ -89,43 +90,51 @@ class Piece:
     makers: list[str]
     whole: list[str] = field(default_factory=list)          # by what it is known, whatever is in it: only if it does not lie there yet
     part: dict[str, str] = field(default_factory=dict)      # who else has a part in it, and why the ship thinks so
+    under: str = ""                                         # the licence under which it goes out, for whoever reads it
 
 
 @dataclass(slots=True)
 class Found:
-    """Who is to be asked, why, and about what. A `what` is the name that git has for what is in a file. With "-" before it, it is about its going away, and with "!" about something that nobody has said yes to by merely proposing it. "/folder" and "#number" are a piece as a whole."""
+    """Who is to be asked, why, and about what. A `what` is the name that git has for what is in a file, and behind it stands "=licence folder" if the piece in that folder goes out under another licence than the usual one. With "-" before it, it is about its going away, and with "!" about something that nobody has said yes to by merely proposing it. "/folder" and "#number" are a piece as a whole."""
     never: list[str] = field(default_factory=list)                          # why it cannot go out as it is, whoever says yes
     needs: dict[str, dict[str, list[str]]] = field(default_factory=dict)
     made: set[str] = field(default_factory=set)                             # those of the reasons that only say who has made it
-    less: dict[str, str] = field(default_factory=dict)                      # what somebody else may hear of a reason, who has to answer for her because she is not aboard any more
+    less: dict[tuple[str, str], str] = field(default_factory=dict)          # what somebody else may hear of her and of a reason, who has to answer for her because she is not aboard any more
+    where: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))          # in which piece each `what` is
     pieces: set[str] = field(default_factory=set)                           # which pieces it is about, by their folders
+    cards: list[tuple] = field(default_factory=list)                        # what stands on the cards of those, and what stood there before
     keys: set[str] = field(default_factory=set)                             # and as "/folder" and "#number"
+    papers: set[str] = field(default_factory=set)                           # and of what is asked the files that the ship writes, a card for example. They are other ones as soon as another licence stands in them
     decides: str = ""                                                       # why nobody but the captain takes it in this time
     back: list[str] = field(default_factory=list)                           # and what they had said no to, which is over if they do
     paths: set[str] = field(default_factory=set)                            # every file that comes
     brings: dict[str, str] = field(default_factory=dict)                    # and those of which nobody else is known to be the owner: with which piece, and by whom that is, as json
+    terms: list[str] = field(default_factory=list)                          # under which licence
+    mere: dict[str, int] = field(default_factory=dict)                      # what a no would be about, for whoever has to answer: 1 for nothing but the licence, 2 for that as well, and 0 for all that is hers
 
-    def ask(self, who: str, why: str, *what: str, less: str = "") -> None: self.needs.setdefault(who, {}).setdefault(why, []).extend(what); self.less[why] = less
+    def ask(self, who: str, why: str, *what: str, less: str = "", at: str = "") -> None:
+        self.needs.setdefault(who, {}).setdefault(why, []).extend(what); self.less[who, why] = less
+        for x in what: self.where[x].add(at)
 
 
 def look(files: list[dict], pieces: dict[str, Piece], theirs: dict[str, dict[str, str]], knows: Callable[[str, str], bool] = lambda who, what: False, limit: int = MOST, alone: bool = False) -> Found:
-    """`files` as harbour.cargo has found them, `pieces` by their folders, `theirs` as `compare` has found it out about each blob. `knows`: whether that one has said yes to it herself, so that nobody has to hear that it is hers. `alone`: the captain is the one who proposes this."""
-    f = Found(paths={x["path"] for x in files if x["kind"] != "gone"})
-    if (all := sum(x["size"] for x in files if x["kind"] != "gone")) > limit: f.never.append(f"Together that is {all >> 20} MB, and {limit >> 20} is the most that goes in one step.")
+    """`files` as harbour.cargo has found them, `pieces` by their folders, `theirs` as `compare` has found it out about each blob. `yes` in one of them: what a yes to it is about. `stays`: it lies there already, and only the licence is another one. `knows`: whether that one has said yes to it herself, so that nobody has to hear that it is hers. `alone`: the captain is the one who proposes this."""
+    new = [x for x in files if not x.get("stays")]; f = Found(paths={x["path"] for x in new if x["kind"] != "gone"})
+    if (all := sum(x["size"] for x in new if x["kind"] != "gone")) > limit: f.never.append(f"Together that is {all >> 20} MB, and {limit >> 20} is the most that goes in one step.")
     for x in files:
-        path, kind, gone, blob = x["path"], x["kind"], x["kind"] == "gone", x["blob"]; name, last = words.quoted(path), path.rpartition("/")[2]
+        path, kind, gone, blob, stays, yes = x["path"], x["kind"], x["kind"] == "gone", x["blob"], x.get("stays"), x.get("yes", x["blob"]); name, last, at = words.quoted(path), path.rpartition("/")[2], place(path)
         if x["odd"] and not gone: f.never.append(f"There are letters in the name of {name} that nobody can see, or read.")
         if kind == "link": f.never.append(f"{name} is a link, and out there it would lead nowhere, or somewhere else.")
         if kind == "module": f.never.append(f"{name} is another repository. Out there it would be an empty folder.")
         if kind == "heavy": f.never.append(f"{name} has {x['size'] >> 20} MB. {HEAVY >> 20} is the most that a single file may have out there.")
         if last.lower() == "head" and not gone: f.never.append(f"{name} needs another name. With a file called HEAD, git can take the folder around it for a repository of its own, with settings that start programs.")
         if kind in ("link", "module", "heavy"): continue
-        if p := pieces.get(place(path)):
-            title = f"\"{words.quoted(p.title)}\""; what = [f"-{x['old']}"] if gone else [blob, *p.whole]; f.made.add(why := f"{title} is yours, or partly yours." + (" Something of it would be taken out." if gone else ""))
-            for w in p.makers: f.ask(w, why, *what, less=title)
-            for w, how in p.part.items(): f.ask(w, how, *what, less=title); f.made.add(how)
+        if p := pieces.get(at):
+            title = f"\"{words.quoted(p.title)}\""; what = [f"-{x['old']}"] if gone else [yes, *p.whole]; f.made.add(why := f"{title} is yours, or partly yours." + (" Something of it would be taken out." if gone else ""))
+            for w in p.makers: f.ask(w, why, *what, less=title, at=at)
+            for w, how in p.part.items(): f.ask(w, how, *what, less=title, at=at); f.made.add(how)
         if gone: continue
-        beware = lambda why: f.ask("captain", f"{name}: {why}", f"!{blob} {path}")
+        beware = lambda why: None if stays else f.ask("captain", f"{name}: {why}", f"!{blob} {path}", at=at)
         if x["named"]: beware(f"there is something in it that leads to you: {words.listed([words.quoted(n) for n in x['named'][:4]])}.")
         if x["key"] or SECRET.fullmatch(last): beware("that looks like a key, a password or a secret.")
         if any(s.startswith(".") and s not in HARMLESS for s in path.split("/")): beware("a hidden file. Some of those make a server do something by itself.")
@@ -133,10 +142,11 @@ def look(files: list[dict], pieces: dict[str, Piece], theirs: dict[str, dict[str
         if kind == "shut": beware("the ship cannot read what is in it, so it cannot say whether something of yours is.")
         elif any(h["kind"] == "shut" and h["size"] > SEALED for h in x.get("holds", ())): beware("there is something packed into it that the ship cannot read.")
         if any(h["kind"] == "text" and h["text"] is None for h in (x, *x.get("holds", ()))): beware("that is more text than the ship can compare with what was said aboard.")
-        for who, why in theirs.get(blob, {}).items():
-            if not who.startswith("?") or (w := who[1:]) and knows(w, blob): f.ask(who.lstrip("?"), f"{name}: {why}", blob, less=f"Something in {name}")          # not because a card says that she has made it: whoever writes one could try name after name
-            elif not w and not (alone and p and p.makers == ["captain"]): continue          # a slip without a name. If one of them has made this, she may have written that as well, and then to say so would tell
-            elif (no := f"{name}: " + (f"these words are from something that came without a name, so they have to stay here: {words.listed(some)}." if (some := re.findall(r'"[^"]*"', why)) else "there is a file in it that came without a name. So that has to stay here.")) not in f.never: f.never.append(no)
+        for who, hows in theirs.get(blob, {}).items():
+            if not (why := "; ".join(how for how in hows.split("\n") if not (p and who in p.makers and (how == SAID_SO or BEFORE.match(how))))): continue          # to whoever stands on the card of this one that is no news
+            if not who.startswith("?") or (w := who[1:]) and knows(w, yes): f.ask(who.lstrip("?"), f"{name}: {why}", yes, less=f"Something in {name}", at=at)          # not because a card says that she has made it: whoever writes one could try name after name
+            elif not w and (stays or not (alone and p and p.makers == ["captain"])): continue          # a slip without a name. If one of them has made this, she may have written that as well, and then to say so would tell
+            elif (no := f"There is something in {title} that came without a name, so it cannot go out under {p.under}." if stays else f"{name}: " + (f"these words are from something that came without a name, so they have to stay here: {words.listed(some)}." if (some := re.findall(r'"[^"]*"', why)) else "there is a file in it that came without a name. So that has to stay here.")) not in f.never: f.never.append(no)
     return f
 
 
@@ -191,14 +201,14 @@ def _told(how: str, some: list[str]) -> str:
 def _from(name: str, at: list[str]) -> str: return f"from your project {name}, {words.quoted(at[0])}" + (f" and {len(at) - 1} more of its files" if at[1:] else "")
 
 
-async def compare(ark, files: list[dict], makers: dict[str, set[str]] | None = None) -> tuple[Theirs, Marks, bool]:
+async def compare(ark, files: list[dict]) -> tuple[Theirs, Marks, bool]:
     """What in these files is somebody's, and how she knows it again. A question mark stands before whoever has left her name off. What two have said or made belongs to the one who was first, and what is out of a project of the captain's is theirs to say as well.
-    Then the words by which it was known, in marks that can be kept, so that a no can be about the words and not only about one file. And whether everything could be looked at just now. `makers`: by whom the piece is with which each file comes. That they had proposed the same before is no news."""
+    Then the words by which it was known, in marks that can be kept, so that a no can be about the words and not only about one file. And whether everything could be looked at just now."""
     parts = [(x, h) for x in files for h in (x, *x.get("holds", ()))]          # with what is packed into them
-    load = _Load({h["blob"]: h["text"] for _, h in parts if h.get("text")}, {h["blob"]: h["size"] for x, h in parts if h["size"] >= SMALL and h["kind"] in ("text", "seen", "shut") and not (h is x and TERMS.fullmatch(x["path"].rpartition("/")[2]))}, {h["blob"] for _, h in parts if h.get("common")}, {h["also"]: h["blob"] for _, h in parts if h.get("also")})
+    load = _Load({h["blob"]: h["text"] for _, h in parts if h.get("text")}, {h["blob"]: h["size"] for x, h in parts if h["size"] >= SMALL and h["kind"] in ("text", "seen", "shut") and not (h is x and h["kind"] == "text" and TERMS.fullmatch(x["path"].rpartition("/")[2]))}, {h["blob"] for _, h in parts if h.get("common")}, {h["also"]: h["blob"] for _, h in parts if h.get("also")})
     if not load.texts and not load.sizes: return {}, {}, True
     await asyncio.to_thread(load.spell); pages = {}
-    boat = await _boat(ark, load, {h["blob"]: (makers or {}).get(x["blob"], set()) for x, h in parts}); theirs, sure = await _projects(ark, load)
+    boat = await _boat(ark, load); theirs, sure = await _projects(ark, load)
     for s in ark.seats.values() if load.every else ():          # her diary and her notes as they lie in her home. Nobody but the ship looks, and only she hears that something of it was found
         there_, all = _written(s); pages[s.id] = [(at, hits) for (_, _, at), some in there_.items() if (hits := load.every & some)]; sure &= all; await asyncio.sleep(0)
     folders = [(ark.given.place(next(iter(g["to"]))) / g["slug"], words.quoted(g["name"])) for g in ark.given._rows() if g["kind"] == "folder" and g["to"]]
@@ -206,7 +216,7 @@ async def compare(ark, files: list[dict], makers: dict[str, set[str]] | None = N
     for x, h in parts:
         for who, some in said.get(h["blob"], {}).items(): out[x["blob"]][who] += [how if h is x or how == SHUT_IN else f"packed into it, {how}" for how in some]
         for who, some in by.get(h["blob"], {}).items(): marks[x["blob"]][who] |= some
-    return {b: {who: "; ".join(dict.fromkeys(some)) for who, some in all.items()} for b, all in out.items()}, {b: {who: sorted(some) for who, some in all.items()} for b, all in marks.items()}, sure
+    return {b: {who: "\n".join(dict.fromkeys(some)) for who, some in all.items()} for b, all in out.items()}, {b: {who: sorted(some) for who, some in all.items()} for b, all in marks.items()}, sure
 
 
 async def _projects(ark, load: _Load) -> tuple[dict[str, str], bool]:
@@ -237,7 +247,7 @@ async def back_again(ark) -> None:
     for path in [path for path in away if await _there(ark, path)]: ark.store.db.execute("update boat_looks set found=null where ts>=? and marks is not null", (away.pop(path),)); ark.store.set("lifeboat:away", away)
 
 
-async def _boat(ark, load: _Load, makers: dict[str, set[str]]) -> list[tuple[tuple[str, ...], float, dict[str, set[int]], str]]:
+async def _boat(ark, load: _Load) -> list[tuple[tuple[str, ...], float, dict[str, set[int]], str]]:
     """What stands in something that was proposed for the Life Boat before, whatever has become of that. It may have come from her own disk, and then nothing else aboard knows whose it is. Only the harbour still has it, but whose it was stands in `boat_looks`."""
     if not load.every or not (g := ark.lifeboat.row()): return []
     try: got = await ark.given.harbour.alike(ark.given._berth(g), (), load.texts, all=True)
@@ -247,12 +257,14 @@ async def _boat(ark, load: _Load, makers: dict[str, set[str]]) -> list[tuple[tup
         today = prints(views(load.texts[b]))
         for blob, _, some in at:
             if blob == b or not (r := ark.store.row("select ts, made from boat_looks where blob=? and made is not null", blob)): continue
-            title, who = json.loads(r["made"])
-            if not makers[b] or not makers[b].issuperset(who): out.append((tuple(who), r["ts"], {b: {today[m] for m in some if m in today}}, f"from {proposed(title)}"))
+            title, who = json.loads(r["made"]); out.append((tuple(who), r["ts"], {b: {today[m] for m in some if m in today}}, f"from {proposed(title)}"))
     return out
 
 
 def proposed(title: str) -> str: return f"\"{words.quoted(title)}\", which you had proposed for the Life Boat"
+def hung(title: str, project: str = "", now: bool = True) -> str:
+    """What hangs in the gallery, or hung there before, for whoever it belongs to. If it is out of a project, those are several."""
+    title = f"\"{words.quoted(title)}\""; return f"{title}, {'a' if now else 'an earlier'} piece out of your project \"{words.quoted(project)}\"" if project else f"{'your piece' if now else 'an earlier piece of yours,'} {title}"
 
 
 def _aboard(paths, load: _Load, pages: dict[str, list[tuple[float, set[int]]]], folders: list[tuple[Path, str]], theirs: dict[str, str], boat: list) -> tuple[dict, dict]:
@@ -279,11 +291,13 @@ def _aboard(paths, load: _Load, pages: dict[str, list[tuple[float, set[int]]]], 
         for sql, how in SAID if load.every else ():
             for who, ts, text, unsigned in db.execute(sql):
                 if text and who != "ark" and (who or unsigned): hear((f"?{who or ''}" if unsigned else who,), ts or 0, shared("", str(text), load.rows, load.every), how)
+        crews: dict[str, list[str]] = {}
+        for id, project, *some in db.execute("select w.id, p.title, p.owner, m.who from works w join projects p on p.id=w.project left join members m on m.project=p.id"): crews.setdefault(str(id), [project]).extend(filter(None, some))
         for folder, who, ts, title, kind, entry in _hung(paths, db):
-            where = f"{'your piece' if kind else 'an earlier piece of yours,'} \"{words.quoted(title)}\""
+            project, *crew = crews.get(folder.name.partition(".")[0], [""]); all = tuple(dict.fromkeys([who, *crew])); where = hung(title, project if all[1:] else "", bool(kind))          # what is out of a project belongs to all of them, by whatever way it comes
             with contextlib.suppress(OSError):                                      # what one reads on a page when it hangs there
-                if load.every and kind == "page": hear((who,), ts, shared("", (paths.cache / "works" / f"{folder.name}.txt").read_text("utf-8", "replace"), load.rows, load.every), f"from {where}")
-            for n, f in snap.files_in(folder).items(): find((who,), ts, n, f, where, True, kind == "text" and n == entry)
+                if load.every and kind == "page": hear(all, ts, shared("", (paths.cache / "works" / f"{folder.name}.txt").read_text("utf-8", "replace"), load.rows, load.every), f"from {where}")
+            for n, f in snap.files_in(folder).items(): find(all, ts, n, f, where, True, kind == "text" and n == entry)
         for id, who, ts, unsigned in db.execute("select id, sender, ts, secret from letters where inside is not null").fetchall():
             for n, f in snap.files_in(paths.enclosed / str(id)).items(): find((f"?{who or ''}" if unsigned else who,), ts, n, f, "a letter of yours")
         for id, slug, title, owner, since in db.execute("select id, slug, title, owner, created from projects").fetchall():          # what lies there anybody aboard can read and copy, and it belongs to all who are in it
@@ -301,8 +315,8 @@ def _aboard(paths, load: _Load, pages: dict[str, list[tuple[float, set[int]]]], 
         for b, some in like.items(): theirs.setdefault(b, load.says(b, _from(name, list(some)), set().union(*some.values())))
     out, marks = defaultdict(lambda: defaultdict(list)), defaultdict(lambda: defaultdict(set))
     for b in {**load.rows, **load.sizes}:
-        at, hers, was, un, on = sorted(same.get(b, ()), key=lambda s: s[0]), defaultdict(set), first[b], nameless[b], slips[b]; walls = [{*all} for _, all, _, hangs, _ in at if hangs]; wall = set().union(*walls)
-        name = lambda w: w[1:] if w[1:] in wall else w                              # what somebody has hung up under her own name is no secret of hers any more
+        at, hers, was, un, on = sorted(same.get(b, ()), key=lambda s: s[0]), defaultdict(set), first[b], nameless[b], slips[b]; walls = [all for _, all, _, hangs, _ in at if hangs]; wall = {by for by, *_ in walls}
+        name = lambda w: w[1:] if w[1:] in wall else w                              # what somebody has hung up under her own name is no secret of hers any more. If only another one has done that, out of a project of both, it still is
         for h in {*was, *un, *on}:
             (ts, all, how), (early, who, whence) = was.get(h, (math.inf, (), "")), un.get(h, (math.inf, (), ""))
             if who and (early < ts or how in PRIVATE and who[0][1:] in all): all, how = who, whence          # it came without a name, and what she has of it herself nobody else can read
@@ -313,7 +327,7 @@ def _aboard(paths, load: _Load, pages: dict[str, list[tuple[float, set[int]]]], 
         for (who, how), hits in hers.items():
             out[b][who].append(how if how == SHUT_IN else load.says(b, how, hits))
             if how != SHUT_IN and not who.startswith("?"): marks[b][who] |= {*prints(views(load.texts[b]), hits)}
-        if b in load.common: at = [] if any(a.isdisjoint(c) for a in walls for c in walls) else [s for s in at if s[3]]          # a library or a font is nobody's as soon as two have hung it up who have nothing to do with each other, nor as long as it only lies somewhere
+        if b in load.common: at = [] if any({*a}.isdisjoint(c) for a in walls for c in walls) else [s for s in at if s[3]]          # a library or a font is nobody's as soon as two have hung it up who have nothing to do with each other, nor as long as it only lies somewhere
         for ts, all, how, _, since in at:
             if (ts, all, how) != at[0][:3] and (since is None or since > at[0][0] or all == at[0][1]): continue
             if how in PRIVATE and any(s[1] == (f"?{w}",) for s in at for w in all): all = tuple(f"?{w}" for w in all)

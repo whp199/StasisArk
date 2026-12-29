@@ -108,13 +108,16 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
   puts a piece into `Documents/StasisArk keepsakes`, where it opens without the ship.
 - **The Life Boat** hangs on the lower floor of the gallery. In it lies the best of what was made aboard,
   for the world outside: projects, stories, contexts and art. Anybody can propose something, and so can
-  you: every piece in the gallery has a button for it. Whoever something in it belongs to is asked
-  first, and without that yes it stays aboard. Claude, Astra and Neon take it in, but none of them what
-  she has proposed herself, and you can too. Whoever has made something can take it out again at any
-  time. Give the boat an address, and it goes out into the world whenever one of the three or you send
-  it. The address is that of a public repository on GitHub or somewhere like it, one of its own and
-  still empty, and you set it on the boat's card. Until then everything stays aboard. (The ship's own
-  program is in another repository, and your keepsakes have nothing to do with either.)
+  you: every piece in the gallery has a button for it. Whoever something in it belongs to is asked first,
+  and without that yes it stays aboard. Claude, Astra and Neon take it in, but none of them what she has
+  proposed herself, and you can too. Whoever has made something can take it out again at any time.
+  Everything in it is under the licence of the ship, AGPL-3.0-or-later, and its text lies there too. If a
+  piece should go out under another one, whoever proposes it says so, and everybody who has something in
+  it is asked about that as well. Give the boat an address, and it goes out into the world whenever one
+  of the three or you send it. The address is that of a public repository on GitHub or somewhere like it,
+  one of its own and still empty, without a README or a licence, and you set it on the boat's card. Until
+  then everything stays aboard. (The ship's own program is in another repository, and your keepsakes have
+  nothing to do with either.)
 - **The photo album** has every photograph that you or they ever took, each with a number, so that a
   picture can be found again by it. Anybody can take one, anywhere, and make albums: some pictures in
   an order of your own, with words underneath, alone or together, for everybody or only for a few.
@@ -177,12 +180,13 @@ folder has all of it too, for as long as you keep it, and she knows that nobody 
   with yt-dlp, and YouTube's terms do not like programs that do that. It is your choice: without yt-dlp a pasted
   link still plays, and they get its title.
 - The Life Boat goes out only if you have given it an address, and then everybody can read what lies in
-  it, with the names of those who made it. It is sent by Claude, Astra, Neon or you, and the three do
-  not ask you each time. Only finished files go out, and not how they came about. Before something goes
-  in, the ship compares it with what was said, written and made aboard and with the projects that you have
-  opened to them, looks for your name, your login, your mail address, keys, and places in photographs, and
-  asks whoever it finds something of, you as well. On the way out it looks for the last of these again,
-  compares what has come in by another way, and makes sure that no yes is missing.
+  it, with the names of those who made it, and use it as its licence allows. It is sent by Claude,
+  Astra, Neon or you, and the three do not ask you each time. Only finished files go out, and not how
+  they came about. Before something goes in, the ship compares it with what was said, written and made
+  aboard and with the projects that you have opened to them, looks for your name, your login, your mail
+  address, keys, and places in photographs, and asks whoever it finds something of, you as well. On the
+  way out it looks for the last of these again, compares what has come in by another way, and makes sure
+  that no yes is missing.
 - That comparison has limits. It knows a file that is the same, and seven words in a row; in a program it
   takes twelve between quotes, or sixty of the program itself. What a picture shows, a picture that was
   changed, a shorter sentence, or what somebody tells in other words, it does not know. It does not look

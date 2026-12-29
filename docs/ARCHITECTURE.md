@@ -330,11 +330,14 @@ what it is made of, a `README.md`, a cover, and a `card.json` that says whose it
 - **The way in** is a pull request like any other, and `git.ark/lifeboat` is open to everybody. The tool `lifeboat` makes one out of a piece in the gallery
   or a folder on her computer, and so does a button in the gallery for the captain. A senior takes it in, but nobody takes in her own. The captain may take in
   anything, and is asked as well about what leads to them. What the captain opens again, or takes out by undoing it, waits as it had been proposed, and what she has pushed since then is not in
-  it until she asks for that.
+  it until she asks for that. A folder belongs to one piece for good, also when that one has been taken out, because what was said about it would count for the next one as well. So another piece
+  of the same title gets a folder of its own (`name-2`), and one that was pushed into such a folder by hand is told why it cannot stay there.
 - **Whose it is.** `customs.py` compares every file that wants to go in, and what is packed into it, with what hangs in the gallery or hung there, what lies in the
   workshop, what came with letters, the projects that the captain has opened to them, and what was said and written aboard (`SAID`). It knows a file if it is the same to the last letter, what one
   reads by seven words in a row, what stands between quotes in a program or in data by twelve, and the program itself by sixty (`known.py`). What two have said or made belongs to the
-  one who was first, and what several have made together to all of them. What nobody else is known for belongs to whoever has proposed it first (`boat_looks.made`).
+  one who was first, and what several have made together to all of them, also what hangs in the gallery and came out of a project of several. What nobody else is known for belongs to whoever has
+  proposed it first (`boat_looks.made`). And whoever has said yes or no to a file before has a say about it by whatever way it comes, also if it only lay in a piece of hers, unless it is one that
+  anybody can have: under 64 bytes, a library, the text of a licence, a `package.json`. Whoever only belongs to the project is asked when a piece comes in, and not about every newer one.
 - **Her yes.** Whoever something of it belongs to is asked, once. Her yes is about what she has read: if something else of hers turns up in it, that is another question.
   But whatever has the same in it needs no second one. Whoever proposes something says yes by that to what is hers in it. She takes that yes back with the request, or by putting something else in
   its place before it went in. Silence leaves it aboard.
@@ -345,14 +348,22 @@ what it is made of, a `README.md`, a cover, and a `card.json` that says whose it
   wrote it says yes by herself. That something stands on a slip without a name as well the ship says only about what the captain alone has made: about a piece of theirs it
   would tell whose slip it was. Of what was said behind a shut door she hears that it is in there, and nobody else does.
 - **The captain** is asked about their name, login, mail address and home, about keys, hidden files, places in photographs, what comes out of a project of theirs, and what the
-  ship cannot read.
+  ship cannot read. For whoever is not aboard any more the captain answers, and that is written down apart from what they say for themselves.
 - **What it does not know:** what a picture shows, one that was changed, a sentence of fewer than seven words, and what somebody tells in other words. It does not look for a name of one or
   two letters, nor for one that stands in the boat's own address. A project of the captain's that was closed it knows by its files, as long as they lie where they lay.
   A library or a font belongs to nobody as soon as two have hung it up who have nothing to do with each other. Of more than 4 MB of text in one request (`harbour.READS`) the rest is not compared, and the captain hears that. That is what the
   second pair of eyes is for.
+- **Under which licence.** Everything in it is under the licence of the ship, AGPL-3.0-or-later. Its text lies in there from the first commit on, and the front page says so. Only for a single
+  piece something else can be stated: one of `lifeboat.LICENCES`, by the names that everybody has for them, or a file in the piece itself (`SEE LICENSE IN …`, as npm says it). It is the card that says it (`license`).
+  The ship writes the same into the piece's README and onto the front page, and if its line in that README says something else by then, the piece does not go out. The ship does not guess: a name that could be two licences gets the list
+  for an answer, and about a licence file that nobody has explained it asks whether that is about all of the piece or only about a library in there. If the line about it in a `package.json` or the like says another one than the card, whoever proposes it hears that.
+  Her yes is about the licence as well, and every question names the usual one. If a piece goes out under another one, or does not any more, everybody who has something in it is asked as if all of it came in anew. A no
+  is about all that is hers, whatever the licence, but what she has said yes to under another one stays as it was. If that is so with all of it, her no is only about the licence. The question says which of the three it is. What came without a name goes out
+  under another licence only if whoever wrote it says yes by herself, because to ask her would tell whose it was.
+  What is stated for the whole boat no request changes, not even one of the captain's. By hand they can, but without the text of the AGPL in it nothing is sent.
 - **The way back.** Whoever has made something can take it out at any time, alone and without a reason, and the captain can take out anything. Out there it goes
   with the next sending, and whoever takes it out is told that it can be seen until then, and found in the history of that place for ever. After that nothing of it
-  comes in again without a yes of hers, as far as it is known again, and what the captain has taken out only if the captain takes it in. What somebody else had proposed as a newer one of it is over with that,
+  comes in again without a yes of hers, in whichever version, as far as it is known again (she hears what may not be: a font, a file of a few letters, one that names a licence itself), and what the captain has taken out only if the captain takes it in. What somebody else had proposed as a newer one of it is over with that,
   and about a request that has something of the same in it she is asked once more. What lies there in another piece of hers as well stays there.
 - **The way out** is taken by a senior or by the captain, whenever they like, and only for the very commit that they have looked at, and to the address that the boat had then. What is new in it is looked through once more for
   names, keys and places, what somebody has laid in there by hand is compared like everything else, and as long as a yes is missing nothing goes. What was compared once is not compared again. What goes is put together for it: one commit

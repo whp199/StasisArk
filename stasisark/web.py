@@ -856,9 +856,9 @@ async def pull_do(ark, id: int, do: str, text: str = "", tip: str = "", base: st
 
 # ---- the Life Boat ----------------------------------------------------------------------------
 @verb
-async def boat_propose(ark, work: int, kind: str = "", title: str = "", about: str = ""):
+async def boat_propose(ark, work: int, kind: str = "", title: str = "", about: str | None = None, license: str = ""):
     """The captain would like a piece from the gallery to go out into the world. Whose it is, she is asked."""
-    p = await ark.lifeboat.propose("captain", kind, title, about, work=work); return {"id": p["id"], "said": p["said"]}
+    p = await ark.lifeboat.propose("captain", kind, title, about, work=work, license=license); return {"id": p["id"], "said": p["said"]}
 
 
 @verb

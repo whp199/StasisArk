@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from .. import words
 from ..given import _how, brings, too_many
 from ..harbour import HIDDEN, NO, STILL, _drivers, _settings
+from ..lifeboat import EVERYBODY, USUAL, silence
 from . import Oops, tool
 from .computer import machine
 from .projects import write_down
@@ -183,7 +184,8 @@ def _boat(ctx, p: dict, boat: dict, stirs: list[dict], fits: bool) -> str:
     """What is still missing before it may go into the Life Boat, and what is for her to say."""
     me, out = ctx.seat, []; others = [w for w in boat["waits"] if w != me.id]
     if boat["never"]: out.append(f"It cannot go out as it is. {' '.join(boat['never'])}")
-    if boat["asks"]: ctx.ark.lifeboat.has_read(me.id, p["id"], boat["ts"]); out.append(f"The ship asks you for a yes: {' '.join(boat['asks'])} `lifeboat` with do: yes or do: no, number: {p['id']} answers. What is out in the world cannot be called back, and if you say nothing it stays aboard.")
+    if boat["asks"]: ctx.ark.lifeboat.has_read(me.id, p["id"], boat["ts"]); out.append(f"The ship asks you for a yes: {' '.join(boat['asks'])} Out there {EVERYBODY}. `lifeboat` with do: yes or do: no, number: {p['id']} answers. What is out in the world cannot be called back, and if you say nothing, {silence(boat)}.")
+    if terms := [t for t in boat["terms"] if not (boat["asks"] and t == USUAL)]: out.append(" ".join(terms[:6]) + (f" And {len(terms) - 6} more like these: each card says under what its piece goes out." if terms[6:] else ""))          # whoever is asked has read that above
     if others: out.append(f"It {'also ' if boat['asks'] else ''}waits for a yes from {ctx.ark.lifeboat._names(others)}.")
     if stirs: out.append(f"Some of it runs by itself on the computer of whoever has it, or tells other programs what to do: {'; '.join(words.quoted(f'{x['path']} ({x['why']})'[:200]) for x in stirs[:6])}{f', and {len(stirs) - 6} more' if stirs[6:] else ''}. That is worth a good look.")
     if fits and not boat["weighed"]: out.append("The ship has not compared it yet, as it is now, with what was said and made aboard. That can take a moment; until then nobody can take it in.")

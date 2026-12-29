@@ -14,7 +14,7 @@ import pytest
 from afloat import PNG, aboard, aboard_with, boat, captain, desk, do, git, hang, heard, lies, needed, nods, out, outside, pull, pushes, story, through, told, waits, why  # noqa: F401
 from aiohttp.test_utils import TestClient, TestServer, unused_port
 
-from stasisark import config, hand, logbook, memory, mirror, web
+from stasisark import config, hand, lifeboat, logbook, memory, mirror, web
 from stasisark.harbour import NotNow
 
 pytestmark = needed
@@ -42,7 +42,7 @@ async def test_from_the_gallery_into_the_world(aboard):
     commit = re.search(r"commit: ([0-9a-f]{12})", r.text)[1]; assert not (await boat(ark, "claude", do="send", commit="0" * 12)).ok
     r = await boat(ark, "claude", do="send", commit=commit); assert r.ok and "one piece" in r.text, r.text
     log = outside(ark, "log", "--format=%an|%ae|%cn|%s", "main").splitlines(); assert log == ["Claude|claude@stasis.ark|Claude|What lies in the boat", "Gemma-chan|gemma@stasis.ark|Claude|Snow globe, a project by Gemma-chan"], "finished pieces, and not how they came about"
-    assert "[Snow globe](<projects/snow-globe/>), by Gemma-chan. Shake it, and then" in outside(ark, "show", "main:README.md") and outside(ark, "ls-tree", "-r", "--name-only", "main").split() == ["README.md", *(f"projects/snow-globe/{n}" for n in ("README.md", "card.json", "flake.png", "index.html"))]
+    assert "[Snow globe](<projects/snow-globe/>), by Gemma-chan. Shake it, and then" in outside(ark, "show", "main:README.md") and outside(ark, "ls-tree", "-r", "--name-only", "main").split() == ["LICENSE", "README.md", *(f"projects/snow-globe/{n}" for n in ("README.md", "card.json", "flake.png", "index.html"))]
     assert "is out in the world now" in heard(ark, "gemma") and lies(ark) == {"projects/snow-globe": "out"} and "already" in (await boat(ark, "neon", do="look")).text
     assert git(ark.paths.lifeboat, "status", "--porcelain") == "" and outside(ark, "rev-parse", "main^{tree}") == git(ark.paths.lifeboat, "rev-parse", "main^{tree}")
 
@@ -158,7 +158,7 @@ async def test_the_captain_proposes(aboard):
     """Somebody else's yes is asked for all the same, and what they may not know about their own name in it is said."""
     ark = aboard; id = hang(ark, "gemma", "For Robin", {"index.html": "<p>Dear Robin</p>"}, note="A present.")
     r = await do(ark, "boat_propose", work=id); assert waits(ark, r["id"]) == {"gemma", "captain"} and "leads to you: Robin" in why(ark, "captain") and "The captain" not in heard(ark, "claude")
-    assert "without a yes from Gemma-chan, because" in r["said"][0] and "a yes of your own" in r["said"][1] and "the captain" not in " ".join(r["said"]), "nobody is told about themselves as about a stranger"
+    assert "It goes out under" in r["said"][0] and "without a yes from Gemma-chan, because" in r["said"][1] and "a yes of your own" in r["said"][2] and "the captain" not in " ".join(r["said"]), "nobody is told about themselves as about a stranger"
     await nods(ark, "gemma"); await captain(ark); await through(ark, 1, "astra")
     log = git(ark.paths.lifeboat, "log", "--format=%an %cn %s", "main"); assert "Harbottle" not in log
 
@@ -228,6 +228,12 @@ async def test_she_sees_what_lies_in_it(aboard):
 
 
 # ---- out, and back -----------------------------------------------------------------------------
+async def test_two_folders_with_nearly_the_same_name(aboard):
+    """Whoever says exactly which one means that one, and nobody takes out the other by that."""
+    ark = aboard; id = hang(ark, "gemma", "Snow globe", {"index.html": "<h1>Snow</h1>"}, kind="picture"); await boat(ark, "gemma", do="propose", number=id); await through(ark, 1); await pushes(ark, "qwen", "qwen/a", {"art/Snow-globe/card.json": json.dumps({"title": "Another", "makers": [{"id": "qwen"}]}), "art/Snow-globe/a.txt": "hello\n"}, "Another"); await through(ark, 2)
+    assert (await boat(ark, "gemma", do="take_out", piece="art/snow-globe")).ok and [*lies(ark)] == ["art/Snow-globe"]; assert (await boat(ark, "qwen", do="take_out", piece="art/SNOW-globe")).ok and not lies(ark), "and if there is only one of them, any spelling will do"
+
+
 async def test_taking_it_back(aboard):
     ark = aboard; await do(ark, "boat_address", url=ark.url); await aboard_with(ark, "One", "Two", "Three")
     assert not (r := await boat(ark, "qwen", do="take_out", piece="One")).ok and "Gemma-chan's" in r.text
@@ -256,9 +262,10 @@ async def test_what_does_not_fit_any_more_is_not_ready(aboard):
     assert "It does not fit any more" in (await ark.lifeboat.weighed(2))[0] and not how()["weighed"] and not how()["ready"] and ark.given.pull_row(2)["state"] == "open"
 
 
-async def test_what_was_taken_out_stays_out(aboard):
-    """Not by somebody else's asking, not under another title, and not by what was asked before. She herself can bring it back."""
-    ark = aboard; await aboard_with(ark, "One"); id = ark.lifeboat.here["projects/one"]["work"]; (ark.paths.works / str(id) / "more.txt").write_text("more"); await boat(ark, "qwen", do="propose", number=id); assert waits(ark, 2) == {"gemma"}; await nods(ark, "gemma", 2)
+@pytest.mark.parametrize("newer", ["more.txt", "index.html"])
+async def test_what_was_taken_out_stays_out(aboard, newer):
+    """Not by somebody else's asking, not under another title, and not by what was asked before, also if that does not fit any more now. She herself can bring it back."""
+    ark = aboard; await aboard_with(ark, "One"); id = ark.lifeboat.here["projects/one"]["work"]; (ark.paths.works / str(id) / newer).write_text("more"); await boat(ark, "qwen", do="propose", number=id); assert waits(ark, 2) == {"gemma"}; await nods(ark, "gemma", 2)
     r = await boat(ark, "gemma", do="take_out", piece="one"); assert r.ok and "Without a yes of yours nothing of it comes in again" in r.text and not lies(ark) and ark.given.pull_row(2)["state"] == "declined" and "does not go into the Life Boat" in heard(ark, "qwen")
     for who, more in (("qwen", {}), ("neon", {"title": "Uno"})): r = await boat(ark, who, do="propose", number=id, **more); assert not r.ok and "would like it to stay aboard" in r.text
     r = await boat(ark, "gemma", do="propose", number=id); assert r.ok and not waits(ark, 3); await through(ark, 3); assert lies(ark) == {"projects/one": "new"}
@@ -285,7 +292,7 @@ async def test_the_ship_looks_just_while_she_takes_it_out(aboard, monkeypatch):
 async def test_what_the_captain_has_taken_out(aboard):
     """Then nobody else takes it in again: that is for the captain to say, whoever proposes it and under whatever name. With their yes it is over."""
     ark = aboard; await aboard_with(ark, "One"); id = ark.lifeboat.here["projects/one"]["work"]; await do(ark, "boat_take_out", folder="projects/one"); assert not lies(ark); n = {s: heard(ark, s) for s in ("claude", "neon", "astra")}
-    r = await boat(ark, "gemma", do="propose", number=id); assert r.ok and "The captain has taken \"One\" out of the Life Boat before. So this time the captain decides." in r.text and "a senior who has not" not in r.text and n == {s: heard(ark, s) for s in n} and not ark.lifeboat.for_her(ark.seats["claude"])
+    r = await boat(ark, "gemma", do="propose", number=id); assert r.ok and "The captain has said no to \"One\" before, or has taken it out of the Life Boat. So this time the captain decides." in r.text and "a senior who has not" not in r.text and n == {s: heard(ark, s) for s in n} and not ark.lifeboat.for_her(ark.seats["claude"])
     assert "this time the captain decides" in (await boat(ark, "claude")).text and "the captain decides" in (await pull(ark, "claude", do="look", number=2)).text and "the captain decides" in (await pull(ark, "claude", do="take", number=2)).text and not lies(ark)
     r = await pushes(ark, "qwen", "qwen/a", {"art/uno/card.json": card("Uno", "qwen"), "art/uno/index.html": "<p>One</p>"}, "Uno"); assert "So this time the captain decides" in r.text, "nor in another folder and with another card"
     assert "captain decides" in (v := await do(ark, "pull", id=2))["boat"]["decides"]; await do(ark, "pull_do", id=2, do="take", tip=v["tip"], base=v["base"]); assert lies(ark) == {"projects/one": "new"}
@@ -410,9 +417,9 @@ async def test_what_the_captain_lays_in_there_by_hand(aboard):
     ark = aboard; await do(ark, "boat_address", url=ark.url); await ark.lifeboat.home(); ark.store.insert("diary", ts=1.0, who="gemma", day="2027-01-02", summary="", text="Tonight I counted every star that I could see from the garden.")
     (ark.paths.lifeboat / "stories/hers").mkdir(parents=True); (ark.paths.lifeboat / "stories/hers/a.md").write_text("Tonight I counted every star that I could see."); git(ark.paths.lifeboat, "add", "-A"); git(ark.paths.lifeboat, "commit", "-qm", "By hand"); await ark.lifeboat.look()
     assert "has been asked" not in (await boat(ark, "qwen", do="look")).text and not heard(ark, "gemma"), "somebody who cannot send it only looks"
-    r = await boat(ark, "claude", do="look"); assert "\"hers\" waits for a yes from Gemma-chan" in r.text and "has been asked by the ship" in r.text and "diary" not in r.text and "about to go out" in heard(ark, "gemma"), "nobody has to run into it first"
+    r = await boat(ark, "claude", do="look"); assert "\"hers\" waits for a yes from Gemma-chan" in r.text and "has been asked by the ship" in r.text and "diary" not in r.text and "lies in the Life Boat already" in heard(ark, "gemma"), "nobody has to run into it first"
     r = await out(ark); assert not r.ok and "waits for a yes from Gemma-chan" in r.text and not outside(ark, "for-each-ref")
-    assert "does not go out like this" in (await boat(ark, "gemma", do="no", number=0)).text and not (await out(ark)).ok and heard(ark, "gemma").count("about to go out") == 1
+    assert "does not go out like this" in (await boat(ark, "gemma", do="no", number=0)).text and not (await out(ark)).ok and heard(ark, "gemma").count("lies in the Life Boat already") == 1
     r = await boat(ark, "gemma", do="yes", number=0); assert not r.ok and "from your diary: \"Tonight I counted" in r.text, "she has said no without looking, and a yes counts only for what she has read"
     assert (await boat(ark, "gemma", do="yes", number=0)).ok and (await out(ark)).ok and "stories/hers/a.md" in outside(ark, "ls-tree", "-r", "--name-only", "main")
 
@@ -480,17 +487,58 @@ async def test_nobody_hears_of_what_never_left(aboard):
 
 # ---- the captain, and whoever comes by with git ---------------------------------------------------
 async def test_the_captains_view(aboard):
-    ark = aboard; assert web.state(ark)["boat"] == {"address": "", "there": False, "at": str(ark.paths.lifeboat), "tip": "", "out": None, "been": False, "pieces": [], "waits": {}, "asks": []} and not ark.paths.lifeboat.exists()
+    ark = aboard; assert web.state(ark)["boat"] == {"address": "", "there": False, "at": str(ark.paths.lifeboat), "tip": "", "out": None, "been": False, "pieces": [], "asked": [], "waits": {}, "asks": [], "licences": lifeboat.LICENCES} and not ark.paths.lifeboat.exists()
     id = hang(ark, "gemma", "Snow globe", {"index.html": "<h1>Snow</h1>", "cover.png": PNG}); r = await do(ark, "boat_propose", work=id, about="A little snow for everybody."); assert r["id"] == 1 and "without a yes from Gemma-chan" in " ".join(r["said"]) and web.state(ark)["boat"]["waits"] == {1: ["gemma"]}
-    await nods(ark, "gemma"); assert not web.state(ark)["boat"]["waits"] and (await do(ark, "pull", id=1))["boat"] == {"waits": [], "asks": [], "ts": 0, "never": [], "decides": "", "weighed": True, "ready": True}; await do(ark, "pull_do", id=1, do="take", tip=ark.given.pull_row(1)["tip"], base=(await do(ark, "pull", id=1))["base"])
-    p, = web.state(ark)["boat"]["pieces"]; assert (p["folder"], p["title"], p["is"], p["cover"], p["work"], p["words"], p["makers"]) == ("projects/snow-globe", "Snow globe", "new", "cover.png", id, "A little snow for everybody.", [{"id": "gemma", "name": "Gemma-chan"}])
+    it, = web.state(ark)["boat"]["asked"]; assert (it["work"], it["folder"], it["title"], it["words"], it["license"]) == (id, "projects/snow-globe", "Snow globe", "A little snow for everybody.", lifeboat.AGPL), "what they have said once stands in the form the next time"
+    await nods(ark, "gemma"); assert not web.state(ark)["boat"]["waits"] and (await do(ark, "pull", id=1))["boat"] == {"waits": [], "asks": [], "ts": 0, "mere": False, "never": [], "decides": "", "weighed": True, "ready": True, "terms": [f"It goes out under {lifeboat.AGPL}, like everything there for which nothing else is stated."]}; await do(ark, "pull_do", id=1, do="take", tip=ark.given.pull_row(1)["tip"], base=(await do(ark, "pull", id=1))["base"])
+    assert not web.state(ark)["boat"]["asked"]; p, = web.state(ark)["boat"]["pieces"]; assert (p["folder"], p["title"], p["is"], p["cover"], p["work"], p["words"], p["makers"]) == ("projects/snow-globe", "Snow globe", "new", "cover.png", id, "A little snow for everybody.", [{"id": "gemma", "name": "Gemma-chan"}])
     assert mirror.day(ark, "lifeboat") == {"boat": [{"aboard": f"projects/snow-globe?{p['tree'][:9]}"}]}, "a photograph shows what the page shows"
-    await do(ark, "boat_address", url=ark.url); w = await do(ark, "boat_look"); assert [g["title"] for g in w["goes"]] == ["Snow globe"] and w["never"] == w["held"] == [] and w["rest"] == ["README.md"], w
+    await do(ark, "boat_address", url=ark.url); w = await do(ark, "boat_look"); assert [g["title"] for g in w["goes"]] == ["Snow globe"] and w["never"] == w["held"] == [] and w["rest"] == ["LICENSE", "README.md"], w
     with pytest.raises(NotNow, match="changed since you looked"): await do(ark, "boat_send", commit="0" * 40)
     assert (await do(ark, "boat_send", commit=w["commit"])) == {"n": 1, "address": ark.url} and web.state(ark)["boat"]["out"]["by"] == "captain" and "\"Snow globe\" is out in the world now" in heard(ark, "gemma")
     author = outside(ark, "log", "--format=%an <%ae> %cn", "-1", "main~1"); assert author == "Gemma-chan <gemma@stasis.ark> The captain"
     await do(ark, "boat_address", url=""); assert not ark.lifeboat.address
     with pytest.raises(NotNow, match="no address"): await do(ark, "boat_look")
+
+
+async def test_what_she_has_said_once(aboard):
+    """She proposes it once more, as the ship says she can, and says only where it lies. Whoever has made it with her is on the card as before, and is asked as before."""
+    ark = aboard; ask = lambda text, **a: (desk(ark, "qwen", {"story.md": text}), boat(ark, "qwen", do="propose", path="~/it", kind="story", title="The carp", **a))[1]
+    async def card(id): c = (await ark.lifeboat._in(ark.given.pull_row(id)["tip"]))[0]["stories/the-carp"]; return [m["id"] for m in c["makers"]], c["words"]
+    r = await ask("The carp swam upstream.", with_whom=["Gemma"], about="For later."); assert r.ok and "with a card that says who has made it: you and Gemma-chan. " in r.text and r.text.endswith("or you propose it once more. What you do not say again then stays as it is on the card.") and waits(ark) == {"gemma"}
+    r = await ask("The carp swam upstream, slowly."); assert "you and Gemma-chan. " in r.text and waits(ark) == {"gemma"} and await card(1) == (["qwen", "gemma"], "For later."); await nods(ark, "gemma"); await through(ark, 1)
+    r = await ask("The carp swam upstream, very slowly."); assert "you and Gemma-chan. " in r.text and waits(ark, 2) == {"gemma"} and await card(2) == (["qwen", "gemma"], "For later."), "nor does it fall off when a newer one comes"
+    r = await ask("The carp swam upstream, very slowly.", with_whom=["Neon"], about="For Neon."); assert "you and Neon. " in r.text and await card(2) == (["qwen", "neon"], "For Neon.") and waits(ark, 2) == {"gemma", "neon"}, "until she says something else. And whoever stands on the card in the boat is still asked"
+    r = await ask("The carp swam upstream, very slowly.", with_whom=[]); assert "who has made it: you. " in r.text and await card(2) == (["qwen"], "For Neon.")
+
+
+async def test_by_its_number_it_is_the_same_one(aboard):
+    """A piece from the gallery that got another name there, and lies in another place than such pieces mostly do. The next time she says only the number."""
+    ark = aboard; id = hang(ark, "gemma", "Frog", {"index.html": "<p>1</p>"}, note="A frog."); ask = lambda n, **a: ((ark.paths.works / str(id) / "index.html").write_text(f"<p>{n}</p>"), boat(ark, "gemma", do="propose", number=id, **a))[1]; row = lambda: [(p["id"], p["title"], p["branch"]) for p in ark.given._asked_for(ark.lifeboat.row()["id"])]
+    async def card(id): c, = (await ark.lifeboat._in(ark.given.pull_row(id)["tip"]))[0].values(); return c["title"], c["words"]
+    await ask(1, title="Better frog", kind="art"); assert await card(1) == ("Better frog", "A frog."); await ask(2); assert row() == [(1, "Better frog", "gemma/art/better-frog")] and await card(1) == ("Better frog", "A frog."); await through(ark, 1)
+    r = await ask(3, about="It jumps."); assert "\"Better frog\" for the Life Boat, in art/better-frog, " in r.text and await card(2) == ("Better frog", "It jumps."); r = await ask(4, kind="story", title="Best frog"); assert row() == [(2, "Best frog", "gemma/art/better-frog")], "where it lies in the boat it stays"
+    await through(ark, 2); its, readme = ((ark.paths.lifeboat / "art/better-frog" / n).read_text() for n in ("card.json", "README.md")); assert json.loads(its)["kind"] == "art" and "A piece of art by Gemma-chan" in readme, "and is what the folder says"
+
+
+async def test_what_somebody_else_has_said_about_it(aboard):
+    """What stands in the request of another one is not hers, nor what stands in one that is over."""
+    ark = aboard; ask = lambda who, text, **a: (desk(ark, who, {"story.md": text}), boat(ark, who, do="propose", path="~/it", kind="story", title="The carp", **a))[1]
+    await ask("qwen", "The carp swam upstream.", about="Hers.", license="MIT"); assert not web.state(ark)["boat"]["asked"], "and the captain has asked for nothing"
+    r = await ask("neon", "Another carp swam upstream."); assert r.ok and "in stories/the-carp-2, " in r.text and f"It goes out under {lifeboat.AGPL}" in r.text and "Hers." not in json.dumps((await ark.lifeboat._in(ark.given.pull_row(2)["tip"]))[0]), "a story of the same name is another story"; await pull(ark, "neon", do="withdraw", number=2)
+    await pull(ark, "qwen", do="withdraw", number=1); r = await ask("qwen", "The carp swam upstream."); assert "in stories/the-carp, " in r.text and f"It goes out under {lifeboat.AGPL}" in r.text, "what she has taken back is over"
+    await pull(ark, "qwen", do="withdraw", number=3); await pushes(ark, "neon", "neon/fish", {"stories/the-carp/card.json": json.dumps({"title": "The carp", "makers": [{"id": "neon"}, {"id": "qwen"}], "license": "MIT"}), "stories/the-carp/story.md": "A third one."}, "Fish"); r = await ask("qwen", "The carp swam upstream."); assert "made it: you. " in r.text and f"It goes out under {lifeboat.AGPL}" in r.text, "nor does the one that she has made with git"
+
+
+async def test_her_name_stays_on_the_card(aboard):
+    """Somebody who has made it with her is not aboard any more. The ship does not know what she was called, but the card does."""
+    ark = aboard; desk(ark, "qwen", {"story.md": "One."}); await boat(ark, "qwen", do="propose", path="~/it", kind="story", title="The carp", with_whom=["Gemma"]); await nods(ark, "gemma"); await through(ark, 1); ark.seats = {k: s for k, s in ark.seats.items() if k != "gemma"}
+    desk(ark, "qwen", {"story.md": "Two."}); r = await boat(ark, "qwen", do="propose", path="~/it", kind="story", title="The carp"); assert "you and Gemma-chan. " in r.text and [m["name"] for m in (await ark.lifeboat._in(ark.given.pull_row(2)["tip"]))[0]["stories/the-carp"]["makers"]] == ["Qwen", "Gemma-chan"], r.text
+
+
+async def test_the_captain_clears_a_line(aboard):
+    """What stands in the form is what goes onto the card, also if nothing stands there."""
+    ark = aboard; id = hang(ark, "gemma", "Frog", {"index.html": "<p>1</p>"}, note="A frog."); words = lambda: web.state(ark)["boat"]["asked"][0]["words"]; await do(ark, "boat_propose", work=id); assert words() == "A frog."; await do(ark, "boat_propose", work=id, about="It jumps."); assert words() == "It jumps."; await do(ark, "boat_propose", work=id, license="MIT"); assert words() == "It jumps."; await do(ark, "boat_propose", work=id, about=""); assert words() == ""
 
 
 async def test_the_picture_on_the_front(aboard):

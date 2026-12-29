@@ -41,7 +41,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from . import boxd, known as _known
-from .known import LONG, everybodys, git_name, legible, notes, prints, reads, sevens, shared, there, unpacked, views, written
+from .known import JOINED, LONG, OWN, everybodys, git_name, legible, notes, prints, reads, sevens, shared, there, unpacked, views, written
 from .safe import read_beneath
 from .words import listed
 
@@ -1045,10 +1045,10 @@ class Harbour:
             draft.rename(top)
         except BaseException: await asyncio.to_thread(shutil.rmtree, draft, True); raise
 
-    async def cargo(self, b: Berth, *, tip: str = "", since: str = "", names: Iterable[str] = ()) -> dict:
-        """File by file, what would come into the ship's own repository with this commit, or without one what there is in it that is not in `since` yet: how big it is, what kind of thing, what stands in it, and whether something in it looks like a key or is one of these `names`."""
+    async def cargo(self, b: Berth, *, tip: str = "", since: str = "", names: Iterable[str] = (), only: Iterable[str] = ()) -> dict:
+        """File by file, what would come into the ship's own repository with this commit, or without one what there is in it that is not in `since` yet, or `only` in these folders: how big it is, what kind of thing, what stands in it, and whether something in it looks like a key or is one of these `names`."""
         await self.fresh(b)
-        return await self._think(b, "cargo", {"branch": b.branch, "tip": tip, "since": since, "names": sorted(set(names)), "secret": TOKEN}, seconds=PATIENCE)
+        return await self._think(b, "cargo", {"branch": b.branch, "tip": tip, "since": since, "names": sorted(set(names)), "only": sorted(only), "secret": TOKEN}, seconds=PATIENCE)
 
     async def pieces(self, b: Berth, folders: Iterable[str], since: str = "", ever: bool = False, commit: str = "") -> dict:
         """What is in there, or in a commit, each with its card, and the same for the commit `since`. `ever`: and in `been` whatever has stood there at any time until then."""
@@ -1057,8 +1057,8 @@ class Harbour:
 
     async def files(self, b: Berth, commit: str = "") -> dict[str, str]:
         """Every file of the captain's branch as it is now, or of a commit, and the name that git has for what is in it."""
-        out = await self._ask(self._repo(b.slug), "ls-tree", "-r", "-z", "--format=%(objectname) %(path)", commit or f"refs/heads/{b.branch}", seconds=PATIENCE, most=256 << 20)
-        return {path: id for id, _, path in (l.partition(" ") for l in _text(out).split("\0") if l)}
+        out = await self._ask(self._repo(b.slug), "ls-tree", "-r", "-z", commit or f"refs/heads/{b.branch}", seconds=PATIENCE, most=256 << 20)          # with a --format of ours git would put a name with a quote in it between quotes, whatever -z says
+        return {path: head.split()[2] for head, _, path in (l.partition("\t") for l in _text(out).split("\0") if l)}
 
     async def alike(self, b: Berth, files: Iterable[str], texts: dict[str, str], all: bool = False) -> dict:
         """What of these the captain's branch knows, as it is now or was at any time. `same`: the files, by the name that git has for what is in one. `like`: the texts in which some of its words stand: out of which of its files, with the marks of the words, and how each of these places begins. `all`: on every branch, also what only waits to be taken in."""
@@ -1344,9 +1344,9 @@ def _nothing() -> str: return _ask("hash-object", "-t", "tree", "--stdin").decod
 def _in(old: str, new: str) -> bool: return _ask("rev-list", "-n", "1", old, "--not", new) == b""
 
 
-def _differ(old: str, new: str, *how: str) -> list[dict]:
-    """The files that are not the same, each with the lines that come and go, in the order in which git shows them."""
-    words = _ask("diff-tree", "-r", "-z", "--raw", "--numstat", *how, old, new).split(b"\0"); out, i = [], 0
+def _differ(old: str, new: str, *how: str, only: Iterable[str] = ()) -> list[dict]:
+    """The files that are not the same, each with the lines that come and go, in the order in which git shows them. `only`: in these folders."""
+    words = _ask("diff-tree", "-r", "-z", "--raw", "--numstat", *how, old, new, "--", *(f":(literal){at}" for at in only)).split(b"\0"); out, i = [], 0
     while words[i].startswith(b":"):
         was, now, a, b, kind = words[i][1:].decode().split(); two = kind[0] in "RC"
         out.append({"kind": kind[0], "was": words[i + 1], "path": words[i + 1 + two], "modes": (was, now), "blobs": (a, b)}); i += 2 + two
@@ -1492,13 +1492,13 @@ def cargo(job: dict) -> dict:
             if not _ask("merge-base", base, tip, fine=(0, 1)): raise _No("apart")
             new, collides = _merged(base, tip)
             if collides is not None: return {"collides": collides}
-    files = _differ(old, new, "--no-renames"); comes = sorted({f["blobs"][1] for f in files if f["modes"][1] not in (NONE, "160000", "120000")})
+    files = _differ(old, new, "--no-renames", only=job["only"]); comes = sorted({f["blobs"][1] for f in files if f["modes"][1] not in (NONE, "160000", "120000")})
     if len(files) > HUGE[0]: raise _No("much")
     size = dict(zip(comes, map(int, _ask("cat-file", "--batch-check=%(objectsize)", say="".join(f"{i}\n" for i in comes).encode()).split())))
-    names, key, here, room = sorted({unicodedata.normalize("NFC", n) for n in job["names"] if n}, key=len, reverse=True), re.compile(job["secret"].encode()), {}, READS
+    names, key, here, room = sorted({unicodedata.normalize("NFC", n) for n in job["names"] if n}, key=len, reverse=True), re.compile(job["secret"].encode()), {}, [READS, READS]
     said = re.compile("|".join(re.escape(n) if JOINED.search(n) else rf"(?<![^\W_]){re.escape(n)}(?![^\W_])" for n in names), re.I) if names else None
     raw = re.compile(rb"(?<![0-9A-Za-z])(?:" + b"|".join(re.escape(n.encode(how)) for n in names if len(n) > 3 for how in ("utf-8", "utf-16-le")) + rb")(?![0-9A-Za-z])", re.I) if any(len(n) > 3 for n in names) else None          # three letters stand somewhere in every picture
-    known = {n.lower(): n for n in names}; light = sorted((i for i in comes if size[i] <= HEAVY), key=size.get)
+    known = {n.lower(): n for n in names}; first = {f["blobs"][1] for f in files if OWN.fullmatch(_text(f["path"]).rpartition("/")[2])}; light = sorted((i for i in comes if size[i] <= HEAVY), key=size.get)          # what a licence says has to be known, however much there is to read besides. So those have a room of their own, and one that is very long takes nothing from the rest
     def look(data: bytes) -> dict:
         """One file, or something that is packed into one."""
         plain = legible(data); text = unicodedata.normalize("NFC", _text(data)) if plain else written(data) or None; more = b"" if text else notes(data)
@@ -1509,7 +1509,9 @@ def cargo(job: dict) -> dict:
         for x in holds: it["key"] |= x["key"]; it["place"] |= x["place"]; it["named"] |= x["named"]
         for x in (it, *holds):
             x["named"] = sorted(x["named"])
-            if x["text"] and (room := room - len(x["text"])) < 0: x["text"] = None
+            if x["text"]:
+                room[i in first] -= len(x["text"])
+                if room[i in first] < 0: x["text"] = None
     out = []
     for f in files:
         (was, now), (gone, blob), path = f["modes"], f["blobs"], unicodedata.normalize("NFC", _text(f["path"]))
@@ -1531,7 +1533,7 @@ def pieces(job: dict) -> dict:
                 if name in ("card.json", "README.md"): papers[where, "card" if name == "card.json" else "read"] = id
                 elif not it["cover"] and re.fullmatch(r"cover\.(?:jpe?g|png|webp|gif|avif|svg)", name, re.I): it["cover"] = name
         ids = sorted(set(papers.values())); texts = {k: v for n in range(0, len(ids), 1000) for k, v in _blobs(ids[n:n + 1000], 64 << 10).items()}
-        for (where, what), id in papers.items(): out[where][what] = _text(texts.get(id, b""))[:8000 if what == "read" else None]
+        for (where, what), id in papers.items(): out[where][what] = unicodedata.normalize("NFC", _text(texts.get(id, b"")))[:8000 if what == "read" else None]
         return out
     try: part = not since or _in(_commit(since), here)
     except _No: part = False

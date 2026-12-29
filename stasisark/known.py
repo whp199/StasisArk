@@ -35,6 +35,7 @@ CODE = frozenset(".js .mjs .cjs .jsx .ts .mts .tsx .vue .svelte .py .pyi .pyw .c
 LONG = {".txt", ".md", ".markdown", ".rst", ".org", ".tex", *PAGES, ".csv", ".tsv", ".json", ".jsonl", ".ipynb", ".xml", ".srt", ".vtt", ".rtf", ".docx", ".odt", ".pptx", ".odp", ".xlsx", ".ods", ".epub"}          # what may be large and is for reading all the same
 LICENCE = re.compile(r"Permission is hereby granted|Licensed under the|SPDX-License-Identifier:\s*(?:MIT|Apache|BSD|ISC|[AL]?GPL|MPL|CC0|CC-BY|OFL|0BSD|Zlib|Unlicense)|GNU (?:\w+ )?General Public License|Redistribution and use in source|SIL Open Font License|Apache License|@license|jquery\.org/license|\bMIT Licen[sc]e", re.I)          # it says by itself that everybody may have it
 TERMS, FONT = re.compile(r"(?:un)?licen[sc]e(?:[-_.].*)?|copying(?:\..*)?|notice(?:\..*)?|ofl(?:\..*)?|(?:package(?:-lock)?|[jt]sconfig)\.json", re.I), (b"wOFF", b"wOF2", b"OTTO", b"ttcf", b"true", b"\0\1\0\0")
+OWN = re.compile(r"(?:(?:mit|bsd|isc|apache|mpl|[al]?gpl|cc0|ofl)-)?(?:un)?licen[sc]e(?:[-_.][^/]*)?|copying\d?(?:[-_.][^/]*)?|licen[sc]es/[^/]+", re.I | re.A)          # what a file is called that says under which licence the things beside it are
 INLINE = re.compile(r"</?(?:a|b|i|u|s|em|strong|span|small|big|sub|sup|mark|code|font|wbr|tspan|q|cite|bdi)(?:\s[^<>]*)?/?>", re.I)
 SAYS = re.compile(r"""\\.|"((?:[^"\\\n]|\\.)*+)"|(?:(?<![^\W_])|(?<=\b[bfru]))'((?:[^'\\\n]|\\.)*+)'|`((?:[^`\\]|\\.)*+)`""", re.S)          # what stands between quotes. A quote behind a stroke begins nothing
 TOLD = re.compile(r"""\b(?:alt|title|aria-label|placeholder|summary)\s*=\s*("[^"]*"|'[^']*')""", re.I)          # what a page says without showing it
@@ -91,7 +92,7 @@ def _open(text: str) -> str: return html.unescape(re.sub(r"&#\d{8,}", " ", text)
 def as_read(text: str) -> list[str]:
     """The same as somebody reads it who does not see what stands between the words: the tags of a page, and what a program writes for a line break or for a letter. A tag for a single letter is no gap, but one for every line of a poem may be the same tag, so there it is read both ways."""
     text = re.sub(r"\\(?:u\{([0-9a-f]{1,6})\}|u([0-9a-f]{4})|x([0-9a-f]{2}))", lambda m: chr(min(int(m[1] or m[2] or m[3], 16), 0x10ffff)), text, flags=re.I)
-    text = re.sub(r"\\([nrt'\"`/])", lambda m: "\n" if m[1] in "nrt" else m[1], text).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+    text = re.sub(r"\\([bfnrt'\"`/])", lambda m: "\n" if m[1] in "bfnrt" else m[1], text).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
     return [seen(_open(re.sub(r"<[^<>]*>", "\n", t))) for t in dict.fromkeys((INLINE.sub("", text), text))]
 
 

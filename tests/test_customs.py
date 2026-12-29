@@ -33,9 +33,9 @@ def it(text, blob="b", **more): return {"path": "stories/x/a.md", "kind": "text"
 def looks(ark): return {r["blob"]: json.loads(r["found"]) for r in ark.store.rows("select * from boat_looks")}
 
 
-async def lays(ark, who, files, title, kind="art"):
+async def lays(ark, who, files, title, kind="art", **more):
     """She proposes what lies on her computer, and must be let through so far."""
-    desk(ark, who, files); r = await boat(ark, who, do="propose", path="~/it", kind=kind, title=title); assert r.ok, r.text; return int(re.search(r"Pull request (\d+)", r.text)[1])
+    desk(ark, who, files); r = await boat(ark, who, do="propose", path="~/it", kind=kind, title=title, **more); assert r.ok, r.text; return int(re.search(r"Pull request (\d+)", r.text)[1])
 
 
 async def opens(ark, name, files, to="gemma", with_git=True):
@@ -123,7 +123,7 @@ POEM = ("cold is the road tonight", "the frog has lost its coat", "somebody left
 
 @pytest.mark.parametrize("shape", [
     "\n".join(POEM), "<br>".join(POEM), "".join(f"<p class=\"line\">{l}</p>" for l in POEM), "".join(f"<tspan x=\"0\" dy=\"{n}em\">{l}</tspan>" for n, l in enumerate(POEM)), "".join(f"<span class=line>{l}</span>" for l in POEM), "<br>".join(f"<b>{l[0]}</b>{l[1:]}" for l in POEM), "const poem = \"" + "\\n".join(POEM) + "\";", "poem = [" + ", ".join(f"'{l}'" for l in POEM) + "]",
-    "\n".join(f"_{l}_" for l in POEM), "\n".join(f"{n}. {l}" for n, l in enumerate(POEM, 1)), "&nbsp;".join(" ".join(POEM).split()), "<iframe srcdoc=\"" + "&lt;br&gt;".join(POEM) + "\"></iframe>", "".join(f"\\u{ord(c):04x}" for c in " ".join(POEM)), json.dumps({"cells": [{"source": [f"{l}\n" for l in POEM]}]})])
+    "\n".join(f"_{l}_" for l in POEM), "\n".join(f"{n}. {l}" for n, l in enumerate(POEM, 1)), "&nbsp;".join(" ".join(POEM).split()), "<iframe srcdoc=\"" + "&lt;br&gt;".join(POEM) + "\"></iframe>", "".join(f"\\u{ord(c):04x}" for c in " ".join(POEM)), json.dumps({"cells": [{"source": [f"{l}\n" for l in POEM]}]}), json.dumps({"words": "\b".join(" ".join(POEM).split())}), json.dumps({"words": "\f".join(" ".join(POEM).split())})])
 async def test_a_poem_in_all_its_shapes(aboard, shape):
     """However it stands on a page, somebody reads the same words."""
     ark = aboard; ark.store.insert("diary", ts=1.0, who="gemma", day="2027-01-02", summary="A poem", text="\n".join(POEM))
@@ -238,7 +238,7 @@ async def test_out_of_a_project_of_the_captains(aboard, with_git):
     work = hang(ark, "gemma", "By number", {"index.html": "<img src=lamp.png>", "lamp.png": PNG}); r = await boat(ark, "gemma", do="propose", number=work); assert r.ok and waits(ark, 2) == {"captain"} and "lamp.png: a file out of your project garden" in why(ark, "captain", 2), "hanging it up does not make it hers"
     n = await lays(ark, "gemma", {"a.md": f"The captain wrote: {STARS.lower()}"}, "Words"); assert waits(ark, n) == {"captain"} and "from your project garden, journal.md: \"tonight i counted every star" in why(ark, "captain", n)
     n = await lays(ark, "gemma", {"mine.py": f"# mine\n{code}print(1)\n"}, "One more line"); assert waits(ark, n) == {"captain"} and "from your project garden, clock.py:" in why(ark, "captain", n)
-    n = await lays(ark, "gemma", {"mine.py": "def step_0(lamp, moon):\n    return lamp.light(moon, 0)\n", "LICENSE": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software\n\nFor mine.\n"}, "Little"); assert not waits(ark, n), "a few lines of a program look like those of any other, and a licence stands everywhere"
+    n = await lays(ark, "gemma", {"mine.py": "def step_0(lamp, moon):\n    return lamp.light(moon, 0)\n", "LICENSE": "Permission is hereby granted, free of charge, to any person obtaining a copy of this software\n\nFor mine.\n"}, "Little", license="LICENSE"); assert not waits(ark, n), "a few lines of a program look like those of any other, and a licence stands everywhere"
     await do(ark, "close_folder", id=id); ark.store.db.execute("delete from boat_looks"); n = await lays(ark, "qwen", {"lamp.png": PNG}, "After it was closed"); assert waits(ark, n) == {"captain"}, "it is theirs whether it is open or not"
 
 
@@ -275,6 +275,11 @@ async def test_what_leads_to_the_captain(aboard):
 
 def test_too_much_at_once():
     files = lambda mb: [it(None, blob=n, path=f"art/x/{n}", kind="shut", size=mb << 20) for n in "ab"]; assert customs.look(files(101), {}, {}).never == ["Together that is 202 MB, and 200 is the most that goes in one step."] and not customs.look(files(99), {}, {}).never
+
+
+def test_what_lies_there_already():
+    """It only goes out under another licence. How large it is, and what the captain was warned of when it came, is no news."""
+    f = customs.look([it("x", named=["Robin"], key=True, size=customs.MOST, stays=True), it("y", "c", path="stories/x/.hidden", stays=True), it("z", "d", path="stories/x/b.md", size=1)], {}, {}); assert not f.never and not f.needs and f.paths == {"stories/x/b.md"}
 
 
 async def test_hidden_files(aboard):
@@ -319,6 +324,12 @@ async def test_more_than_can_be_compared(aboard, monkeypatch):
     long = {f"{n}.txt": f"{n} " * 1_300_000 for n in range(2)}; n = await lays(ark, "qwen", long | {"z.txt": STARS}, "Long"); assert waits(ark, n) == {"captain"} and git_name(STARS.encode()) in looks(ark) and len({git_name(t.encode()) for t in long.values()} & {*looks(ark)}) < 2, "and the ship does not write down that it is nobody's"
 
 
+@pytest.mark.parametrize("name", ["frog.png", "NOTICE.png", "ofl.png", "sub/LICENSE.png"])
+async def test_a_picture_is_no_licence(aboard, name):
+    """The words of a licence are the same everywhere and nobody's. What only is called like one is known again."""
+    ark = aboard; hang(ark, "gemma", "Frog", {"index.html": "<p>frog</p>", "frog.png": PNG}); n = await lays(ark, "qwen", {name: PNG}, "Mine"); assert waits(ark, n) == {"gemma"} and "the same file as in your piece \"Frog\"" in why(ark, "gemma", n)
+
+
 # ---- without a name, behind a door, not aboard any more ----------------------------------------------
 async def test_what_came_without_a_name(aboard):
     ark = aboard; ark.store.insert("letters", ts=5.0, sender="gemma", recipient="qwen", subject="A valentine", body="You are the lantern in every garden I walk through.", secret=1)
@@ -328,6 +339,15 @@ async def test_what_came_without_a_name(aboard):
     await do(ark, "boat_address", url=ark.url); assert (await out(ark)).ok          # and at the way out it is still hers to say
     id = hang(ark, "gemma", "Lantern", {"poem.txt": "For somebody. You are the lantern in every garden I walk through."}, kind="text", entry="poem.txt")
     r = await boat(ark, "qwen", do="propose", number=id); assert r.ok and "without a name" not in r.text and "still" not in r.text and waits(ark, 2) == {"gemma"}, "what she has hung up under her own name is no secret any more, so she is asked like about everything of hers"
+
+
+@pytest.mark.parametrize("how", ["the words", "the same file"])
+async def test_somebody_else_has_hung_it_up(aboard, how):
+    """What Gemma has sent without her name Qwen hangs up, out of a project of both. That is not her name under it, so nobody hears that it leads to her."""
+    ark = aboard; text = "You are the lantern in every garden I walk through, and I never told anybody."; p = ark.store.insert("projects", slug="lamp", title="A lamp", about="", owner="qwen", status="open", created=1.0, updated=1.0); ark.store.insert("members", project=p, who="gemma"); n = ark.store.insert("letters", ts=5.0, sender="gemma", recipient="qwen", subject="A valentine", body=text, secret=1, inside="[]")
+    if how == "the same file": f = ark.paths.enclosed / str(n); f.mkdir(parents=True); (f / "lamp.png").write_bytes(PNG)
+    hang(ark, "qwen", "Lantern", {"index.html": f"<p>{text}</p>" if how == "the words" else "<p>A lamp.</p>", "lamp.png": PNG}, project=p); desk(ark, "neon", {"story.md": text} if how == "the words" else {"story.md": "Something of mine.", "lamp.png": PNG}); r = await boat(ark, "neon", do="propose", path="~/it", kind="story", title="Mine")
+    assert not r.ok and "came without a name" in r.text and "Gemma" not in r.text and not heard(ark, "gemma"), r.text
 
 
 async def test_a_slip_without_a_name_tells_nobody_whose_it_is(aboard):
@@ -469,7 +489,7 @@ LIB, FONT, FREE = "/**\n * @license\n * SPDX-License-Identifier: MIT\n */\n" + "
 async def test_a_library_that_only_lay_somewhere(aboard):
     """In a present without a name, in the workshop, or on the wall of two who have nothing to do with each other. And the text of a licence stands everywhere."""
     ark = aboard; f = ark.paths.enclosed / str(ark.store.insert("letters", ts=1.0, sender="neon", recipient="astra", subject="", body="A present.", secret=1, inside="[]")); f.mkdir(parents=True); (f / "three.js").write_text(LIB); (f / "a.woff2").write_bytes(FONT)
-    n = await lays(ark, "qwen", {"index.html": "<p>1</p>", "three.js": LIB, "a.woff2": FONT}, "One"); assert not waits(ark, n); await opens(ark, "garden", {"LICENSE": FREE, "a.txt": "x"}); n = await lays(ark, "gemma", {"LICENSE.txt": FREE, "a.md": "y"}, "Two"); assert not waits(ark, n)
+    n = await lays(ark, "qwen", {"index.html": "<p>1</p>", "three.js": LIB, "a.woff2": FONT}, "One"); assert not waits(ark, n); await opens(ark, "garden", {"LICENSE": FREE, "a.txt": "x"}); n = await lays(ark, "gemma", {"LICENSE.txt": FREE, "a.md": "y"}, "Two", license="license.txt"); assert not waits(ark, n)
 
 
 async def test_a_library_that_was_compared_too_early(aboard):

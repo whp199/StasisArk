@@ -1,7 +1,10 @@
 """What is hers: clothes and rooms of her own making, her eyes, her card, what she wants."""
 
+import contextlib
 import json
 import re
+import sqlite3
+import time
 
 import pytest
 
@@ -114,6 +117,54 @@ async def test_what_she_wants_is_there_in_the_morning(tmp_path, monkeypatch):
         assert "not one of yours" in (await call(ark, g, "want", number=1, let_go=True)).text
         assert "learn to draw hands" in (await call(ark, c, "myself")).text
         assert (await call(ark, c, "want", number=1, done="they have five fingers now")).ok and "hands" not in memory.waking_page(ark, c)
+
+
+async def test_what_is_over_becomes_history(tmp_path, monkeypatch):
+    """It keeps its words, its day and its number. Only the page she wakes up with leaves it out, until she brings it back."""
+    async with ship(tmp_path, monkeypatch) as ark:
+        await awake(ark, "claude", "gemma"); c, st = ark.seats["claude"], ark.store; page, today = lambda: memory.waking_page(ark, c), time.strftime("%-d %B %Y"); keep = lambda **a: call(ark, c, "remember", **a); shown = lambda: call(ark, c, "myself", part="memories")
+        assert (await keep(text="On Friday we sail paper boats.", about="gemma")).text == "Kept. It is memory 1." and (await keep(text="The kettle wants a new lid.", sure=False)).ok and (await keep(text="Moss grows on the north side.")).ok
+        await call(ark, c, "promise", text="bring the kettle back", to="gemma"); await call(ark, c, "set_alarm", minutes=50, why="the kettle"); await call(ark, c, "want", text="mend a kettle"); await call(ark, c, "diary", line="Kettle day", page="It whistles.")
+        before, rows, alarm = page(), st.rows("select * from memories"), dict(c.alarm); assert "- 1. Gemma-chan: On Friday we sail paper boats." in before and "- 2. The kettle wants a new lid. (you were not sure)\n" in before and "2 of them" not in (await call(ark, c, "myself")).text
+        for n in (1, 2): r = await keep(history=n); assert r.ok and r.text.startswith(f"Memory {n} is history now.") and f"restore: {n}" in r.text
+        now = page(); assert "paper boats" not in now and "new lid" not in now and "- 3. Moss grows" in now and "around" not in now and all(x in now for x in ("to Gemma-chan: bring the kettle back", "mend a kettle", "Kettle day", "It whistles.")) and c.alarm == alarm, "a promise, a wish, a page and an alarm are something else"
+        assert f"- memory 1, noted just now, history since {today}: On Friday we sail paper boats." in (await call(ark, c, "recall", what="boats")).text and f"- memory 2, noted just now, history since {today}: The kettle wants a new lid. (not sure)" in (await call(ark, c, "recall", what="kettle")).text
+        assert (await shown()).text.split("\n") == ["3. just now: Moss grows on the north side.", f"2. just now, history since {today}: The kettle wants a new lid. (you were not sure)", f"1. just now, about Gemma-chan, history since {today}: On Friday we sail paper boats."] and "3 memories, 2 of them history." in (await call(ark, c, "myself")).text
+        st.update("memories", 1, history=time.mktime((2026, 3, 1, 12, 0, 0, 0, 0, -1))); r = await keep(history=1); assert r.ok and "has been history since 1 March 2026" in r.text and "history since 1 March 2026: On Friday" in (await shown()).text, "the first day stays"
+        for n in (1, 2): assert "back among the others" in (await keep(restore=n)).text
+        assert page() == before and st.rows("select * from memories") == rows; r = await keep(restore=1); assert r.ok and "is not history" in r.text and st.rows("select * from memories") == rows
+
+
+async def test_a_new_word_for_an_old_one(tmp_path, monkeypatch):
+    async with ship(tmp_path, monkeypatch) as ark:
+        await awake(ark, "claude", "gemma"); c, g, st = ark.seats["claude"], ark.seats["gemma"], ark.store; keep = lambda s, **a: call(ark, s, "remember", **a)
+        await keep(c, text="The pond is frozen."); await keep(g, text="Gemma's own."); rows = st.rows("select * from memories")
+        r = await keep(c, text="The pond has thawed.", history=99); assert not r.ok and "no memory 99 among yours" in r.text and "part: memories" in r.text and st.rows("select * from memories") == rows, "nothing is half done"
+        assert (hers := await keep(c, history=2)).text == r.text.replace("99", "2") and (await keep(c, restore=2)).text == hers.text and st.rows("select * from memories") == rows, "nobody learns by asking what number a sister's has"
+        assert not (await keep(c, history=1, restore=1)).ok and not (await keep(c)).ok and not (await keep(c, text=" ", history=0, restore="", about="", sure=False)).ok and not (await keep(c, history=-1)).ok and st.rows("select * from memories") == rows
+        r = await keep(c, text="The pond has thawed.", history="#1", restore=0); assert r.text.startswith("Kept. It is memory 3. Memory 1 is history now.") and "- 3. The pond has thawed." in (page := memory.waking_page(ark, c)) and "frozen" not in page
+        assert (await keep(c, text="null", history=0, restore=1)).text == "Memory 1 is back among the others, as if it had never been away." and len(st.rows("select * from memories")) == 3, "a small mind fills in every field there is"
+        assert "Memory 1 is history now." in (r := await keep(c, text="word " * 400, history=1)).text and "1200 letters" in r.text
+
+
+async def test_history_outlasts_the_ship(tmp_path, monkeypatch):
+    async with ship(tmp_path, monkeypatch, only=("claude",)) as ark:
+        await awake(ark, "claude"); c = ark.seats["claude"]; [await call(ark, c, "remember", text=t) for t in ("The heron comes at six.", "The heron has flown south.")]; assert (await call(ark, c, "remember", history=1)).ok
+    async with ship(tmp_path, monkeypatch, only=("claude",)) as ark: assert "at six" not in (page := memory.waking_page(ark, ark.seats["claude"])) and "flown south" in page
+    with contextlib.closing(sqlite3.connect(tmp_path / "data" / "ark.db")) as db: db.execute("alter table memories drop column history")          # a ship from before there was such a thing
+    async with ship(tmp_path, monkeypatch, only=("claude",)) as ark:
+        await awake(ark, "claude"); c = ark.seats["claude"]; assert "- 1. The heron comes at six." in memory.waking_page(ark, c) and (await call(ark, c, "remember", history=1)).ok and "at six" not in memory.waking_page(ark, c)
+
+
+async def test_all_her_memories_can_be_leafed_through(tmp_path, monkeypatch):
+    """What has long been history is among the oldest, and a list that is cut in the middle would hide it."""
+    async with ship(tmp_path, monkeypatch, only=("claude",)) as ark:
+        await awake(ark, "claude"); c, st = ark.seats["claude"], ark.store; [st.remember("claude", f"Number {i} of many. " + "ü" * 300) for i in range(1, 501)]; st.update("memories", 1, history=time.time()); seen, before = [], None
+        while True:
+            r = await call(ark, c, "myself", part="memories", before=before); assert r.ok and "left out" not in r.text and len(r.text.encode()) <= c.hears; seen += [int(n) for n in re.findall(r"^(\d+)\. ", r.text, re.M)]
+            if not (more := re.search(r"\((\d+|One) older ones?: `myself` with part: memories, before: (\d+)\.\)$", r.text)): break
+            before = int(more[2]); assert before == seen[-1] and more[1] in (str(before - 1), "One")
+        assert seen == [*range(500, 0, -1)] and "1. just now, history since" in r.text and "none before that" in (await call(ark, c, "myself", part="memories", before=1)).text
 
 
 async def test_what_a_card_offers_can_be_done_where_she_is(tmp_path, monkeypatch):

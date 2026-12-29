@@ -148,12 +148,12 @@ def waking_page(ark, seat) -> str:
     here = [s.id for s in ark.seats.values() if s is not seat and s.up] + ["captain"]
     known = []
     for who in here:
-        for m in st.rows("select text from memories where who=? and about=? and gone is null order by id desc limit 3", seat.id, who):
-            known.append(f"- {ark.name_of(who)}: {m['text']}")
+        for m in st.rows("select id, text from memories where who=? and about=? and gone is null and history is null order by id desc limit 3", seat.id, who):
+            known.append(f"- {m['id']}. {ark.name_of(who)}: {m['text']}")
     if known: out.append("What you noted about the people who are around:\n" + "\n".join(known[:14]))
-    rest = st.rows("select about, text, source, sure from memories where who=? and gone is null order by id desc limit 40", seat.id)
+    rest = st.rows("select id, about, text, source, sure from memories where who=? and gone is null and history is null order by id desc limit 40", seat.id)
     rest = [m for m in rest if m["about"] not in here][:8]
-    if rest: out.append("Other things you wanted to keep:\n" + "\n".join(f"- {m['text']}" + ("" if m["sure"] else " (you were not sure)") + (f" (you heard it from {m['source']})" if m["source"] not in ("seen", "made", "") else "") for m in rest))
+    if rest: out.append("Other things you wanted to keep:\n" + "\n".join(f"- {m['id']}. {m['text']}" + ("" if m["sure"] else " (you were not sure)") + (f" (you heard it from {m['source']})" if m["source"] not in ("seen", "made", "") else "") for m in rest))
     if promises := st.rows("select *, count(*) over () n from promises where who=? and done is null order by id desc limit 6", seat.id):
         out.append((f"The last 6 of {n} promises you have not crossed off (`promise` shows all, and crosses one off by its number):\n" if (n := promises[0]["n"]) > 6 else "Promises you made:\n") + "\n".join(f"- {p['id']}. to {ark.name_of(p['to_whom'])}: {p['text']}" + (f" (by {p['due']})" if p["due"] else "") for p in promises))
     mine = st.rows("select p.* from projects p join members m on m.project=p.id where m.who=? and p.status in ('open','paused') order by p.updated desc limit 5", seat.id)
@@ -204,6 +204,11 @@ def remember(ark, seat, text: str, about: str = "", source: str = "seen", sure: 
     return id
 
 
+def since(m: dict) -> str:
+    """What she has put away says so wherever she meets it again, and since when."""
+    return f"history since {time.strftime('%-d %B %Y', words.local(m['history']))}" if m["history"] else ""
+
+
 def _heard(ark, e, most: int | None = None) -> str:
     text = str(e.data.get("text") or e.data.get("title") or ""); cut = most and len(text) > most
     return f"- {time.strftime('%-d %b %H:%M', time.localtime(e.ts))}, {ark.name_of(e.who)}: \"{words.quoted(text[:most] if cut else text)}{'…' if cut else ''}\"" + (f" (there is more: line {e.id})" if cut else "")
@@ -220,7 +225,7 @@ def recall(ark, seat, query: str) -> str:
     out = []
     for r in ark.store.recall(seat.id, query):
         if r["kind"] == "diary": out.append(f"- diary, {r['day']}: {r['summary']}")
-        else: out.append(f"- noted {words.ago(r['ts'])}: {r['text']}" + ("" if r["sure"] else " (not sure)"))
+        else: out.append(", ".join(filter(None, (f"- memory {r['id']}", f"noted {words.ago(r['ts'])}", since(r)))) + f": {r['text']}" + ("" if r["sure"] else " (not sure)"))
     heard = []
     for e in ark.store.search_lines(query, 40):
         if len(heard) >= 8: break

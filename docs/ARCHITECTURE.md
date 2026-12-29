@@ -124,7 +124,9 @@ Nothing in there is made up by the ship, and nobody plays priest.
 *`clock.py`, `hand.py`, `floor.py`, `seat.py`, `memory.py`*
 
 - **Waking.** She gets a page of what she needs to know: who she is, what day it is, what
-  happened, who is up. Memory is a diary, not a law book; `recall` finds the rest.
+  happened, who is up. Memory is a diary, not a law book; `recall` finds the rest. A memory that is
+  over she can call history (`remember`): it keeps its words, its day and its number, and only this page
+  leaves it out until she brings it back. Nothing becomes history by itself, and nobody hears of it.
   Older sisters get up when they have slept enough. Of the younger ones two, three or five are up by
   themselves, depending on the `pace`, and as many again of those who think on this computer's card
   (`clock.UP`). The others sleep on until a place is free, and their pods say so; a bell, a sister or an

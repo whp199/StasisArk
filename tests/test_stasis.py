@@ -71,6 +71,14 @@ def test_nothing_new_is_nothing_kept(ship):
     asked = ship.keep("just so", "captain"); assert asked and set(asked.parts.values()) - {asked.parts.pop("ship")} == {first.name, second.name}      # the captain asked, so there is one, and only the ship's memory is copied for it
 
 
+def test_what_became_history_is_in_the_next_copy(ship):
+    """It changes no number of memories, and nothing is told of it, so the ship has to look for it. Also in a memory from before there was such a thing: that is kept before the ship opens it."""
+    st = Store(ship.paths.db); n = st.remember("gemma", "a pond"); st.db.execute("alter table memories drop column history"); st.close(); old = ship.keep(); assert "ship" in old.parts and ship.keep() is None
+    Store(ship.paths.db).close(); ship.keep(); st = Store(ship.paths.db); st.update("memories", n, history=5.0); st.close(); m = ship.keep(); assert m.parts["ship"] == m.name and ship.keep() is None
+    st = Store(ship.paths.db); st.update("memories", n, history=None); st.close(); assert ship.keep().parts["ship"] != m.name
+    ship.back(m.name, "ship"); st = Store(ship.paths.db); assert st.row("select text, history from memories") == {"text": "a pond", "history": 5.0}; st.close()
+
+
 def test_the_beginning_of_a_moment_and_its_rest(ship):
     m = ship.keep(parts=["ship", "program"]); whole = ship.keep(into=m)
     assert whole.name == m.name and set(whole.parts) == {"ship", "program", "shared", "home/gemma", "home/qwen"} and len(ship.moments()) == 1

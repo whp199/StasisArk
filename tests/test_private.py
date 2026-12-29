@@ -30,7 +30,7 @@ def ears(ark, her) -> str:
     return "\n".join([*(m.heard if m else []), *(m.nudges if m else []), *s.news, *(r["text"] for r in s.recent)])
 
 
-ALONE = [("tool", "diary", {"line": "DIARYLINE", "page": "DIARYPAGE about Astra"}), ("tool", "write_letter", {"to": "claude", "subject": "SUBJECT", "body": "LETTER: do not tell Astra."}), ("tool", "remember", {"text": "NOTE about Astra"}),
+ALONE = [("tool", "diary", {"line": "DIARYLINE", "page": "DIARYPAGE about Astra"}), ("tool", "write_letter", {"to": "claude", "subject": "SUBJECT", "body": "LETTER: do not tell Astra."}), ("tool", "remember", {"text": "NOTE about Astra"}), ("tool", "remember", {"text": "NOTE, once more", "history": 1}),
          ("tool", "want", {"text": "WISH to be alone"}), ("tool", "promise", {"text": "PROMISE", "to": "claude"}), ("tool", "write_file", {"path": "~/song.txt", "text": "ONSCREEN la la"}), "…"]
 SECRETS = ("DIARYLINE", "DIARYPAGE", "SUBJECT", "LETTER", "NOTE", "WISH", "PROMISE")
 
@@ -57,6 +57,19 @@ async def test_a_helper_sees_her_computer_and_not_her_diary(tmp_path, monkeypatc
         assert "song.txt" in saw and not any(s in saw for s in SECRETS), "nor does whoever may look"
         await ark.clock.lights_out(g, 9999); await ark.clock.wake(g); assert await until(lambda: g.up and not g.busy)
         ark.doors.turn(g, "astra", hands=True, how="help"); assert "song.txt" not in (await call(ark, "astra", "sit_with", who="gemma")).text, "yesterday is over"
+
+
+async def test_what_she_calls_history_is_nobodys_business(tmp_path, monkeypatch, caplog):
+    """Whoever looks over her shoulder sees that she thinks of something, as always, and not that something is over for her."""
+    async with ship(tmp_path, monkeypatch, chatter=0) as ark:
+        caplog.set_level("DEBUG"); await awake(ark, "gemma", "astra"); g = ark.seats["gemma"]; ark.captain.aboard, ark.captain.room = True, "lounge"; await call(ark, "gemma", "show_screen", to="everybody"); ark.doors.turn(g, "astra", hands=True, how="help"); seen = []; ark.bus.listen(seen.append)
+        async def does(ok=True, **a):
+            seen.clear(); last, heard = ark.store.last_id(), ears(ark, "astra"); await lives(ark, "gemma", ("tool", "remember", a), "…"); assert g.recent[-1]["ok"] is ok
+            assert ark.store.last_id() == last and ears(ark, "astra") == heard; saw = (await call(ark, "astra", "sit_with", who="gemma")).text; assert not re.search(r"NOTE|history|remember|memory \d", saw), saw
+            return [(e.type, e.room, {k: v for k, v in e.data.items() if k != "id"}) for e in seen if e.who == "gemma"]
+        kept = await does(text="NOTE about the pond"); assert any(t == "tool" for t, _, _ in kept) and "NOTE" not in str(kept)
+        assert await does(history=1) == await does(history=1) == await does(restore=1) == kept; failed = await does(ok=False, history=99); assert "99" not in str(failed) and len(failed) == len(kept)
+        assert not re.search(r"NOTE|\bhistory\b", caplog.text)
 
 
 async def test_the_keyboard_does_not_open_the_diary(tmp_path, monkeypatch):

@@ -359,7 +359,7 @@ class Stasis:
         """What it looks like, and how many files it has."""
         if part == "ship":                                                                  # nothing about the suggestion box: its number, hour by hour, would tell when a slip without a name came. So what the captain asks for, and what was before going back, is copied in any case
             if not self.paths.db.is_file(): raise FileNotFoundError
-            with self._book() as db: return "|".join(str(db.execute(q).fetchone()[0]) for q in ("select coalesce(max(id),0) from events", *(f"select {'coalesce(max(touched),0)' if t == 'albums' else 'count(*)'} from {t}" for t, in db.execute("select name from sqlite_master where type='table' and name in ('letters','memories','diary','wants','made','works','photos','albums','days') order by name").fetchall()))), 0
+            with self._book() as db: return "|".join(str(db.execute(q).fetchone()[0]) for q in ("select coalesce(max(id),0) from events", *(f"select {'coalesce(max(touched),0)' if t == 'albums' else "count(*)||' '||total(history)" if 'history' in made else 'count(*)'} from {t}" for t, made in db.execute("select name, sql from sqlite_master where type='table' and name in ('letters','memories','diary','wants','made','works','photos','albums','days') order by name").fetchall()))), 0          # which memories are history changes no count and is told to nobody. Before the first start after an update the column is not there yet
         folders, top = self._sources(part); w = self._walk(part, top)
         word = "".join(w.mark(f) for f in folders if f.is_dir())
         if w.files > MANY and w.skip is CACHES: w = _Walk(REGROWS, 0, top, w.tags); word = "".join(w.mark(f) for f in folders if f.is_dir())

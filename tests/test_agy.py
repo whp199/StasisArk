@@ -211,6 +211,12 @@ async def test_mcp_image_delivery_is_opt_in_per_harness(ark):
     res = await mcp.answer(ark, seat, {"id": 2, "method": "tools/call", "params": {"name": "look_at", "arguments": {"path": "~/a.png"}}})
     assert [c["type"] for c in res["result"]["content"]] == ["text"] and seen == [("look_at", [Image(big, "image/png")])]
 
+    class Broken(Harness):
+        async def show_images(self, tool, images): raise RuntimeError("boom")
+    seat.mind = Broken()
+    res = await mcp.answer(ark, seat, {"id": 3, "method": "tools/call", "params": {"name": "look_at", "arguments": {"path": "~/a.png"}}})
+    assert [c["type"] for c in res["result"]["content"]] == ["text", "image"]
+
 
 async def test_acp_prompt_wait_tracks_older_prompts_and_cleanup():
     """wait=True resolves only once every older prompt is answered, cleans up on cancel/send error, and unblocks on death."""
@@ -255,6 +261,36 @@ async def test_acp_prompt_wait_tracks_older_prompts_and_cleanup():
     for w in acp._waiting.values():
         if not w.done(): w.set_exception(Gone("crashed"))
     with pytest.raises(Gone): await asyncio.wait_for(task, 1)
+
+
+async def test_show_images_keeps_slipped_in_sync_on_cancel(ark):
+    """Cancellation during send() rolls back _slipped and prompts; cancellation during wait keeps both."""
+    mind = Antigravity(ark, ark.seats["neon"], Mind("agy", "gemini-4-hydrogen-low"))
+    mind._listening, mind.session = True, "s1"
+    acp = Acp.__new__(Acp)
+    acp.inbox, acp._ids, acp._waiting, acp.prompts = asyncio.Queue(), iter(range(2, 20)), {}, {1}
+    mind.child = acp
+    big = [Image(_noisy_png(160, 120), "image/png")]
+
+    # Cancel while blocked in send(): both prompts and _slipped roll back
+    async def hang_send(msg): await asyncio.sleep(60)
+    acp.send = hang_send
+    task = asyncio.create_task(mind.show_images("look_at", big))
+    await asyncio.sleep(0)
+    assert acp.prompts == {1, 2} and mind._slipped == 1
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError): await task
+    assert acp.prompts == {1} and mind._slipped == 0 and not acp._waiting
+
+    # Cancel after send() succeeds (while waiting for older prompt ack): both stay incremented
+    async def ok_send(msg): pass
+    acp.send = ok_send
+    task = asyncio.create_task(mind.show_images("look_at", big))
+    await asyncio.sleep(0)
+    assert acp.prompts == {1, 3} and mind._slipped == 1 and ("taken", 3) in acp._waiting
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError): await task
+    assert acp.prompts == {1, 3} and mind._slipped == 1 and ("taken", 3) not in acp._waiting
 
 
 # ---- for real ----

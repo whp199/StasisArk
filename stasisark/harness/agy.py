@@ -15,7 +15,7 @@ import os
 import re
 import time
 from datetime import datetime
-from typing import Any, Iterator, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 from ..reason import reason
 from .base import Allowance, Delta, Done, HarnessError, Image, Step
@@ -77,13 +77,16 @@ class Acp(Rpc):
         super().__init__(*args)
         self.prompts: set[int] = set()
 
-    async def prompt(self, session: str, content: list[dict[str, Any]], *, wait: bool = False) -> None:
+    async def prompt(self, session: str, content: list[dict[str, Any]], *, wait: bool = False, on_unsent: Callable[[], None] | None = None) -> None:
         id = next(self._ids)
         waiting = self._waiting.setdefault(("taken", id), asyncio.get_running_loop().create_future()) if wait and self.prompts else None
         self.prompts.add(id)
         try:
             try: await self.send({"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": {"sessionId": session, "prompt": content}})
-            except BaseException: self.prompts.discard(id); raise
+            except BaseException:
+                self.prompts.discard(id)
+                if on_unsent: on_unsent()
+                raise
             if waiting:
                 try: await asyncio.wait_for(waiting, 5)
                 except TimeoutError: pass
@@ -182,12 +185,14 @@ class Antigravity(InCell):
         await self.child.prompt(self.session, blocks(text, images))
         self._listening, self._unkept = True, ""
 
+    def _unslip(self) -> None: self._slipped -= 1
+
     async def nudge(self, text: str, images: Sequence[Image] = ()) -> bool:
         """A second prompt joins the first as soon as the sentence or tool she is in has ended."""
         if not self._listening or self._stopped or not self.child.prompts: return False
         self._slipped += 1
-        try: await self.child.prompt(self.session, blocks(text, images))
-        except Gone: self._slipped -= 1; return False
+        try: await self.child.prompt(self.session, blocks(text, images), on_unsent=self._unslip)
+        except Gone: return False
         return True
 
     async def show_images(self, tool: str, images: Sequence[Image]) -> bool:
@@ -198,8 +203,8 @@ class Antigravity(InCell):
         if not self._listening or self._stopped or not (self.child and self.child.prompts): return False
         note = f"(The picture from `{tool}`.)" if len(images) == 1 else f"({len(images)} pictures from `{tool}`.)"
         self._slipped += 1
-        try: await self.child.prompt(self.session, blocks(note, images), wait=True)
-        except Gone: self._slipped -= 1; return False
+        try: await self.child.prompt(self.session, blocks(note, images), wait=True, on_unsent=self._unslip)
+        except Gone: return False
         return True
 
     @property

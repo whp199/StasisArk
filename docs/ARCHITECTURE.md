@@ -414,6 +414,15 @@ work, asks before it loads (`reactor = "ask"`), and gives the card back at a pre
 knows how to talk to LM Studio, Basalt, llama-server, Ollama and OpenRouter, and says in one
 sentence what is wrong when something is.
 
+GPU compute jobs (`compute.py`, `gpu_run`) run on the local card through `reactor.compute_shift`,
+on Google Colab cloud GPUs (`colab`), or on configured SSH/RunPod targets. Every job runs in a
+managed background task and hands off cleanly after ~110 seconds (safely under 3-minute MCP tool
+timeouts such as `agy`), keeping live output and final files ready for `gpu_run(do="check")`,
+sending a quiet completion notice if the girl has moved on, and shielding Colab runtime teardown
+against cancellation so remote GPUs are never left burning. `gpu_run(do="stop")` cancels a girl's
+own active job (releasing its runtime) or clears an orphaned ship Colab session when no sister has
+an active Colab job in flight.
+
 ## Events
 
 The one stream that everything reads. Stored in order; the page is a pure function of

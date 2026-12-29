@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import glob as globmod
+import json
 import logging
 import os
 import re
@@ -34,7 +36,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from . import boxd, memory
+from . import boxd, memory, words
 from .box import ETC, _bus, _paper, _why_not, cuda_dirs as _cuda_dirs, elsewhere, has, limits, nvidia_devices as _nvidia_devices, plain
 from .browser import ComputerError
 from .harbour import slug
@@ -43,6 +45,7 @@ from .reactor import ReactorBusy
 log = logging.getLogger("ark.compute")
 
 APPROVE_WAIT = 300                      # seconds to wait for a captain approval click when mode = "ask"
+WAIT_SLICE = 110.0                      # max seconds one `gpu_run` / `check` call waits before handing off to background (safely below 180s MCP timeouts)
 MAX_OUTPUT = 60_000                     # bytes kept from a compute job's stdout/stderr
 MAX_UPLOAD = 256 << 20                  # bytes max for a synced project or cradle tarball uploaded to Colab
 MAX_DOWNLOAD = 1024 << 20               # default bytes max extracted back from Colab (overridable via `colab_download_mb`)
@@ -112,6 +115,126 @@ class PendingJob:
     decision: asyncio.Future = field(default_factory=lambda: asyncio.get_running_loop().create_future())
 
 
+@dataclass(slots=True)
+class GpuJob:
+    id: int
+    who: str
+    seat: Any
+    where: str
+    kind: str                           # local | colab | ssh
+    label: str
+    command: str
+    minutes: int
+    hers: bool = False
+    started: float = field(default_factory=time.monotonic)
+    finished: float | None = None
+    status: str = "running"             # running | done | error | stopped
+    phase: str = "starting"
+    cap: _Cap = field(default_factory=lambda: _Cap(MAX_OUTPUT))
+    result: str = ""
+    error: str = ""
+    collected: bool = False
+    detached: bool = False
+    notified: bool = False
+    waiters: int = 0
+    colab_session: str = ""
+    colab_endpoint: str = ""
+    colab_auth: str = "oauth2"
+    task: asyncio.Task | None = None
+
+    @property
+    def elapsed(self) -> float:
+        return (self.finished if self.finished is not None else time.monotonic()) - self.started
+
+    def tail(self, chars: int = 1800) -> str:
+        raw = self.cap.bytes()
+        if not raw: return ""
+        text = plain(raw).strip()
+        return text if len(text) <= chars else "…" + text[-chars:]
+
+
+_CURRENT_JOB: contextvars.ContextVar[GpuJob | None] = contextvars.ContextVar("_CURRENT_JOB", default=None)
+COLAB_HISTORY_DIR: Path | None = None   # optional test override for ~/.config/colab-cli/history
+
+
+def _fmt_duration(seconds: float) -> str:
+    s = max(0, int(round(seconds)))
+    if s < 60: return f"{s}s"
+    m, rem = divmod(s, 60)
+    return f"{m}m{rem:02d}s" if rem else f"{m}m"
+
+
+def _wait_budget(seat, began: float | None = None) -> float:
+    """Safe synchronous wait slice that stays well under the harness's MCP tool timeout (e.g. agy's 180s)."""
+    waits = float(getattr(seat, "waits", None) or 900)
+    spent = (time.monotonic() - began) if began is not None else 0.0
+    cap = max(1.0, waits - 35.0 - spent)
+    return min(float(WAIT_SLICE), cap)
+
+
+def _colab_history_dir() -> Path:
+    return COLAB_HISTORY_DIR if COLAB_HISTORY_DIR is not None else Path.home() / ".config" / "colab-cli" / "history"
+
+
+def _ark_history_endpoints() -> set[str]:
+    """Read Colab endpoints created by StasisArk from google-colab-cli's `ark-*.jsonl` history logs."""
+    hdir = _colab_history_dir()
+    if not hdir.is_dir():
+        return set()
+    found: set[str] = set()
+    with contextlib.suppress(OSError):
+        for p in hdir.glob("ark-*.jsonl"):
+            if p.is_symlink() or not p.is_file():
+                continue
+            with contextlib.suppress(OSError):
+                for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if not line.strip():
+                        continue
+                    with contextlib.suppress(ValueError):
+                        ev = json.loads(line)
+                        ep = ev.get("endpoint") if isinstance(ev, dict) and ev.get("event_type") == "session_created" else None
+                        if isinstance(ep, str) and ep.strip():
+                            found.add(ep.strip())
+    return found
+
+
+def _read_colab_endpoint(cfg_file: Path, session: str) -> str:
+    """Read the server endpoint assigned to `session` from an isolated `colab` sessions.json file."""
+    try:
+        data = json.loads(cfg_file.read_text(encoding="utf-8"))
+        entry = data.get(session) if isinstance(data, dict) else None
+        if isinstance(entry, dict) and isinstance(entry.get("endpoint"), str):
+            return entry["endpoint"].strip()
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def _session_in_config(cfg_file: Path, session: str) -> bool:
+    try:
+        data = json.loads(cfg_file.read_text(encoding="utf-8"))
+        return isinstance(data, dict) and session in data
+    except (OSError, ValueError):
+        return False
+
+
+async def _shield_cleanup(coro) -> Any:
+    """Run a cleanup coroutine to completion even if the enclosing task receives repeated cancellations."""
+    task = asyncio.ensure_future(coro)
+    cancelled = False
+    while not task.done():
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            cancelled = True
+    exc = None if task.cancelled() else task.exception()
+    if cancelled:
+        raise asyncio.CancelledError
+    if exc is not None:
+        raise exc
+    return task.result() if not task.cancelled() else None
+
+
 def _find_colab() -> str | None:
     """Locate Google's `colab` CLI, including ~/.local/bin where `uv tool install` places it."""
     path = os.pathsep.join(filter(None, (os.environ.get("PATH", os.defpath), str(Path.home() / ".local" / "bin"))))
@@ -120,7 +243,7 @@ def _find_colab() -> str | None:
 
 def _colab_env() -> dict[str, str]:
     path = os.pathsep.join(filter(None, (os.environ.get("PATH", os.defpath), str(Path.home() / ".local" / "bin"))))
-    return {**os.environ, "PATH": path, "NO_COLOR": "1"}
+    return {**os.environ, "PATH": path, "NO_COLOR": "1", "PYTHONUNBUFFERED": "1"}
 
 
 def _parse_targets(raw: Any, cfg: Any = None) -> tuple[str, dict[str, RemoteTarget]]:
@@ -198,8 +321,11 @@ class Compute:
         self.ark = ark
         self._pending: dict[int, PendingJob] = {}
         self._next_id = 0
+        self._jobs: dict[int, GpuJob] = {}
+        self._next_job_id = 0
+        self._closing = False
         self._running: set[asyncio.subprocess.Process] = set()
-        self._active_colab: dict[str, tuple[str, list[str], str]] = {}
+        self._active_colab: dict[str, tuple[str, list[str], str, str, str]] = {}
         self._colab_usage_cache: tuple[float, str] = (0.0, "")
 
     def _colab_download_limit(self) -> int:
@@ -269,21 +395,143 @@ class Compute:
         return True
 
     async def close(self) -> None:
+        self._closing = True
         for p in list(self._pending.values()):
             if not p.decision.done(): p.decision.set_result(False)
         self._pending.clear()
-        for proc in list(self._running):
-            await _kill_proc(proc)
-        for session, (colab, base_args, _) in list(self._active_colab.items()):
-            await _colab_stop(colab, base_args, session)
-            self._active_colab.pop(session, None)
+        tasks = [j.task for j in self._jobs.values() if j.task and not j.task.done()]
+        for t in tasks:
+            t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if self._running:
+            procs = list(self._running)
+            await _shield_cleanup(asyncio.gather(*(_kill_proc(p) for p in procs), return_exceptions=True))
+        if self._active_colab:
+            entries = list(self._active_colab.items())
+            async def _stop_residual(session: str, entry: tuple[str, list[str], str, str, str]) -> None:
+                colab, base_args, auth, _, endpoint = entry
+                try:
+                    ok = await _colab_stop(colab, base_args, session, endpoint=endpoint, auth=auth)
+                    if ok and endpoint:
+                        self._forget_colab_endpoint(endpoint)
+                finally:
+                    self._active_colab.pop(session, None)
+            await _shield_cleanup(asyncio.gather(*(_stop_residual(s, e) for s, e in entries), return_exceptions=True))
 
-    def status_text(self, colab_bal: str = "") -> str:
-        """Human-readable summary of available GPU compute for a crew member."""
+    def _is_local_mind(self, seat) -> bool:
+        """True when the caller's own mind runs on this machine's local GPU."""
+        clock = getattr(self.ark, "clock", None)
+        if clock and callable(getattr(clock, "at_home", None)):
+            return bool(clock.at_home(seat))
+        mind = getattr(getattr(seat, "file", None), "mind", None)
+        endpoints = getattr(self.ark.config, "endpoints", None)
+        ep = endpoints.get(getattr(mind, "endpoint", None) or "") if mind and isinstance(endpoints, dict) else None
+        return bool(ep and ep.gpu)
+
+    def _colab_store_map(self) -> dict[str, dict[str, Any]]:
+        store = getattr(self.ark, "store", None)
+        if not store or not callable(getattr(store, "get", None)):
+            return {}
+        with contextlib.suppress(Exception):
+            val = store.get("colab:endpoints", {})
+            if isinstance(val, dict):
+                return dict(val)
+        return {}
+
+    def _remember_colab_endpoint(self, endpoint: str, session: str, who: str) -> None:
+        if not endpoint:
+            return
+        store = getattr(self.ark, "store", None)
+        if not store or not callable(getattr(store, "set", None)):
+            return
+        with contextlib.suppress(Exception):
+            cur = self._colab_store_map()
+            cur[endpoint] = {"session": session, "who": who, "ts": time.time()}
+            if len(cur) > 200:
+                for old in sorted(cur, key=lambda k: cur[k].get("ts", 0))[:-200]:
+                    cur.pop(old, None)
+            store.set("colab:endpoints", cur)
+
+    def _forget_colab_endpoint(self, endpoint: str) -> None:
+        if not endpoint:
+            return
+        store = getattr(self.ark, "store", None)
+        if not store or not callable(getattr(store, "set", None)):
+            return
+        with contextlib.suppress(Exception):
+            cur = self._colab_store_map()
+            if cur.pop(endpoint, None) is not None:
+                store.set("colab:endpoints", cur)
+
+    def _prune_colab_store(self, keep_endpoints: set[str]) -> None:
+        store = getattr(self.ark, "store", None)
+        if not store or not callable(getattr(store, "set", None)):
+            return
+        with contextlib.suppress(Exception):
+            cur = self._colab_store_map()
+            fresh = {ep: meta for ep, meta in cur.items() if ep in keep_endpoints}
+            if len(fresh) != len(cur):
+                store.set("colab:endpoints", fresh)
+
+    def _seat_jobs(self, who: str) -> list[GpuJob]:
+        """Active running jobs first, then uncollected finished jobs (newest first)."""
+        running = sorted((j for j in self._jobs.values() if j.who == who and j.status == "running"), key=lambda j: -j.id)
+        waiting = sorted((j for j in self._jobs.values() if j.who == who and j.status != "running" and not j.collected), key=lambda j: -j.id)
+        return [*running, *waiting]
+
+    def _running_for(self, who: str, where: str = "") -> GpuJob | None:
+        for j in sorted(self._jobs.values(), key=lambda x: -x.id):
+            if j.who == who and j.status == "running" and (not where or j.where == where):
+                return j
+        return None
+
+    def _find_job(self, who: str, *, where: str = "", job_id: int | None = None) -> GpuJob | None:
+        if job_id is not None:
+            j = self._jobs.get(job_id)
+            return j if j and j.who == who else None
+        where = (where or "").strip()
+        for j in self._seat_jobs(who):
+            if not where or j.where == where:
+                return j
+        return None
+
+    def _other_colab_active(self, who: str) -> bool:
+        if any(j.who != who and j.kind == "colab" and j.status == "running" for j in self._jobs.values()):
+            return True
+        return any(owner != who for _, _, _, owner, _ in self._active_colab.values())
+
+    def _prune_jobs(self) -> None:
+        collected = [jid for jid, j in sorted(self._jobs.items()) if j.status != "running" and j.collected]
+        for jid in collected[:-40]:
+            self._jobs.pop(jid, None)
+        uncollected = [jid for jid, j in sorted(self._jobs.items()) if j.status != "running" and not j.collected]
+        for jid in uncollected[:-100]:
+            self._jobs.pop(jid, None)
+
+    def peek(self, seat, *, where: str = "", job_id: int | None = None) -> tuple[bool, str]:
+        """Return `(hers, shown_where)` for screen privacy before checking or stopping a job."""
+        j = self._find_job(seat.id, where=where, job_id=job_id)
+        if j: return j.hers, j.where
+        return False, (where or "").strip() or self.default_where()
+
+    def status_text(self, colab_bal: str = "", seat=None) -> str:
+        """Human-readable summary of available GPU compute (and the caller's tracked jobs) for a crew member."""
         mode = self.ark.config.get("gpu_compute", "auto")
         max_min = int(self.ark.config.get("gpu_job_minutes", 15))
         env_path, targets = self._spec()
         lines = []
+        if seat is not None and (mine := self._seat_jobs(seat.id)):
+            lines.append("Your GPU jobs:")
+            multi = len(mine) > 1
+            for j in mine:
+                ref = f", job={j.id}" if multi else ""
+                if j.status == "running":
+                    lines.append(f'- Job #{j.id} ({j.label}): running ({j.phase}, {_fmt_duration(j.elapsed)} / {j.minutes}m). Call `gpu_run(do="check"{ref})` to wait for results or `gpu_run(do="stop"{ref})` to cancel.')
+                elif j.status == "error":
+                    lines.append(f'- Job #{j.id} ({j.label}): failed after {_fmt_duration(j.elapsed)} (uncollected). Call `gpu_run(do="check"{ref})` to see what went wrong.')
+                else:
+                    lines.append(f'- Job #{j.id} ({j.label}): {j.status} in {_fmt_duration(j.elapsed)} (uncollected). Call `gpu_run(do="check"{ref})` to collect output and files.')
         r = self.ark.reactor.status if self.ark.reactor else {}
         card = f"{r.get('free_mb', 0) / 1024:.1f} GB free of {r.get('total_mb', 0) / 1024:.1f} GB" if r.get("total_mb") else "card status not visible"
         how = {"auto": "available when the reactor is started", "ask": "available with captain approval on the bridge", "off": "switched off on the bridge"}.get(mode, mode)
@@ -304,17 +552,25 @@ class Compute:
                     lines.append(f"- `{t.name}` ({t.kind}, e.g. RunPod): {t.about or t.host}. Pass `folder` or `cradle` to sync files out and pull results back.")
         else:
             lines.append("No cloud/external GPU targets (Google Colab or RunPod) are enabled yet. The captain can enable Google Colab on the bridge or configure a RunPod/SSH target in ark.toml.")
+        lines.append('Long jobs continue cleanly in the background if they take longer than ~2 minutes; use `gpu_run(do="check")` to wait and collect results or `gpu_run(do="stop")` to cancel (or clear an orphaned Colab session).')
         lines.append("Tip: pass `cradle` (and optional `state`) to mount a nursery cradle read-only at `/cradle` on local GPU, or sync it directly to Colab/RunPod.")
         return "\n".join(lines)
 
-    async def status_text_async(self) -> str:
+    async def status_text_async(self, seat=None) -> str:
         _, targets = self._spec()
         colab_t = next((t for t in targets.values() if t.kind == "colab"), None)
         bal = await self.colab_usage(colab_t.auth) if colab_t else ""
-        return self.status_text(bal)
+        return self.status_text(bal, seat=seat)
 
-    async def run(self, seat, command: str, *, where: str = "", minutes: int | None = None, folder: str = "", gpu: str = "", cradle: int | None = None, state: int | None = None) -> str:
-        """Run a GPU compute command on the local card, Google Colab, or a configured SSH/RunPod target."""
+    async def run(self, seat, command: str, *, where: str = "", minutes: int | None = None, folder: str = "", gpu: str = "", cradle: int | None = None, state: int | None = None, wait: bool = True) -> str:
+        """Run a GPU compute command on the local card, Google Colab, or a configured SSH/RunPod target.
+
+        Long-running jobs run in a managed background task and hand off cleanly before client MCP timeouts
+        so the remote runtime is never orphaned; call `check` to collect or `stop` to cancel.
+        """
+        if self._closing:
+            raise ComputerError("The ship is shutting down, so no new GPU jobs can start.")
+        began = time.monotonic()
         command = command.replace("\0", "").strip()
         if not command: raise ComputerError("Say what command to run.")
         if len(command.encode()) > 100_000: raise ComputerError("That command is too long. Write it to a script file first, then run the file.")
@@ -322,6 +578,13 @@ class Compute:
         env_path, targets = self._spec()
         where = (where or "").strip() or self.default_where()
 
+        if existing := self._running_for(seat.id, where):
+            raise ComputerError(
+                f"You already have GPU job #{existing.id} running on {existing.label} ({_fmt_duration(existing.elapsed)} elapsed, phase: {existing.phase}). "
+                f'Call `gpu_run(do="check", job={existing.id})` to wait for its results or `gpu_run(do="stop", job={existing.id})` to stop it first.'
+            )
+
+        sync_local = False
         if where == "local":
             max_min = max(1, int(self.ark.config.get("gpu_job_minutes", 15)))
             want_min = max(1, min(int(minutes or max_min), max_min))
@@ -329,28 +592,302 @@ class Compute:
             if mode == "off":
                 hint = f" Use `where: {next(iter(targets))}` instead." if targets else " Ask the captain if you would like to borrow the card."
                 raise ComputerError(f"Local GPU compute is switched off in the bridge settings.{hint}")
+            sync_local = self._is_local_mind(seat)
+            if sync_local and not wait:
+                raise ComputerError("Your own mind shares the local graphics card, so local GPU jobs cannot run in the background while you keep thinking. Omit `wait: false` (it will run to completion and reload your mind cleanly) or use Google Colab / another external target.")
             if mode == "ask": await self._ask_captain(seat, where, command, want_min)
-            if cradle_info: return await self._run_local(seat, command, want_min, env_path, cradle_dir=cradle_info[2])
-            return await self._run_local(seat, command, want_min, env_path)
+            kind, label = "local", "local GPU"
+            def runner():
+                if cradle_info: return self._run_local(seat, command, want_min, env_path, cradle_dir=cradle_info[2])
+                return self._run_local(seat, command, want_min, env_path)
+        else:
+            target = targets.get(where)
+            if not target:
+                known = ", ".join(["local", *targets])
+                raise ComputerError(f"There is no compute target called {where}. Available: {known}. Ask the captain to enable Google Colab on the bridge or configure a RunPod/SSH target.")
+            if target.kind == "colab":
+                max_min = max(1, int(self.ark.config.get("colab_job_minutes", 30)))
+                want_min = max(1, min(int(minutes or max_min), max_min))
+                accel_kind, accel_val = _select_colab_accel(target, gpu)
+                if target.ask:
+                    await self._ask_captain(seat, f"{where} ({accel_val or 'CPU'})", command, want_min)
+                kind, label = "colab", f"Google Colab {accel_val or 'CPU'}"
+                def runner():
+                    return self._run_colab(seat, target, command, want_min, folder, accel_kind, accel_val, cradle_info=cradle_info)
+            else:
+                max_min = 240
+                want_min = max(1, min(int(minutes or int(self.ark.config.get("gpu_job_minutes", 15))), max_min))
+                if target.ask or self.ark.config.get("gpu_compute") == "ask":
+                    await self._ask_captain(seat, where, command, want_min)
+                kind, label = "ssh", target.name
+                def runner():
+                    return self._run_ssh(seat, target, command, want_min, folder, cradle_info=cradle_info)
 
-        target = targets.get(where)
-        if not target:
-            known = ", ".join(["local", *targets])
-            raise ComputerError(f"There is no compute target called {where}. Available: {known}. Ask the captain to enable Google Colab on the bridge or configure a RunPod/SSH target.")
+        if self._closing:
+            raise ComputerError("The ship is shutting down, so no new GPU jobs can start.")
+        if existing := self._running_for(seat.id, where):
+            raise ComputerError(
+                f"You already have GPU job #{existing.id} running on {existing.label} ({_fmt_duration(existing.elapsed)} elapsed, phase: {existing.phase}). "
+                f'Call `gpu_run(do="check", job={existing.id})` to wait for its results or `gpu_run(do="stop", job={existing.id})` to stop it first.'
+            )
 
-        if target.kind == "colab":
-            max_min = max(1, int(self.ark.config.get("colab_job_minutes", 30)))
-            want_min = max(1, min(int(minutes or max_min), max_min))
-            accel_kind, accel_val = _select_colab_accel(target, gpu)
-            if target.ask:
-                await self._ask_captain(seat, f"{where} ({accel_val or 'CPU'})", command, want_min)
-            return await self._run_colab(seat, target, command, want_min, folder, accel_kind, accel_val, cradle_info=cradle_info)
+        self._next_job_id += 1
+        job = GpuJob(
+            id=self._next_job_id, who=seat.id, seat=seat, where=where, kind=kind, label=label,
+            command=command, minutes=want_min, hers=memory.hers(command, folder),
+        )
+        self._jobs[job.id] = job
+        job.task = asyncio.get_running_loop().create_task(self._drive_job(job, runner), name=f"gpu:{seat.id}:{job.id}")
 
-        max_min = 240
-        want_min = max(1, min(int(minutes or int(self.ark.config.get("gpu_job_minutes", 15))), max_min))
-        if target.ask or self.ark.config.get("gpu_compute") == "ask":
-            await self._ask_captain(seat, where, command, want_min)
-        return await self._run_ssh(seat, target, command, want_min, folder, cradle_info=cradle_info)
+        if sync_local:
+            # A local-GPU mind's own model is unloaded during `reactor.compute_shift`, so never detach into the background
+            job.waiters += 1
+            try:
+                await asyncio.shield(job.task)
+            except asyncio.CancelledError:
+                if not job.task.done():
+                    job.task.cancel()
+                    await _shield_cleanup(asyncio.gather(job.task, return_exceptions=True))
+                job.collected = True
+                self._prune_jobs()
+                raise
+            finally:
+                job.waiters = max(0, job.waiters - 1)
+            return self._collect(job)
+
+        if not wait:
+            job.waiters += 1
+            cancelled = False
+            try:
+                await asyncio.sleep(0)
+            except asyncio.CancelledError:
+                cancelled = True
+                job.detached = True
+                raise
+            finally:
+                job.waiters = max(0, job.waiters - 1)
+                if cancelled:
+                    self._maybe_schedule_notify(job)
+            if job.task.done():
+                return self._collect(job)
+            job.detached = True
+            return self._running_report(job, started_bg=True)
+
+        return await self._await_slice(job, _wait_budget(seat, began))
+
+    async def check(self, seat, *, where: str = "", job_id: int | None = None) -> str:
+        """Wait up to one safe slice for a running GPU job, or collect a finished job's output and files."""
+        began = time.monotonic()
+        j = self._find_job(seat.id, where=where, job_id=job_id)
+        if not j:
+            if job_id is not None:
+                raise ComputerError(f"There is no GPU job #{job_id} of yours.")
+            return "You have no active or uncollected GPU job right now."
+        if j.status != "running" or not j.task or j.task.done():
+            if j.collected:
+                return f"GPU job #{j.id} ({j.label}) already finished ({j.status}) and its output was collected."
+            return self._collect(j)
+        return await self._await_slice(j, _wait_budget(seat, began))
+
+    async def stop(self, seat, *, where: str = "", job_id: int | None = None) -> str:
+        """Cancel the caller's active GPU job (releasing its runtime cleanly), or clear an orphaned Colab session."""
+        where = (where or "").strip()
+        if job_id is not None:
+            j = self._jobs.get(job_id)
+            if not j or j.who != seat.id:
+                raise ComputerError(f"There is no GPU job #{job_id} of yours.")
+            if j.status != "running" or not j.task or j.task.done():
+                return f"GPU job #{j.id} ({j.label}) has already ended ({j.status})."
+            return await self._cancel_job(j)
+
+        running = [j for j in sorted(self._jobs.values(), key=lambda x: -x.id) if j.who == seat.id and j.status == "running" and (not where or j.where == where)]
+        if len(running) > 1:
+            listed = ", ".join(f"#{j.id} ({j.where})" for j in running)
+            raise ComputerError(f"You have multiple active GPU jobs: {listed}. Pass `job` or `where` to say which one to stop.")
+        if len(running) == 1:
+            return await self._cancel_job(running[0])
+
+        _, targets = self._spec()
+        if where == "local":
+            return "You have no active local GPU job running right now."
+        if where:
+            target = targets.get(where)
+            if not target:
+                known = ", ".join(["local", *targets])
+                raise ComputerError(f"There is no compute target called {where}. Available: {known}.")
+            if target.kind != "colab":
+                return f"You have no active GPU job running on {where} right now."
+        else:
+            target = next((t for t in targets.values() if t.kind == "colab"), None)
+            if not target:
+                return "You have no active GPU job running right now."
+
+        if self._other_colab_active(seat.id):
+            raise ComputerError("You have no active GPU job, and another crewmate currently has an active Colab job running, so the ship will not stop remote Colab sessions right now.")
+        return await self._stop_orphaned_colab(target, seat.id)
+
+    async def _cancel_job(self, job: GpuJob) -> str:
+        task = job.task
+        if task and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        if job.status in ("done", "error"):
+            return self._collect(job)
+        job.collected = True
+        self._prune_jobs()
+        release = " and released the Colab runtime" if job.kind == "colab" else ""
+        tail = job.tail(1500)
+        msg = f"Stopped GPU job #{job.id} ({job.label}) after {_fmt_duration(job.elapsed)}{release}."
+        return f"{tail}\n{msg}" if tail else msg
+
+    def _maybe_schedule_notify(self, job: GpuJob) -> None:
+        if job.task and job.task.done() and not self._closing and not job.collected and job.waiters == 0 and job.status != "stopped" and not job.notified:
+            job.notified = True
+            asyncio.get_running_loop().create_task(self._notify_finished(job), name=f"gpu-notify:{job.who}:{job.id}")
+
+    async def _await_slice(self, job: GpuJob, slice_sec: float) -> str:
+        assert job.task is not None
+        job.waiters += 1
+        cancelled = False
+        try:
+            done, _ = await asyncio.wait({job.task}, timeout=max(0.0, slice_sec))
+        except asyncio.CancelledError:
+            # The caller's MCP request disconnected or timed out — keep the background job alive so it finishes and cleans up!
+            cancelled = True
+            job.detached = True
+            raise
+        finally:
+            job.waiters = max(0, job.waiters - 1)
+            if cancelled:
+                self._maybe_schedule_notify(job)
+        if done or job.task.done():
+            return self._collect(job)
+        job.detached = True
+        return self._running_report(job)
+
+    def _collect(self, job: GpuJob) -> str:
+        job.collected = True
+        self._prune_jobs()
+        if job.status == "error":
+            raise ComputerError(job.error or "The GPU job failed.")
+        return job.result
+
+    def _running_report(self, job: GpuJob, *, started_bg: bool = False) -> str:
+        verb = "started in the background" if started_bg else "is still running in the background"
+        lines = [f"GPU job #{job.id} ({job.label}) {verb} ({_fmt_duration(job.elapsed)} elapsed, {job.minutes}m limit, phase: {job.phase})."]
+        if tail := job.tail(1800):
+            lines.append(f"Latest output:\n{tail}")
+        lines.append('Call `gpu_run(do="check")` to wait for it to finish and collect its output and files, or `gpu_run(do="stop")` to stop it and release the runtime.')
+        return "\n".join(lines)
+
+    async def _drive_job(self, job: GpuJob, runner) -> None:
+        token = _CURRENT_JOB.set(job)
+        try:
+            job.result = await runner()
+            job.status = "done"
+            job.phase = "done"
+        except asyncio.CancelledError:
+            job.status = "stopped"
+            job.phase = "stopped"
+            tail = job.tail(2000)
+            release = "; runtime released" if job.kind == "colab" else ""
+            note = f"(stopped after {_fmt_duration(job.elapsed)} on {job.label}{release})"
+            job.result = "\n".join(x for x in (tail, note) if x)
+        except ComputerError as e:
+            job.status = "error"
+            job.phase = "failed"
+            job.error = str(e)
+        except Exception as e:
+            log.exception("GPU job #%s (%s) failed unexpectedly", job.id, job.who)
+            job.status = "error"
+            job.phase = "failed"
+            job.error = f"The GPU job stopped unexpectedly ({type(e).__name__}: {e})."
+        finally:
+            job.finished = time.monotonic()
+            _CURRENT_JOB.reset(token)
+            self._prune_jobs()
+            if not self._closing and job.detached and not job.collected and job.waiters == 0 and job.status != "stopped" and not job.notified:
+                job.notified = True
+                await self._notify_finished(job)
+
+    async def _notify_finished(self, job: GpuJob) -> None:
+        if self._closing:
+            return
+        with contextlib.suppress(Exception):
+            seat = job.seat
+            if job.status == "error":
+                notice = f'(Your GPU job #{job.id} on {job.label} stopped with an error after {_fmt_duration(job.elapsed)}. Call `gpu_run(do="check", job={job.id})` to see what went wrong.)'
+            else:
+                notice = f'(Your GPU job #{job.id} on {job.label} finished after {_fmt_duration(job.elapsed)}. Call `gpu_run(do="check", job={job.id})` to collect its output and files.)'
+            nudged = False
+            if callable(getattr(seat, "nudge", None)):
+                with contextlib.suppress(Exception):
+                    nudged = bool(await seat.nudge(notice))
+            if not nudged and isinstance(getattr(seat, "news", None), list):
+                seat.news = [*seat.news[-59:], f"{words.clock()} {notice}"]
+                if getattr(seat, "state", None) == "awake" and not getattr(seat, "busy", False) and isinstance(getattr(seat, "free_at", None), (int, float)):
+                    seat.free_at = min(seat.free_at, time.time() + 15)
+
+    async def _stop_orphaned_colab(self, target: RemoteTarget, who: str) -> str:
+        colab = _find_colab()
+        if not colab:
+            raise ComputerError("Google Colab CLI (`colab`) is not installed on the host. The captain can install it with `uv tool install google-colab-cli`.")
+        env = _colab_env()
+        auth_args = ["--auth", target.auth] if target.auth != "oauth2" else []
+        code, out = await self._run_colab_step([colab, *auth_args, "sessions"], timeout=25, env=env)
+        text = plain(out).strip()
+        if code != 0:
+            raise ComputerError(f"Could not check remote Colab sessions: {text[-300:] or f'exit code {code}'}")
+
+        # `colab sessions` formats each server assignment as: [name] endpoint | Hardware: X | Shape: Y | Variant: Z
+        found = re.findall(r"^\[([^\]]+)\]\s+(\S+)\s+\|\s*Hardware:", text, re.M)
+        tracked_endpoints = {ep for _, _, _, _, ep in self._active_colab.values() if ep}
+        live_endpoints = {ep for _, ep in found}
+        self._prune_colab_store(live_endpoints | tracked_endpoints)
+        if not found:
+            self._colab_usage_cache = (0.0, "")
+            return "You have no active GPU job, and no active Colab sessions were found on the server."
+
+        # Only stop sessions with verified StasisArk provenance (ark-* name, persisted store, or ark-*.jsonl CLI history).
+        # Never touch unknown `[?]` or named non-Ark runtimes (e.g. the captain's own browser/VS Code/CLI sessions).
+        ark_endpoints = set(self._colab_store_map()) | _ark_history_endpoints()
+        orphans = [(name, ep) for name, ep in found if ep not in tracked_endpoints and (name.startswith("ark-") or ep in ark_endpoints)]
+        external = [(name, ep) for name, ep in found if ep not in tracked_endpoints and not (name.startswith("ark-") or ep in ark_endpoints)]
+
+        if not orphans:
+            if external:
+                n = len(external)
+                named = [name for name, _ in external if name != "?"]
+                detail = f" ({', '.join(named)})" if named else ""
+                return (
+                    f"You have no active GPU job, and no orphaned StasisArk Colab sessions were found "
+                    f"({n} external Colab session{'' if n == 1 else 's'}{detail} active outside the ship "
+                    f"{'was' if n == 1 else 'were'} left alone; ask the captain if one needs to be stopped)."
+                )
+            return "You have no active GPU job; all active Colab sessions belong to running jobs."
+
+        stopped, failed = [], []
+        for _, ep in orphans:
+            if self._other_colab_active(who) or any(e == ep for _, _, _, _, e in self._active_colab.values()):
+                raise ComputerError("Another crewmate started an active Colab job in the meantime, so the ship stopped clearing remote sessions.")
+            ok = await _shield_cleanup(_colab_stop(colab, auth_args, ep, auth=target.auth))
+            if ok:
+                self._forget_colab_endpoint(ep)
+                stopped.append(ep)
+            else:
+                failed.append(ep)
+
+        self._colab_usage_cache = (0.0, "")
+        if stopped and not failed:
+            s = "" if len(stopped) == 1 else "s"
+            extra = ""
+            if external:
+                n = len(external)
+                extra = f" (Left {n} external Colab session{'' if n == 1 else 's'} outside the ship alone.)"
+            return f"Cleared {len(stopped)} orphaned Colab session{s} ({', '.join(stopped)}). You can start a fresh Colab job now.{extra}"
+        if stopped:
+            return f"Cleared {len(stopped)} orphaned Colab session(s) ({', '.join(stopped)}), but could not stop {', '.join(failed)}."
+        raise ComputerError(f"Found orphaned Colab session(s) ({', '.join(failed)}), but stopping them failed.")
 
     async def _ask_captain(self, seat, where: str, command: str, minutes: int) -> None:
         self._next_id += 1
@@ -358,8 +895,9 @@ class Compute:
         self._pending[job.id] = job
         short_cmd = " ".join(command.split())[:120]
         self.ark.bus.emit("ship", "ark", None, text=f"{seat.name} asks to borrow {'the GPU' if where == 'local' else where} ({minutes} min): `{short_cmd}` — allow or decline on the bridge.", level="info", about=seat.id)
+        wait_cap = min(APPROVE_WAIT, max(10.0, float(getattr(seat, "waits", None) or 900) - 25.0))
         try:
-            ok = await asyncio.wait_for(job.decision, APPROVE_WAIT)
+            ok = await asyncio.wait_for(job.decision, wait_cap)
         except TimeoutError:
             raise ComputerError("The captain did not answer the GPU request in time. Try again when they are at the bridge.") from None
         finally:
@@ -377,79 +915,109 @@ class Compute:
         session = f"ark-{seat.id}-{secrets.token_hex(4)}"
         env = _colab_env()
         began = time.monotonic()
+        job = _CURRENT_JOB.get()
+        if job:
+            job.colab_session = session
+            job.colab_auth = target.auth
+            job.phase = "starting Colab runtime"
 
-        with tempfile.TemporaryDirectory(prefix="ark-colab-") as tmp:
-            tmp_path = Path(tmp)
-            cfg_file = tmp_path / "sessions.json"
-            base_args = ["--config", str(cfg_file), *(["--auth", target.auth] if target.auth != "oauth2" else [])]
+        tmp_path = Path(tempfile.mkdtemp(prefix="ark-colab-"))
+        cfg_file = tmp_path / "sessions.json"
+        base_args = ["--config", str(cfg_file), *(["--auth", target.auth] if target.auth != "oauth2" else [])]
+        created = False
+        endpoint = ""
+        timed_out = False
+        exec_code: int | None = 0
+        exec_out = b""
+        pull_note = ""
 
+        self._active_colab[session] = (colab, base_args, target.auth, seat.id, "")
+        try:
             # 1. Provision isolated remote Colab VM
             new_args = [colab, *base_args, "new", "-s", session]
             if accel_kind == "gpu": new_args += ["--gpu", accel_val]
             elif accel_kind == "tpu": new_args += ["--tpu", accel_val]
             if target.high_mem: new_args.append("--high-mem")
             code, out = await self._run_colab_step(new_args, timeout=120, env=env)
+            endpoint = _read_colab_endpoint(cfg_file, session)
+            if endpoint:
+                self._remember_colab_endpoint(endpoint, session, seat.id)
             if code != 0:
                 msg = plain(out).strip()[-500:] or f"exit code {code}"
                 raise ComputerError(f"Could not start a Google Colab runtime ({accel_val or 'CPU'}): {msg}")
 
-            self._active_colab[session] = (colab, base_args, target.auth)
-            timed_out = False
-            exec_code: int | None = 0
-            exec_out = b""
-            pull_note = ""
-            try:
-                # 2. Upload project folder and/or nursery cradle tarball
-                work_src = local_dir or (cradle_info[2] if cradle_info else None)
-                if work_src:
-                    in_tar = tmp_path / "in.tar.gz"
-                    await asyncio.to_thread(_pack_folder, work_src, in_tar, max(MAX_UPLOAD, dl_limit))
-                    uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(in_tar), "/content/_ark_in.tar.gz"], timeout=180, env=env)
-                    if uc != 0:
-                        raise ComputerError(f"Could not upload project folder to Colab: {plain(uo).strip()[-300:]}")
-                if local_dir and cradle_info:
-                    c_tar = tmp_path / "cradle.tar.gz"
-                    await asyncio.to_thread(_pack_folder, cradle_info[2], c_tar, max(MAX_UPLOAD, dl_limit))
-                    uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(c_tar), "/content/_ark_cradle.tar.gz"], timeout=180, env=env)
-                    if uc != 0:
-                        raise ComputerError(f"Could not upload nursery cradle to Colab: {plain(uo).strip()[-300:]}")
+            created = True
+            self._active_colab[session] = (colab, base_args, target.auth, seat.id, endpoint)
+            if job: job.colab_endpoint = endpoint
 
-                # 3. Upload shell script and execute via driver (exact exit-code propagation, no IPython escaping bugs)
-                run_sh = tmp_path / "run.sh"
-                run_sh.write_text(command + "\n", encoding="utf-8")
-                uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(run_sh), "/content/_ark_run.sh"], timeout=60, env=env)
+            # 2. Upload project folder and/or nursery cradle tarball
+            work_src = local_dir or (cradle_info[2] if cradle_info else None)
+            if work_src:
+                if job: job.phase = "uploading files"
+                in_tar = tmp_path / "in.tar.gz"
+                await asyncio.to_thread(_pack_folder, work_src, in_tar, max(MAX_UPLOAD, dl_limit))
+                uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(in_tar), "/content/_ark_in.tar.gz"], timeout=180, env=env)
                 if uc != 0:
-                    raise ComputerError(f"Could not upload command script to Colab: {plain(uo).strip()[-300:]}")
+                    raise ComputerError(f"Could not upload project folder to Colab: {plain(uo).strip()[-300:]}")
+            if local_dir and cradle_info:
+                if job: job.phase = "uploading cradle"
+                c_tar = tmp_path / "cradle.tar.gz"
+                await asyncio.to_thread(_pack_folder, cradle_info[2], c_tar, max(MAX_UPLOAD, dl_limit))
+                uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(c_tar), "/content/_ark_cradle.tar.gz"], timeout=180, env=env)
+                if uc != 0:
+                    raise ComputerError(f"Could not upload nursery cradle to Colab: {plain(uo).strip()[-300:]}")
 
-                driver = tmp_path / "driver.py"
-                driver.write_text(_COLAB_DRIVER, encoding="utf-8")
-                exec_args = [colab, *base_args, "exec", "-s", session, "--timeout", str(minutes * 60), "-f", str(driver)]
-                exec_code, exec_out, timed_out = await self._run_colab_exec(exec_args, timeout=minutes * 60 + 30, env=env)
+            # 3. Upload shell script and execute via driver (exact exit-code propagation, no IPython escaping bugs)
+            if job: job.phase = "uploading script"
+            run_sh = tmp_path / "run.sh"
+            run_sh.write_text(command + "\n", encoding="utf-8")
+            uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(run_sh), "/content/_ark_run.sh"], timeout=60, env=env)
+            if uc != 0:
+                raise ComputerError(f"Could not upload command script to Colab: {plain(uo).strip()[-300:]}")
 
-                # 4. Pack and download outputs back into her project folder (or a fresh ~/from-the-nursery/<slug>-run folder)
-                if work_src and not timed_out:
-                    pack_py = tmp_path / "pack.py"
-                    pack_py.write_text(_COLAB_PACK % dl_limit, encoding="utf-8")
-                    pc, po = await self._run_colab_step([colab, *base_args, "exec", "-s", session, "--timeout", "120", "-f", str(pack_py)], timeout=130, env=env)
-                    if pc == 0:
-                        out_tar = tmp_path / "out.tar.gz"
-                        dc, do = await self._run_colab_step([colab, *base_args, "download", "-s", session, "/content/_ark_out.tar.gz", str(out_tar)], timeout=240, env=env)
-                        if dc == 0 and out_tar.is_file():
-                            if local_dir:
-                                await asyncio.to_thread(_unpack_folder, out_tar, local_dir, dl_limit)
-                            else:
-                                pull_dir, pull_label = _fresh_run_dir(seat.home, slug(cradle_info[0]["name"]))
-                                await asyncio.to_thread(_unpack_folder, out_tar, pull_dir, dl_limit)
-                                pull_note = f"\n(Outputs saved to {pull_label}.)"
+            driver = tmp_path / "driver.py"
+            driver.write_text(_COLAB_DRIVER, encoding="utf-8")
+            if job: job.phase = "running"
+            exec_args = [colab, *base_args, "exec", "-s", session, "--timeout", str(minutes * 60), "-f", str(driver)]
+            exec_code, exec_out, timed_out = await self._run_colab_exec(exec_args, timeout=minutes * 60 + 30, env=env, cap=job.cap if job else None)
+
+            # 4. Pack and download outputs back into her project folder (or a fresh ~/from-the-nursery/<slug>-run folder)
+            if work_src and not timed_out:
+                if job: job.phase = "downloading outputs"
+                pack_py = tmp_path / "pack.py"
+                pack_py.write_text(_COLAB_PACK % dl_limit, encoding="utf-8")
+                pc, po = await self._run_colab_step([colab, *base_args, "exec", "-s", session, "--timeout", "120", "-f", str(pack_py)], timeout=130, env=env)
+                if pc == 0:
+                    out_tar = tmp_path / "out.tar.gz"
+                    dc, do = await self._run_colab_step([colab, *base_args, "download", "-s", session, "/content/_ark_out.tar.gz", str(out_tar)], timeout=240, env=env)
+                    if dc == 0 and out_tar.is_file():
+                        if local_dir:
+                            await asyncio.to_thread(_unpack_folder, out_tar, local_dir, dl_limit)
                         else:
-                            pull_note = f"\n(Downloading outputs from Colab failed: {plain(do).strip()[-200:]})"
+                            pull_dir, pull_label = _fresh_run_dir(seat.home, slug(cradle_info[0]["name"]))
+                            await asyncio.to_thread(_unpack_folder, out_tar, pull_dir, dl_limit)
+                            pull_note = f"\n(Outputs saved to {pull_label}.)"
                     else:
-                        pull_note = f"\n(Packing outputs on Colab failed: {plain(po).strip()[-200:]})"
-            finally:
-                # 5. ALWAYS release the Colab VM so compute units are never left burning
-                self._active_colab.pop(session, None)
-                self._colab_usage_cache = (0.0, "")
-                await _colab_stop(colab, base_args, session)
+                        pull_note = f"\n(Downloading outputs from Colab failed: {plain(do).strip()[-200:]})"
+                else:
+                    pull_note = f"\n(Packing outputs on Colab failed: {plain(po).strip()[-200:]})"
+        finally:
+            # 5. ALWAYS release the Colab VM before deleting `cfg_file`, shielded against CancelledError
+            if job: job.phase = "releasing runtime"
+            async def _cleanup() -> None:
+                try:
+                    ep = endpoint or _read_colab_endpoint(cfg_file, session)
+                    if ep:
+                        self._remember_colab_endpoint(ep, session, seat.id)
+                    if created or ep or _session_in_config(cfg_file, session):
+                        stopped = await _colab_stop(colab, base_args, session, endpoint=ep, auth=target.auth)
+                        if stopped and ep:
+                            self._forget_colab_endpoint(ep)
+                finally:
+                    self._active_colab.pop(session, None)
+                    self._colab_usage_cache = (0.0, "")
+                    shutil.rmtree(tmp_path, ignore_errors=True)
+            await _shield_cleanup(_cleanup())
 
         elapsed = time.monotonic() - began
         text = plain(exec_out).rstrip()
@@ -471,29 +1039,29 @@ class Compute:
             await asyncio.wait_for(p.wait(), 10)
             return p.returncode or 0, cap.bytes()
         except TimeoutError:
-            await _kill_proc(p)
+            await _shield_cleanup(_kill_proc(p))
             return 124, cap.bytes() + b"\n(timed out)"
         except asyncio.CancelledError:
-            await _kill_proc(p)
+            await _shield_cleanup(_kill_proc(p))
             raise
         finally:
             self._running.discard(p)
 
-    async def _run_colab_exec(self, argv: list[str], *, timeout: float, env: dict[str, str]) -> tuple[int | None, bytes, bool]:
+    async def _run_colab_exec(self, argv: list[str], *, timeout: float, env: dict[str, str], cap: _Cap | None = None) -> tuple[int | None, bytes, bool]:
         p = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
             env=env, start_new_session=True,
         )
         self._running.add(p)
-        cap, timed_out = _Cap(MAX_OUTPUT), False
+        cap, timed_out = cap or _Cap(MAX_OUTPUT), False
         try:
             await asyncio.wait_for(cap.read(p.stdout), timeout)
             await asyncio.wait_for(p.wait(), 10)
         except TimeoutError:
             timed_out = True
-            await _kill_proc(p)
+            await _shield_cleanup(_kill_proc(p))
         except asyncio.CancelledError:
-            await _kill_proc(p)
+            await _shield_cleanup(_kill_proc(p))
             raise
         finally:
             self._running.discard(p)
@@ -513,9 +1081,11 @@ class Compute:
         async def cancel() -> None:
             nonlocal interrupted
             interrupted = True
-            if p := proc_holder[0]: await _kill_proc(p)
+            if p := proc_holder[0]: await _shield_cleanup(_kill_proc(p))
 
         label = " ".join(command.split())[:60]
+        job = _CURRENT_JOB.get()
+        if job: job.phase = "waiting for local GPU"
         try:
             async with self.ark.reactor.compute_shift(seat, label, cancel):
                 return await self._exec_local_bwrap(seat, command, minutes * 60, env_path, devs, proc_holder, lambda: interrupted, cradle_dir=cradle_dir)
@@ -525,6 +1095,8 @@ class Compute:
     async def _exec_local_bwrap(self, seat, command: str, timeout: float, env_path: str, devs: list[str], proc_holder: list, was_interrupted, *, cradle_dir: Path | None = None) -> str:
         fds: list[int] = []
         began = time.monotonic()
+        job = _CURRENT_JOB.get()
+        if job: job.phase = "running"
         under = await limits(int(self.ark.config.get("box_memory_gb", 6)) * 2, int(self.ark.config.get("box_cpu_pct", 400)))
         scope = [*under, f"--unit=ark-gpu-{seat.id}-{secrets.token_hex(4)}", f"--description={seat.name}'s GPU compute job", "--"] if under else []
         try:
@@ -542,7 +1114,7 @@ class Compute:
             raise
         for fd in fds: os.close(fd)
 
-        timed_out, cap = False, _Cap(MAX_OUTPUT)
+        timed_out, cap = False, job.cap if job else _Cap(MAX_OUTPUT)
         try:
             if p.stdin:
                 p.stdin.write((command + "\n").encode("utf-8"))
@@ -551,9 +1123,9 @@ class Compute:
             await asyncio.wait_for(p.wait(), 5)
         except TimeoutError:
             timed_out = True
-            await _kill_proc(p)
+            await _shield_cleanup(_kill_proc(p))
         except asyncio.CancelledError:
-            await _kill_proc(p)
+            await _shield_cleanup(_kill_proc(p))
             raise
         finally:
             self._running.discard(p)
@@ -633,13 +1205,17 @@ class Compute:
         began = time.monotonic()
 
         # Sync project folder and/or nursery cradle out (without private diary/notes or .git)
+        job = _CURRENT_JOB.get()
         if local_dir:
+            if job: job.phase = "uploading files"
             await _ssh_push(ssh_base, dest, local_dir, remote_dir)
             if cradle_info: await _ssh_push(ssh_base, dest, cradle_info[2], f"{remote_dir}/cradle")
         elif cradle_info:
+            if job: job.phase = "uploading files"
             await _ssh_push(ssh_base, dest, cradle_info[2], remote_dir)
 
         # Run command remotely via stdin
+        if job: job.phase = "running"
         run_cmd = f"mkdir -p {shlex.quote(remote_dir)} && cd {shlex.quote(remote_dir)} && bash -s"
         p = await asyncio.create_subprocess_exec(
             *ssh_base, dest, run_cmd,
@@ -647,7 +1223,7 @@ class Compute:
             start_new_session=True,
         )
         self._running.add(p)
-        timed_out, cap = False, _Cap(MAX_OUTPUT)
+        timed_out, cap = False, job.cap if job else _Cap(MAX_OUTPUT)
         try:
             if p.stdin:
                 p.stdin.write((command + "\n").encode("utf-8"))
@@ -656,7 +1232,10 @@ class Compute:
             await asyncio.wait_for(p.wait(), 10)
         except TimeoutError:
             timed_out = True
-            await _kill_proc(p)
+            await _shield_cleanup(_kill_proc(p))
+        except asyncio.CancelledError:
+            await _shield_cleanup(_kill_proc(p))
+            raise
         finally:
             self._running.discard(p)
 
@@ -665,6 +1244,7 @@ class Compute:
         # Pull outputs back into her project folder (or a fresh ~/from-the-nursery/<slug>-run folder)
         pull_note = ""
         if (local_dir or cradle_info) and not timed_out:
+            if job: job.phase = "downloading outputs"
             try:
                 if local_dir:
                     await _ssh_pull(ssh_base, dest, remote_dir, local_dir, exclude=("/cradle/",) if cradle_info else ())
@@ -682,16 +1262,28 @@ class Compute:
         return "\n".join(x for x in (text or "(no output)", tail) if x) + pull_note
 
 
-async def _colab_stop(colab: str, base_args: list[str], session: str) -> None:
-    """Release a Colab VM unconditionally, ignoring errors if it already ended."""
-    with contextlib.suppress(OSError, TimeoutError):
-        p = await asyncio.create_subprocess_exec(
-            colab, *base_args, "stop", "-s", session,
-            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
-            env=_colab_env(), start_new_session=True,
-        )
-        try: await asyncio.wait_for(p.wait(), 30)
-        except TimeoutError: await _kill_proc(p)
+async def _colab_stop(colab: str, base_args: list[str], session: str, *, endpoint: str = "", auth: str = "oauth2") -> bool:
+    """Release a Colab VM unconditionally, falling back to endpoint unassign if the local config stop fails."""
+    async def _try(argv: list[str]) -> bool:
+        with contextlib.suppress(OSError):
+            p = await asyncio.create_subprocess_exec(
+                *argv,
+                stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                env=_colab_env(), start_new_session=True,
+            )
+            try:
+                await asyncio.wait_for(p.wait(), 25)
+                return p.returncode == 0
+            except TimeoutError:
+                await _kill_proc(p)
+        return False
+
+    if await _try([colab, *base_args, "stop", "-s", session]):
+        return True
+    if endpoint and endpoint != session:
+        auth_args = ["--auth", auth] if auth != "oauth2" else []
+        return await _try([colab, *auth_args, "stop", "-s", endpoint])
+    return False
 
 
 def _pack_folder(local_dir: Path, dest_tar: Path, limit: int) -> None:
@@ -775,12 +1367,19 @@ async def _ssh_push(ssh_base: list[str], dest: str, local_dir: Path, remote_dir:
     if shutil.which("rsync"):
         cmd = ["rsync", "-az", "--exclude=.git", "--exclude=__pycache__", "--exclude=.venv", "--exclude=venv",
                "-e", shlex.join(ssh_base), f"{local_dir}/", f"{dest}:{remote_dir}/"]
-        # Make remote dir first
-        mk = await asyncio.create_subprocess_exec(*ssh_base, dest, f"mkdir -p {shlex.quote(remote_dir)}", stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-        _, err = await asyncio.wait_for(mk.communicate(), 30)
+        mk = await asyncio.create_subprocess_exec(*ssh_base, dest, f"mkdir -p {shlex.quote(remote_dir)}", stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, start_new_session=True)
+        try:
+            _, err = await asyncio.wait_for(mk.communicate(), 30)
+        except (TimeoutError, asyncio.CancelledError):
+            await _shield_cleanup(_kill_proc(mk))
+            raise
         if mk.returncode: raise ComputerError(f"Could not reach {dest}: {err.decode('utf-8', 'replace').strip()[:200]}")
-        p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-        _, err = await asyncio.wait_for(p.communicate(), 120)
+        p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, start_new_session=True)
+        try:
+            _, err = await asyncio.wait_for(p.communicate(), 120)
+        except (TimeoutError, asyncio.CancelledError):
+            await _shield_cleanup(_kill_proc(p))
+            raise
         if p.returncode: raise ComputerError(f"Could not sync folder to {dest}: {err.decode('utf-8', 'replace').strip()[:200]}")
         return
     raise ComputerError("Remote folder sync needs `rsync` installed on the host machine.")
@@ -791,8 +1390,12 @@ async def _ssh_pull(ssh_base: list[str], dest: str, remote_dir: str, local_dir: 
         cmd = ["rsync", "-az", "--exclude=.git", "--exclude=__pycache__", "--exclude=.venv", "--exclude=venv",
                *(f"--exclude={e}" for e in exclude),
                "-e", shlex.join(ssh_base), f"{dest}:{remote_dir}/", f"{local_dir}/"]
-        p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-        _, err = await asyncio.wait_for(p.communicate(), 120)
+        p = await asyncio.create_subprocess_exec(*cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, start_new_session=True)
+        try:
+            _, err = await asyncio.wait_for(p.communicate(), 120)
+        except (TimeoutError, asyncio.CancelledError):
+            await _shield_cleanup(_kill_proc(p))
+            raise
         if p.returncode: raise ComputerError(f"Could not sync results back: {err.decode('utf-8', 'replace').strip()[:200]}")
 
 

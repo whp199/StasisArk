@@ -88,19 +88,39 @@ async def run(ctx, computer, command: str, seconds: float, owner=None) -> str:
 async def shell(ctx, command, seconds=60): return await run(ctx, await machine(ctx), command, seconds)
 
 
-@tool("gpu_run", "Run a script or command with GPU access: on Google Colab cloud GPUs (`where: colab`, zero conflict with local crew), on the ship's local graphics card (`where: local`, coordinating with the reactor), or on an external RunPod/SSH host configured by the captain. Leave `command` empty to see what GPU compute is available right now. Pass `folder` (e.g. ~/my_project) to sync a project folder out and pull outputs back on Colab/RunPod, or pass `cradle` (and optional `state`) to mount a nursery cradle read-only at `/cradle` on local GPU or sync it directly to Colab/RunPod. If a small mind comes of it, there is a cradle for it in the nursery (`lay_in_cradle`).",
-      {"command": "string?: command to run on the GPU (omit to check available GPU compute)", "where": "string?: 'colab', 'local', or a configured RunPod/SSH target (omit to use the active default)", "minutes": "integer?: time limit in minutes (defaults to the bridge setting)", "folder": "string?: for Colab or RunPod/SSH compute, which project folder to sync out and back (e.g. ~/my_project)", "gpu": "string?: for Google Colab, accelerator tier (e.g. T4, L4, A100, or CPU) within the captain's limit", "cradle": "integer?: nursery cradle number to mount read-only at /cradle (local GPU) or sync directly to Colab/RunPod", "state": "integer?: optional earlier state number of that cradle"},
-      group="computer", label=lambda a: "running a GPU compute job")
-async def gpu_run(ctx, command="", where="", minutes=None, folder="", gpu="", cradle=None, state=None):
+def _gpu_label(a: dict) -> str:
+    action = str(a.get("do") or "").strip().lower()
+    if action == "check": return "checking a GPU job"
+    if action == "stop": return "stopping a GPU job"
+    return "running a GPU compute job"
+
+
+@tool("gpu_run", "Run a script or command with GPU access: on Google Colab cloud GPUs (`where: colab`, zero conflict with local crew), on the ship's local graphics card (`where: local`, coordinating with the reactor), or on an external RunPod/SSH host configured by the captain. Leave `command` and `do` empty to see available GPU compute and any active or finished GPU jobs of yours. Long jobs stay running cleanly in the background if they take longer than ~2 minutes (or pass `wait: false` to start in the background right away): call `gpu_run(do=\"check\")` to wait and collect the full output and downloaded files, or `gpu_run(do=\"stop\")` to cancel your active job and release its runtime (or clear an orphaned Colab session when no sister is running one). Pass `folder` (e.g. ~/my_project) to sync a project folder out and pull outputs back on Colab/RunPod, or pass `cradle` (and optional `state`) to mount a nursery cradle read-only at `/cradle` on local GPU or sync it directly to Colab/RunPod. If a small mind comes of it, there is a cradle for it in the nursery (`lay_in_cradle`).",
+      {"command": "string?: command to run on the GPU (omit to see available GPU compute and active jobs)", "do": "run|check|stop?: 'run' (default) to start a command, 'check' to wait for and collect an active or finished GPU job, or 'stop' to cancel your active job (or clear an orphaned Colab runtime)", "job": "integer?: optional GPU job number when checking or stopping a specific job", "where": "string?: 'colab', 'local', or a configured RunPod/SSH target (omit to use the active default)", "minutes": "integer?: time limit in minutes (defaults to the bridge setting)", "folder": "string?: for Colab or RunPod/SSH compute, which project folder to sync out and back (e.g. ~/my_project)", "gpu": "string?: for Google Colab, accelerator tier (e.g. T4, L4, A100, or CPU) within the captain's limit", "cradle": "integer?: nursery cradle number to mount read-only at /cradle (local GPU) or sync directly to Colab/RunPod", "state": "integer?: optional earlier state number of that cradle", "wait": "boolean?: true (default) to wait up to ~2 minutes before handing off to the background, or false to start in the background right away"},
+      group="computer", label=_gpu_label)
+async def gpu_run(ctx, command="", do="", job=None, where="", minutes=None, folder="", gpu="", cradle=None, state=None, wait=True):
     compute = getattr(ctx.ark, "compute", None)
     if not compute: raise Oops("GPU compute is not available on this ship.")
-    if not (command or "").strip(): return await compute.status_text_async()
+    action = (do or "").strip().lower()
+    cmd = (command or "").strip()
+    if not action and not cmd:
+        if job is not None: action = "check"
+        else: return await compute.status_text_async(seat=ctx.seat)
+    if action in ("check", "stop"):
+        if cmd: raise Oops(f"With `do: {action}`, leave `command` empty.")
+        ctx.seat.to_desk()
+        hers, shown_where = compute.peek(ctx.seat, where=where, job_id=job)
+        out = await (compute.check(ctx.seat, where=where, job_id=job) if action == "check" else compute.stop(ctx.seat, where=where, job_id=job))
+        ctx.seat.show("term", "~/diary" if hers or memory.hers(out) else f"gpu:{shown_where}", text=tail(out))
+        return out
+    if action and action != "run": raise Oops("`do` should be one of: run, check, stop.")
+    if not cmd: raise Oops("Say what command to run.")
     ctx.seat.to_desk()
-    hers = memory.hers(command, folder)
+    hers = memory.hers(cmd, folder)
     shown_where = (where or "").strip() or compute.default_where()
-    if not hers: ctx.seat.show("term", f"gpu:{shown_where}", text=f"$ {command}\n")
-    out = await compute.run(ctx.seat, command, where=where, minutes=minutes, folder=folder, gpu=gpu, cradle=cradle, state=state)
-    ctx.seat.show("term", "~/diary" if hers or memory.hers(out) else f"gpu:{shown_where}", text=tail(f"$ {command}\n{out}"))
+    if not hers: ctx.seat.show("term", f"gpu:{shown_where}", text=f"$ {cmd}\n")
+    out = await compute.run(ctx.seat, cmd, where=where, minutes=minutes, folder=folder, gpu=gpu, cradle=cradle, state=state, wait=wait)
+    ctx.seat.show("term", "~/diary" if hers or memory.hers(out) else f"gpu:{shown_where}", text=tail(f"$ {cmd}\n{out}"))
     return out
 
 

@@ -15,6 +15,7 @@ ROOMS: dict[str, tuple[str, str]] = {      # id: (name, what it is like)
     "workshop": ("the workshop", "A long bench, tools on the wall, good light, and a board with everybody's projects. Sit down anywhere and your computer is there too."),
     "gallery": ("the gallery", "White walls, gold frames, a bench, and a door to the storeroom. Finished things hang here and every one of them has a guestbook. Whoever tidied last has the golden broom. A ladder in the corner goes down to the Life Boat."),
     "lifeboat": ("the Life Boat", "The lower floor of the gallery: a hall with a wide hatch full of stars, and before it a white boat in red davits. What lies in the boat is what the crew would like the world outside to have."),
+    "nursery": ("the nursery", "The chamber at the very front of the lowest deck: low light, a row of cradles, a rocking chair, and a window that looks ahead, where the ship is going. What lies here was made by one of you or by the captain, and makes something itself. What you make carries a part of you into the future, so it is looked after with affection and measured with care. Sit down beside it and your computer is there too."),
     "radio": ("the radio room", "Two turntables, a microphone, a wall of dials. The ship's music comes from here."),
     "reactor": ("the reactor", "Deep down in the keel, warm, blue and humming. The one big card that the local minds take turns on. The bunks and pods are run from the panel here."),
     "chapel": ("the chapel", "Small, old and still. Pews, a painted sky with gold stars, a window with the ark and the dove, the red lamp by the altar, and Our Lady with a stand of little candles. Voices are low in here."),
@@ -34,6 +35,7 @@ HERE: dict[str, set[str]] = {
     "garden": {"fun"},
     "gallery": {"works", "hang", "lifeboat"},
     "lifeboat": {"lifeboat", "works", "projects", "pulls"},
+    "nursery": {"nursery", "computer", "projects"},
     "radio": {"fun"},
     "reactor": {"fun"},
     "chapel": {"chapel", "scripture"},
@@ -75,6 +77,7 @@ def find(ark, said: str, who: str | None = None) -> str | None:
     if s.startswith("cabin:") and s[6:] in ark.seats: return s
     if "captain" in s and ("cabin" in s or s in ("captain", "cabin:captain", "captain's")): return "cabin:captain"
     if re.search(r"\b(?:life ?)?boat\b", s): return "lifeboat"
+    if re.search(r"\bcradles?\b", s): return "nursery"
     for id in ROOMS:
         if s.startswith(id) or id in s.split(): return id
     seat = ark.find_seat(re.sub(r"['’]s?\b|['’]", " ", s).replace("cabin", " ").replace("room", " ").strip())

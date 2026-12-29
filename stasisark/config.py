@@ -34,6 +34,14 @@ DEFAULTS: dict[str, Any] = {
     "colab_compute": "off",             # off | ask | auto: may crew run compute jobs on Google Colab
     "colab_gpu": "T4",                  # CPU | T4 | L4 | G4 | A100 | H100: default and highest GPU tier on Colab
     "colab_job_minutes": 30,            # longest run for one Colab compute job
+    "colab_download_mb": 1024,          # max MB downloaded back from Google Colab into a crew folder
+    "nursery_gpu": "auto",              # auto | off: may cradles in the nursery use the local GPU when needed
+    "nursery_state_mb": 2048,           # max MB of one state laid into a cradle
+    "nursery_memory_gb": 16,            # memory limit in GB while a cradle is awake
+    "nursery_cpu_pct": 800,             # CPU quota percentage while a cradle is awake
+    "nursery_home_mb": 2048,            # memory-disk home size in MB while a cradle is awake
+    "nursery_wake_seconds": 300,        # longest single waking of a cradle (seconds)
+    "nursery_made_mb": 64,              # max MB of files collected from one waking
     "box_memory_gb": 6,                 # memory limit in GB per cabin computer
     "box_tmp_mb": 4096,                 # /tmp tmpfs size in MB per cabin computer
     "box_cpu_pct": 400,                 # CPU quota percentage per cabin computer
@@ -52,7 +60,8 @@ ADDRESS = re.compile(r"https://[A-Za-z0-9.-]+(?::\d+)?(?:/[\w.~-]+){1,6}")      
 # The captain may change these from the bridge.
 OPEN = {"captain", "ship", "pace", "chatter", "dialogue_cap", "when_window_closes", "watches_a_day_alone", "own_turns_a_day",
         "headroom", "headroom_window", "claude_overage", "agy_paid_credits", "watch_minutes", "reactor", "reactor_min_free_mb",
-        "gpu_compute", "gpu_job_minutes", "colab_compute", "colab_gpu", "colab_job_minutes",
+        "gpu_compute", "gpu_job_minutes", "colab_compute", "colab_gpu", "colab_job_minutes", "colab_download_mb",
+        "nursery_gpu", "nursery_state_mb", "nursery_memory_gb", "nursery_cpu_pct", "nursery_home_mb", "nursery_wake_seconds", "nursery_made_mb",
         "box_memory_gb", "box_tmp_mb", "box_cpu_pct", "openrouter_daily_usd", "lifeboat", "crew"}
 CHOICES = {
     "pace": ("calm", "easy", "lively"),
@@ -62,6 +71,7 @@ CHOICES = {
     "gpu_compute": ("auto", "ask", "off"),
     "colab_compute": ("off", "ask", "auto"),
     "colab_gpu": ("CPU", "T4", "L4", "G4", "A100", "H100"),
+    "nursery_gpu": ("auto", "off"),
 }
 BOUNDS: dict[str, tuple[float, float]] = {
     "chatter": (0, 1),
@@ -72,6 +82,13 @@ BOUNDS: dict[str, tuple[float, float]] = {
     "reactor_min_free_mb": (0, 65536),
     "gpu_job_minutes": (1, 240),
     "colab_job_minutes": (1, 240),
+    "colab_download_mb": (64, 4096),
+    "nursery_state_mb": (64, 16384),
+    "nursery_memory_gb": (1, 256),
+    "nursery_cpu_pct": (50, 12800),
+    "nursery_home_mb": (256, 32768),
+    "nursery_wake_seconds": (10, 1800),
+    "nursery_made_mb": (4, 512),
     "box_memory_gb": (1, 256),
     "box_tmp_mb": (256, 65536),
     "box_cpu_pct": (50, 12800),
@@ -192,7 +209,7 @@ class Config:
             if k in OPEN: ok = k in fit({k: v})
             elif k == "port": ok = type(v) is int and 0 < v < 65535
             elif isinstance(was, int): ok = type(v) in (int, float) and v >= 0
-            else: ok = table or k not in ("endpoints", "radio", "feeds", "egress", "compute")
+            else: ok = table or k not in ("endpoints", "radio", "feeds", "egress", "compute", "nursery")
             if ok: good[k] = v
             else: out(f"`{k} = {v!r}` is not something the ship can use")
         for id, who in said["crew"].items() if "crew" in good else ():

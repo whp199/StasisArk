@@ -53,7 +53,8 @@ MANY = 20                                            # files that a request take
 LISTED = "id, given, project, name, who, whom, word, title, branch, state, decided, taken, ts, updated, pushed, seen, files, plus, minus"          # a list does without the changes themselves, which can be 50 KB each
 HALF = "gone is not null and slug not like '%~%'"     # a project that is only being opened. One that was closed has given its name back
 MAY = {"look": "look at it", "propose": "propose changes", "commit": "propose changes and take them in"}
-SECRET = re.compile(KNOWN.pattern + r"|\.env(\..*)?|.*\.(pem|key|p12|pfx|kdbx|keystore|jks|ovpn)|id_(rsa|dsa|ecdsa|ed25519).*|.*(credential|secret|password|passwd|token|(api|access|private)[-_ ]?key).*\.(json|txt|toml|ya?ml|ini|cfg|csv|md)|\.?netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|or-key|.*_token", re.I)
+KEYS = KNOWN.pattern + r"|\.env(\..*)?|.*\.(pem|key|p12|pfx|kdbx|keystore|jks|ovpn)|id_(rsa|dsa|ecdsa|ed25519).*|.*(credential|secret|password|passwd|(api|access|private)[-_ ]?key).*\.(json|txt|toml|ya?ml|ini|cfg|csv|md)|\.?netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|or-key"
+SECRET = re.compile(KEYS + r"|.*token.*\.(json|txt|toml|ya?ml|ini|cfg|csv|md)|.*_token", re.I)
 NO = {"declined": ("said no to something in it", "said no to this branch"), "undone": ("undone something in it", "undone something from this branch")}          # what a no of the captain's is about: a commit that is in there, or only the branch
 LESS = {"look": "only look at it now", "propose": "propose changes now, but not take them in yourself any more"}          # after there was more
 
@@ -256,12 +257,14 @@ class Given:
     async def survey(self, path: str, branch: str = "") -> dict[str, Any]:
         """What lies in a folder the captain thinks of opening. Nothing is changed by it."""
         p = self.ark.paths; s = await survey(path, branch=branch, closed=(p.data, p.config)); await self._see(); s.branch = branch or s.branch if s.git else ""          # the page opens the branch that stands here, so it has to be the one that was asked for
-        out = {k: getattr(s, k) for k in s.__slots__} | {"outside": [x.name for x in self.ark.seats.values() if self._outside(x)], "open": next((g["id"] for g in self._rows() if (g["path"], g["branch"]) == (s.top or s.path, s.branch)), 0), "runs": self.runs(s.top or s.path) if s.git else ""}
+        out = {k: getattr(s, k) for k in s.__slots__} | {"outside": self.outside(), "open": next((g["id"] for g in self._rows() if (g["path"], g["branch"]) == (s.top or s.path, s.branch)), 0), "runs": self.runs(s.top or s.path) if s.git else ""}
         if BROKEN.search(s.top or s.path): out["why_not"] = s.why_not or "There are letters in its name, or in that of a folder around it, that no program can read any more, so the ship cannot write it down. With another name it would do."
         elif not s.git and not s.why_not:
             files, size, left = await asyncio.to_thread(_weigh, Path(s.path)); out |= {"files": files, "bytes": size, "suspects": left[:200]}
             if files > MOST_FILES or size > MOST_BYTES: out["why_not"] = f"There is no git in it, so everybody would get a copy, and {f'more than {MOST_FILES:,} files are too many' if files > MOST_FILES else f'{size / (1 << 30):.1f} GB are too much'} for that. A smaller folder in it would do, or `git init`."
         return out
+
+    def outside(self) -> list[str]: return [s.name for s in self.ark.seats.values() if self._outside(s)]
 
     def _outside(self, s) -> bool:
         """Does what she reads go to somebody else's computer?"""

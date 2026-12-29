@@ -183,7 +183,7 @@ const those = (ship, to) => { const ids = ship.S.seats.filter(s => to[s.id]).map
 
 // ---- opening one -----------------------------------------------------------------------------------------
 // The page comes back new when the ship has been off. What stood in a card is in it again the next time it is opened, but only then: whoever puts the card away has finished with it.
-const outlives = (card, slot, what) => { const old = JSON.parse(sessionStorage.getItem(slot) || 'null'), save = () => sessionStorage.setItem(slot, JSON.stringify(what())); sessionStorage.removeItem(slot); addEventListener('pagehide', save); card.leave = () => removeEventListener('pagehide', save); return old; };
+export const outlives = (card, slot, what) => { const old = JSON.parse(sessionStorage.getItem(slot) || 'null'), save = () => sessionStorage.setItem(slot, JSON.stringify(what())); sessionStorage.removeItem(slot); addEventListener('pagehide', save); card.leave = () => removeEventListener('pagehide', save); return old; };
 // What lies in the folder, and what the captain should know before anybody else reads it.
 const names = (all, most = all.length > 7 ? 6 : 7) => { const list = some => h('ul', null, some.map(n => h('li', null, h('code', null, bare(n))))); return [list(all.slice(0, most)), all.length > most ? h('details', null, h('summary', null, `and ${all.length < 200 ? '' : 'at least '}${all.length - most} more`), list(all.slice(most))) : null]; };
 function survey(v, again, out, there) {
@@ -194,8 +194,10 @@ function survey(v, again, out, there) {
     v.git && v.top && v.top !== v.path ? h('p', null, 'The project begins at ', h('b', null, bare(v.top)), ', and all of it comes along.') : null, v.runs ? h('div.note', null, h('p', null, OWN(v.runs))) : null, v.changed && v.branch && out ? h('p', null, `${spelled(v.changed, 'file')} ${one ? 'has' : 'have'} changes that are not committed; ${one ? 'it comes' : 'those come'} along when you commit ${one ? 'it' : 'them'}.`) : null,
     v.suspects.length ? h('div.note.stirs', null, h('p', null, h('b', null, v.suspects.length === 1 ? `This one looks like a secret, ${v.git ? 'and whoever may look can read it' : 'so it stays with you and nobody gets it'}:` : `These look like secrets, ${v.git ? 'and whoever may look can read them' : 'so they stay with you and nobody gets them'}:`)), names(v.suspects)) : null,
     v.past.length ? h('div.note.stirs', null, h('p', null, h('b', null, v.past.length === 1 ? 'This one is gone, but the history still has it, and that comes along:' : 'These are gone, but the history still has them, and that comes along:')), names(v.past)) : null,
-    v.git && v.commits ? h('p.quiet', null, `The whole history of this branch comes along${v.authors > 1 ? `, with the names of ${num(v.authors)} people in it` : ''}. Other branches stay with you.`) : null, v.outside?.length ? h('p.quiet', null, `${listed(v.outside)} ${v.outside.length === 1 ? 'thinks on other people’s computers. What she reads' : 'think on other people’s computers. What they read'} goes there.`) : null];
+    v.git && v.commits ? h('p.quiet', null, `The whole history of this branch comes along${v.authors > 1 ? `, with the names of ${num(v.authors)} people in it` : ''}. Other branches stay with you.`) : null, away(v.outside)];
 }
+// Whose reading goes to somebody else, by name, before anybody gets anything.
+export const away = who => (who?.length ? h('p.quiet', null, `${listed(who)} ${who.length === 1 ? 'thinks on other people’s computers. What she reads' : 'think on other people’s computers. What they read'} goes there.`) : null);
 // A whole path behind the one that stands there already, pasted or begun anew: then the new one counts.
 export function afresh(t, near, how = '') { const m = /^.*\/(?=~\/|\/)/.exec(t); if (!m || !(how.startsWith('insertFrom') || (t.startsWith(`${near}/`) && /^(\/|~\/)/.test(t.slice(near.length + 1))))) return t; const n = t.slice(m[0].length); try { return m[0].endsWith('file://') ? decodeURIComponent(n) : n; } catch { return n; } }
 export function offer(app, o) {

@@ -4,7 +4,7 @@
 import { CAPTAINS, CAST } from '../art/cast.js';
 
 export const G = .56, FEET = 246;                           // world units per girl unit; how far her feet are below the middle of her head
-const HALLS = new Set(['gallery', 'lifeboat']);
+const HALLS = new Set(['gallery', 'lifeboat', 'nursery']);
 export const roomy = kind => (HALLS.has(kind) ? .78 : 1);      // a hall for looking at things together: people are smaller in it, the pictures are not
 // One look for each body she has. The Glimmer Twins have two. The captain's costume is kept with the things that were made for the captain.
 // A costume (art/costumes.js) waits at the door of the chapel, and a captain takes the cap off in there.
@@ -39,7 +39,7 @@ export class Places {
     else if (own && !body && spots.desk && at !== 'idle' && at !== 'resting') list.push('desk');
     else if (own && at === 'resting' && spots.bench) list.push('bench');
     const n = { seat: spots.seat?.length || 0, stand: spots.stand?.length || 0 }, order = SOFA.has(kind) || at === 'resting' ? ['seat', 'stand'] : ['stand', 'seat'];
-    for (const what of order) for (let i = 0; i < n[what]; i++) list.push(`${what}:${['cabin', 'garden', 'radio'].includes(kind) || what === 'seat' ? i : (i + hash(p.id)) % n[what]}`);
+    for (const what of order) for (let i = 0; i < n[what]; i++) list.push(`${what}:${['cabin', 'garden', 'radio', 'nursery'].includes(kind) || what === 'seat' ? i : (i + hash(p.id)) % n[what]}`);
     const had = Object.keys(r).find(s => r[s] === key), free = s => !r[s] || r[s] === key || !['bed', 'desk', 'pod'].includes(s) && r[s] === key;
     const wall = s => { const a = place(s); return !a.pose && (a.x < 80 || a.x > room.w - 80); }, stand = s => s.startsWith('stand');
     let pick = list.find(s => free(s) && (!stand(s) || beside(s) && !wall(s))) || list.find(s => free(s) && (!stand(s) || beside(s))) || list.find(free);
@@ -48,7 +48,7 @@ export class Places {
     if (had && list.includes(had) && !['bed', 'bunk', 'desk', 'pod', 'pod2'].includes(pick)) pick = had;            // no musical chairs
     if (!pick) { let i = 0; while (r[`extra:${i}`] && r[`extra:${i}`] !== key) i++; pick = `extra:${i}`; }
     for (const s of Object.keys(r)) if (r[s] === key) delete r[s]; r[pick] = key;
-    const [what, i] = pick.split(':'); if (what === 'extra') { const low = Math.max(...(spots.stand || [spots.captain]).map(s => s.y)), at = FRONT[i % FRONT.length], row = Math.floor(i / FRONT.length); return { x: room.w * at + row * 26, y: low + (kind === 'gallery' ? 44 : 10) + row * 6, pose: kind === 'chapel' ? undefined : 'sit' }; }      // no room left: down on the floor, in front of the others
+    const [what, i] = pick.split(':'); if (what === 'extra') { const low = spots.low ?? Math.max(...(spots.stand || [spots.captain]).map(s => s.y)), at = FRONT[i % FRONT.length], row = Math.floor(i / FRONT.length); return { x: room.w * at + row * 26, y: low + (kind === 'gallery' ? 44 : 10) + row * 6, pose: kind === 'chapel' ? undefined : 'sit' }; }      // no room left: down on the floor, in front of the others
     return i === undefined ? spots[what] : spots[what][i];
   }
 }

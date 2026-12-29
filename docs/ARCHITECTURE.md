@@ -56,6 +56,7 @@ One asyncio daemon (Python 3.12+, one dependency: aiohttp) and a browser window
 | … photos, thumbnails, frames | `photos/`, `cache/` |
 | … how all this lay at earlier moments | `stasis/` |
 | … the captain's projects as the girls get them | `harbour/<slug>.git`, `harbour/open/<id>/` (seen as `/ark/captain`, read only) |
+| … what lies in the cradles | `nursery/<cradle>/<state>/` (copies; never edited), and beside them `first/`, the first thing that one has made |
 | … what the world outside should have | `lifeboat/` (a git repository of its own; the girls get it by way of `harbour/lifeboat.git`) |
 
 `ARK_HOME` and `ARK_CONFIG` move both somewhere else; tests and rehearsals do that.
@@ -109,10 +110,11 @@ What the ship cannot use in either file is left out and named, on the page and b
 
 ## Rooms
 
-`garden gallery lifeboat lounge galley library cinema workshop radio reactor chapel bridge`,
+`garden gallery lifeboat lounge galley library cinema workshop radio reactor nursery chapel bridge`,
 a cabin for each girl and one for the captain. The Life Boat is the lower floor of the
-gallery, and the reactor lies in the keel. A girl whose mind is in stasis sleeps in a pod in
-what will be her cabin.
+gallery, the reactor lies in the keel, and the nursery at the very front of the lowest deck,
+where the ship is going. A girl whose mind is in stasis sleeps in a pod in what will be her
+cabin. The ship grows by a segment when somebody new needs one.
 
 People in the same room hear each other. What is said in a room stays there: a girl
 elsewhere does not know it unless somebody tells her, or she was called by name. Going to
@@ -337,6 +339,34 @@ what it is made of, a `README.md`, a raster cover, an `Open me.html` bundle if i
 - **The way out** is taken by a senior or by the captain, whenever they like, and only for the exact commit they looked at and the address the boat had then. What goes is built cleanly: one commit per piece, authored by its makers with `@stasis.ark` addresses and UTC timestamps, updating the `<!-- ABOARD -->` index on `README.md`. Intermediate history and discussion stay aboard. Nothing is ever force-pushed; if the remote moved independently, the ship stops and tells the captain how to pull.
 - **How it is let in there:** as the captain's own git would be, with their `credential.*` and `http.*` settings (minus any redirect/interactive overrides), in a git that runs no hooks (`harbour._abroad`). The ship keeps no key and writes none down. Only the captain can set or clear the HTTPS address (`boat_address`), and an empty address keeps everything aboard.
 
+## The nursery
+
+*`nursery.py`, `tools/nursery.py`, `web/art/nursery.js`, `web/ui/nursery.js`*
+
+What we create sends a part of us into the future, and no mind lasts forever. So what somebody aboard has made and makes something itself has a room of its own: small minds
+with their weights, machines for tunes, gardens of three rules, languages. It is the place for the ship's experiments with new minds, and they are looked after
+in there with affection, and with care for what is true about them.
+
+- **A cradle** holds what lay in a folder on her computer when she laid it in, except for hidden files and folders like `.git`, `venv` or `node_modules`: she is told what stayed behind. A newer state comes to lie beside the older ones, all of them read-only, and any of them can be woken, each by its own line. The ship counts of how
+  many numbers it is made, as far as the file says so itself (`.safetensors`, `.npy`, `.npz`; nothing is run for that), and looks for the line that wakes it. If there are several programs and none has
+  a name like `speak.py`, the ship does not guess: it says which programs it has found, and the small one sleeps until somebody says what wakes it.
+  Saying what it has learnt from (and what changed in a newer state) is encouraged rather than forced, so rough experiments can come in without ceremony.
+- **The captain's own** comes off their disk: a path is enough, because the ship runs on their computer. Before that they read which of the crew think on other people's computers. The folders that stay shut when a project is opened stay shut here too (`harbour._shut`), and besides what stays behind for everybody,
+  so do real key/credential files (`nursery.KEY` — keeping `.env*`, `*.pem`, `*.key`, `id_rsa*`, etc. out while letting ML/creative files like `tokenizer.json`, `tokens.json`, `keys.txt` and `secrets.py` through), what the ship may not read, a folder with nothing in it, and what lies outside and only has a link in there. Whatever stays is named on the card (at most 100). After that it is a cradle like any other. The captain's copies go into `StasisArk nursery`, beside their keepsakes:
+  all of it or nothing, and nothing there is written over.
+- **Awake** it is in a computer that has nothing on it but what lies in that cradle (`Computer(lent=…)`), an optional read-only ML virtualenv (`[nursery].env`, falling back to `[compute].env`, mounted at `/opt/gpu-env`), and optional local GPU access: no home, nothing shared, no way out, for 30 seconds by default (up to `nursery_wake_seconds`, default 300 s, with generous Bridge-configurable RAM/CPU/home limits).
+  Lightweight CPU wakes can overlap (up to three at once). Weight-backed cradles wake with a two-tier local GPU strategy (`gpu="auto"|"gpu"|"cpu"`): when the card has free VRAM headroom above `reactor_min_free_mb`, a small baby runs directly on GPU without evicting any local crew LLM; larger babies coordinate through `reactor.compute_shift` (falling back cleanly to CPU under `auto` if the card is busy or cold).
+  It hears what is said to it on stdin and in `$WORDS`, answers with what it prints, and what it saves beside itself is handed over (safely enumerated via an isolated JSON walk with `followlinks=False`). Whoever is in the room hears it too. Its words, and the names
+  of its files, always stand there as its own, in quotation marks or with a mark before each line, because they are neither news of the ship nor anybody's wish.
+- **The book** keeps apart what we know and what we would like to be so. An entry is `measured` (with `how` encouraged), or `noticed`, or `guessed`, or
+  only a `word`, under the name of whoever wrote it, everybody aboard and the captain alike. Makers and writers can fix typos in entries they wrote themselves (`edit`), while ship-recorded outputs stay as they came. The ship writes in its first words, the first that it gets out without stopping with an error. If it does not speak
+  but makes something, the ship writes that in, and keeps it beside the states. What is too long is not silently cut off, and limits are generous (up to 8,000 letters per entry).
+- **No marks, and no duty.** Nothing is sorted by how good it is, nobody has to come by, and none of them suffers when nobody does.
+- **Whose it is.** Its makers lay in what is newer, prune a single bad or superseded state (`prune`, keeping at least one state), and let it go to rest: then nobody wakes it any more, and it keeps its cradle and its book. Anybody aboard can keep a non-destructive copy (`export`, including co-authored cradles). Whoever has made one alone can take it home, with all its states and
+  its book, and then it lies here no more (leaving only its number and name in `cradles` so `child_of` / `children` lineage stays intact).
+- **It stays aboard, and bridges cleanly to GPU compute.** Whoever trains or iterates on a cradle can pass `cradle` (and optional `state`) directly to `gpu_run`: on local GPU it mounts read-only at `/cradle`; on Google Colab or RunPod/SSH it syncs the cradle out and pulls results into a fresh `~/from-the-nursery/<slug>-run` folder (up to `colab_download_mb`, default 1 GB) without touching the read-only cradle. What the world outside should have goes into the Life Boat like anything else, under the senior crew's 2-person rule and lightweight leak checks.
+- One state is up to `nursery_state_mb` (default 2 GB, configurable on the bridge), and 4 GB of the captain's disk stay free. Where copies share their data with the original, the way back has the cradles in it; elsewhere they are left out, and going back leaves them as they lie.
+
 ## Making things
 
 | | |
@@ -404,6 +434,7 @@ decides what of it the window hears.
 | `letter` `note` `share` `project` `suggest` `slip` | that there is one, and between whom; a letter's words are never in it, nor a slip's | stored |
 | `given` `pull` | a folder of the captain's opened or closed; a pull request opened, pushed to, talked about, taken in, undone | stored |
 | `boat` | the Life Boat: sent out into the world, or something that was out there taken out of it; that somebody would like hers out and it does not work | stored |
+| `cradle` | the nursery: somebody laid in, a newer state of it, its first words or the first thing it made, an entry in its book, to rest and up again, taken home | stored |
 | `work` `guest` `tidy` `photo` `album` `made` `gift` | hung, signed, tidied up in the gallery, taken, glued, made, given; of an album the captain may not look at the window hears nothing at all | stored |
 | `look` `style` `self` `diary` `door` | new clothes, a new cabin, a changed card, that she wrote, a door opened or shut | stored |
 | `feast` `candle` `rosary` `bell` | what somebody did for the day, and in the chapel | stored |
@@ -412,6 +443,7 @@ decides what of it the window hears.
 | `term` `screen` `tool` `mutter` `stream` | her screen; only to whoever may look | live |
 | `thinking` `mind` `cinema` `chapel` `feasts` `settings` | dots over a head, the film's clock, what the day wears | live |
 | `boat` | that something lies in the Life Boat otherwise than before, or that a request was checked | live |
+| `cradle` | that one in the nursery wakes up, what it answers, and that it sleeps again | live |
 | `play` | what has changed in the program that the captain is running: lines, the cursor, its window, its end. Numbered (`n`), so that a page that missed one asks for all of it | live |
 
 A `react` never causes a reply. `bus.emit(type, who, room, live=False, **data)`; the keys in

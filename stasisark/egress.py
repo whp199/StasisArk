@@ -47,9 +47,10 @@ hooks.slack.com hooks.zapier.com maker.ifttt.com discord.com =discordapp.com api
 """.split())
 
 READS = "From your computer one reads the web and does not post to it. What the world should have goes out with the Life Boat."
-GALLERY = "gallery.ark"                 # two names lead to places aboard: finished things, which are there for everybody,
+GALLERY = "gallery.ark"                 # three names lead to places aboard: finished things, which are there for everybody,
+NURSERY = "nursery.ark"                 # what lies in the cradles, for everybody as well,
 GIT = "git.ark"                         # and the captain's projects, for whom they are open to, with the Life Boat beside them
-ABOARD = {GALLERY: "works", GIT: "given"}          # which part of the ship answers there
+ABOARD = {GALLERY: "works", NURSERY: "nursery", GIT: "given"}          # which part of the ship answers there
 PORTS = (80, 443)
 AT_ONCE = 200                           # connections one girl may have open; a browser needs a few dozen
 HEAD = 64 << 10                         # the longest request head
@@ -111,6 +112,7 @@ def refusal(host: str, allow: frozenset[str] = frozenset()) -> str:
     """Why this name is not for the ship, or nothing. `allow` may override TAKES_POSTS, never HOUSE_NAMES."""
     parts = host.split(".")
     if host == GALLERY: return f"The gallery hangs aboard, so its address is a plain one: http://{GALLERY}/ and the number of the work."
+    if host == NURSERY: return f"The nursery is aboard, so its address is a plain one: http://{NURSERY}/ and the number of the cradle."
     if host == GIT: return f"The captain's projects and the Life Boat are aboard, so their address is a plain one: http://{GIT}/ and the name."
     if _matches(host, TAKES_POSTS) and not (allow and _matches(host, allow)):
         return f"{host} takes posts or files from anybody, and from your computer one only reads. That door is shut."

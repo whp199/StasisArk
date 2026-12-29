@@ -9,18 +9,20 @@ const TOPS = { projects: ['A project', 'crate', 'project'], stories: ['A story',
 const SIGN = { new: 'not out yet', changed: 'a newer one waits', gone: 'taken out' }, OLD = 'This has come aboard since the ship was started. It works after her next start.';
 const web = a => a.replace(/\.git$/, ''), makers = p => listed(p.makers.map(m => tame(m.name))), top = p => TOPS[p.folder.split('/')[0]] || TOPS.art;
 // Whatever happens aboard lays the paper down anew, but not under the captain's pen.
-const writes = card => { const e = document.activeElement; return card.body.contains(e) && e.matches('form input, form textarea'); }, relist = (card, app, build) => card.hear(ev => { if (ev.type === 'lists' && !writes(card)) app.cards.refresh(build); });
+const writes = card => { const e = document.activeElement; return card.body.contains(e) && e.matches('form input, form textarea'); };
+export const relist = (card, app, build) => card.hear(ev => { if (ev.type === 'lists' && !writes(card)) app.cards.refresh(build); });
 // What is on the front of a piece. Without a picture, or if there is none any more, the sign of its kind.
 const front = p => { const plain = () => icon(top(p)[1], 70); return p.cover && p.is !== 'gone' ? h('img', { src: `/aboard/${p.folder.split('/').map(encodeURIComponent).join('/')}?${p.tree.slice(0, 9)}`, alt: '', loading: 'lazy', onerror: e => e.target.replaceWith(plain()) }) : plain(); };
 
 // What takes a while, and what cannot be called back. The state of it lies beside the paper, because the paper is laid down anew whenever something happens aboard.
 // `run(what, fn)`: one thing at a time, and what went wrong is told in its place, or as a sign if the paper is not there any more. `twice` asks once more, and the second half of a double click is no answer.
 // Nor is a key that is held down: each time it repeats, the browser presses the button again.
-function hands(app, again) {
+export function hands(app, again) {
   const at = { busy: '', last: '', wrong: '', sure: null, through: -1e9 }, run = async (what, fn) => { if (at.busy) return; Object.assign(at, { busy: what, last: what, wrong: '', sure: null }); again(); try { await fn(); } catch (e) { at.wrong = e.message; } at.busy = ''; at.through = performance.now(); if (!await again() && at.wrong) { app.toast(at.wrong, 'warn'); at.wrong = ''; } };
   const button = (what, text, doing, fn, big) => { const b = h(`button${big ? '.big' : ''}`, { type: 'button', 'data-key': what, onkeydown: e => { if (e.repeat) e.preventDefault(); }, onclick: () => fn() }, at.busy === what ? doing : text); if (at.busy) hold(b, true); return b; };
   return Object.assign(at, {
     run, once: (what, text, doing, fn, big) => button(what, text, doing, () => run(what, fn), big),
+    answer: (what, text, doing, fn, big) => button(what, text, doing, () => { if (performance.now() - at.through >= 700) run(what, fn); }, big),
     twice: (what, text, yes, doing, fn, big) => button(what, at.sure?.what === what ? yes : text, doing, () => { if (at.busy) return; if (at.sure?.what === what) { if (performance.now() - at.sure.at >= 700) run(what, fn); return; } const mine = at.sure = { what, at: performance.now() }; again(); setTimeout(() => { if (at.sure === mine) { at.sure = null; again(); } }, 9000); }, big),
     sorry: (...of) => (at.wrong && (!of.length || of.includes(at.last.split(' ')[0])) ? h('div.sorry', { role: 'alert' }, rich(at.wrong)) : null),
   });

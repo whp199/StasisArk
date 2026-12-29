@@ -44,6 +44,9 @@ create table if not exists given_to(given integer, who text, may text, ts real, 
 create table if not exists pulls(id integer primary key autoincrement, ts real, updated real, pushed real, given integer, project integer, name text, who text, whom text, word text, title text, text text, branch text, tip text, state text, files integer default 0, plus integer default 0, minus integer default 0, data text, taken text, decided text, seen real);
 create table if not exists pull_words(id integer primary key, pull integer, ts real, who text, text text);
 create index if not exists pull_words_pull on pull_words(pull);
+create table if not exists cradles(id integer primary key, ts real, updated real, name text, what text, learnt_from text, wish text, line text, makers text, child_of text, state integer, bytes integer, numbers integer, rests real, gone real);          -- line: what wakes it, as it is now. makers and child_of: as json. state: how often something newer was laid in, from 1. numbers: of how many it is made, counted by the ship. gone: its makers have taken it home
+create table if not exists cradle_book(id integer primary key autoincrement, cradle integer, ts real, who text, state integer, kind text, text text, how text, asked text, seconds real, line text);          -- line: what wakes this state of it, where one was laid in. kind: as what it was written, measured, noticed, guessed or only a word (nursery.py), or what the ship has seen for itself
+create index if not exists cradle_book_cradle on cradle_book(cradle);
 create table if not exists made(id integer primary key, ts real, who text, kind text, name text, about text, art text);
 create table if not exists chest(made integer, who text, ts real, giver text, primary key(made, who));
 create table if not exists wants(id integer primary key, ts real, who text, text text, next text, touched real, done real, how text);

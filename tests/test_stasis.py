@@ -133,6 +133,13 @@ def test_what_waited_at_the_life_boat_then(ship):
     st = Store(ship.paths.db); assert [(r["title"], r["state"], r["decided"]) for r in st.rows("select * from pulls order by id")] == [("1", "withdrawn", "gemma"), ("2", "declined", "claude"), ("3", "open", None), ("4", "open", None)]; st.close()
 
 
+@pytest.mark.parametrize("shares", [True, False])
+def test_the_cradles_on_the_way_back(ship, shares):
+    """Where a copy costs nothing they go back with the ship. Elsewhere they are in no copy, and lie there as they are."""
+    ship._shares = shares; one, two = (ship.paths.nursery / f"1/{n}/speak.py" for n in (1, 2)); one.parent.mkdir(parents=True); one.write_text("one"); m = ship.keep("a good day", "captain", ["ship"]); assert (ship.where(m, "ship") / "nursery/1/1/speak.py").is_file() is shares
+    two.parent.mkdir(); two.write_text("two"); ship.back(m.name, "ship"); assert one.read_text() == "one" and two.is_file() is not shares
+
+
 def test_a_slip_without_a_name_outlasts_the_way_back(ship):
     """It is in no copy on its first day, and nobody could be told that it is gone."""
     from stasisark import slips

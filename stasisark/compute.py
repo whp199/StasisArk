@@ -35,16 +35,18 @@ from pathlib import Path
 from typing import Any
 
 from . import boxd, memory
-from .box import ETC, _bus, _paper, _why_not, elsewhere, has, limits, plain
+from .box import ETC, _bus, _paper, _why_not, cuda_dirs as _cuda_dirs, elsewhere, has, limits, nvidia_devices as _nvidia_devices, plain
 from .browser import ComputerError
+from .harbour import slug
 from .reactor import ReactorBusy
 
 log = logging.getLogger("ark.compute")
 
 APPROVE_WAIT = 300                      # seconds to wait for a captain approval click when mode = "ask"
 MAX_OUTPUT = 60_000                     # bytes kept from a compute job's stdout/stderr
-MAX_UPLOAD = 64 << 20                   # bytes max for a synced project tarball uploaded to Colab
-MAX_DOWNLOAD = 256 << 20                # bytes max extracted back from Colab into a crew folder
+MAX_UPLOAD = 256 << 20                  # bytes max for a synced project or cradle tarball uploaded to Colab
+MAX_DOWNLOAD = 1024 << 20               # default bytes max extracted back from Colab (overridable via `colab_download_mb`)
+_DEFAULT_MAX_DOWNLOAD = MAX_DOWNLOAD
 USAGE_TTL = 120                         # seconds to cache `colab usage` output
 SSH_OPTS = ("-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3")
 COLAB_GPU_ORDER = ("CPU", "T4", "L4", "G4", "A100", "H100")
@@ -57,13 +59,17 @@ os.makedirs("/content/work", exist_ok=True)
 if os.path.exists("/content/_ark_in.tar.gz"):
     subprocess.run(["tar", "-xzf", "/content/_ark_in.tar.gz", "-C", "/content/work"], check=True)
     os.remove("/content/_ark_in.tar.gz")
+if os.path.exists("/content/_ark_cradle.tar.gz"):
+    os.makedirs("/content/cradle", exist_ok=True)
+    subprocess.run(["tar", "-xzf", "/content/_ark_cradle.tar.gz", "-C", "/content/cradle"], check=True)
+    os.remove("/content/_ark_cradle.tar.gz")
 r = subprocess.run(["bash", "/content/_ark_run.sh"], cwd="/content/work")
 sys.exit(r.returncode)
 """
 
 _COLAB_PACK = """import os, sys, tarfile
 skip = {".git", "__pycache__", ".venv", "venv", "node_modules", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
-root, out, limit, total = "/content/work", "/content/_ark_out.tar.gz", 256 << 20, 0
+root, out, limit, total = "/content/work", "/content/_ark_out.tar.gz", %d, 0
 with tarfile.open(out, "w:gz") as tf:
     for base, dirs, files in os.walk(root):
         dirs[:] = [d for d in sorted(dirs) if d not in skip]
@@ -187,22 +193,6 @@ def _parse_colab_usage(text: str) -> str:
     return f"{bits[0]} ({', '.join(bits[1:])})" if len(bits) > 1 else bits[0]
 
 
-def _nvidia_devices() -> list[str]:
-    """Host GPU device nodes to expose inside the local GPU compute sandbox."""
-    devs = sorted(set(globmod.glob("/dev/nvidia*")))
-    if os.path.exists("/dev/dri"): devs.append("/dev/dri")
-    return devs
-
-
-def _cuda_dirs() -> list[str]:
-    """Read-only CUDA toolkit paths under /usr/local or /opt if present."""
-    out: list[str] = []
-    for pat in ("/usr/local/cuda", "/usr/local/cuda-*", "/opt/cuda", "/opt/cuda-*"):
-        for p in sorted(globmod.glob(pat)):
-            if os.path.isdir(p) and p not in out: out.append(p)
-    return out
-
-
 class Compute:
     def __init__(self, ark):
         self.ark = ark
@@ -211,6 +201,23 @@ class Compute:
         self._running: set[asyncio.subprocess.Process] = set()
         self._active_colab: dict[str, tuple[str, list[str], str]] = {}
         self._colab_usage_cache: tuple[float, str] = (0.0, "")
+
+    def _colab_download_limit(self) -> int:
+        return MAX_DOWNLOAD if MAX_DOWNLOAD != _DEFAULT_MAX_DOWNLOAD else int(self.ark.config.get("colab_download_mb", 1024)) << 20
+
+    def _resolve_cradle(self, cradle: int, state: int | None = None) -> tuple[dict[str, Any], int, Path]:
+        nursery = getattr(self.ark, "nursery", None)
+        if not nursery: raise ComputerError("This ship has no nursery.")
+        try: c = nursery._one(cradle)
+        except Exception as e: raise ComputerError(str(e)) from None
+        theirs = nursery.states(cradle)
+        n = state or c["state"]
+        if n not in theirs:
+            raise ComputerError(f"There is no state {n} of \"{c['name']}\" in the nursery.")
+        at = nursery.top / str(cradle) / str(n)
+        if not at.is_dir():
+            raise ComputerError(f"What lay in cradle {cradle} (state {n}) is not there any more.")
+        return c, n, at
 
     def _spec(self) -> tuple[str, dict[str, RemoteTarget]]:
         return _parse_targets(self.ark.config.get("compute"), self.ark.config)
@@ -292,11 +299,12 @@ class Compute:
                 if t.kind == "colab":
                     bal = f" — balance: {colab_bal}" if colab_bal else ""
                     ask = " [requires captain approval]" if t.ask else ""
-                    lines.append(f"- `{t.name}` (Google Colab): {t.about}{bal}{ask}. Pass `folder` (e.g. ~/my_project) to sync files out and results back.")
+                    lines.append(f"- `{t.name}` (Google Colab): {t.about}{bal}{ask}. Pass `folder` (e.g. ~/my_project) or `cradle` (from the nursery) to sync files out and pull results back.")
                 else:
-                    lines.append(f"- `{t.name}` ({t.kind}): {t.about or t.host}")
+                    lines.append(f"- `{t.name}` ({t.kind}, e.g. RunPod): {t.about or t.host}. Pass `folder` or `cradle` to sync files out and pull results back.")
         else:
-            lines.append("No cloud/external GPU targets (Google Colab or RunPod) are enabled yet. The captain can enable Google Colab on the bridge or configure a target in ark.toml.")
+            lines.append("No cloud/external GPU targets (Google Colab or RunPod) are enabled yet. The captain can enable Google Colab on the bridge or configure a RunPod/SSH target in ark.toml.")
+        lines.append("Tip: pass `cradle` (and optional `state`) to mount a nursery cradle read-only at `/cradle` on local GPU, or sync it directly to Colab/RunPod.")
         return "\n".join(lines)
 
     async def status_text_async(self) -> str:
@@ -305,11 +313,12 @@ class Compute:
         bal = await self.colab_usage(colab_t.auth) if colab_t else ""
         return self.status_text(bal)
 
-    async def run(self, seat, command: str, *, where: str = "", minutes: int | None = None, folder: str = "", gpu: str = "") -> str:
-        """Run a GPU compute command on the local card, Google Colab, or a configured SSH target."""
+    async def run(self, seat, command: str, *, where: str = "", minutes: int | None = None, folder: str = "", gpu: str = "", cradle: int | None = None, state: int | None = None) -> str:
+        """Run a GPU compute command on the local card, Google Colab, or a configured SSH/RunPod target."""
         command = command.replace("\0", "").strip()
         if not command: raise ComputerError("Say what command to run.")
         if len(command.encode()) > 100_000: raise ComputerError("That command is too long. Write it to a script file first, then run the file.")
+        cradle_info = self._resolve_cradle(cradle, state) if cradle is not None else None
         env_path, targets = self._spec()
         where = (where or "").strip() or self.default_where()
 
@@ -321,12 +330,13 @@ class Compute:
                 hint = f" Use `where: {next(iter(targets))}` instead." if targets else " Ask the captain if you would like to borrow the card."
                 raise ComputerError(f"Local GPU compute is switched off in the bridge settings.{hint}")
             if mode == "ask": await self._ask_captain(seat, where, command, want_min)
+            if cradle_info: return await self._run_local(seat, command, want_min, env_path, cradle_dir=cradle_info[2])
             return await self._run_local(seat, command, want_min, env_path)
 
         target = targets.get(where)
         if not target:
             known = ", ".join(["local", *targets])
-            raise ComputerError(f"There is no compute target called {where}. Available: {known}. Ask the captain to enable Google Colab on the bridge or configure a remote target.")
+            raise ComputerError(f"There is no compute target called {where}. Available: {known}. Ask the captain to enable Google Colab on the bridge or configure a RunPod/SSH target.")
 
         if target.kind == "colab":
             max_min = max(1, int(self.ark.config.get("colab_job_minutes", 30)))
@@ -334,13 +344,13 @@ class Compute:
             accel_kind, accel_val = _select_colab_accel(target, gpu)
             if target.ask:
                 await self._ask_captain(seat, f"{where} ({accel_val or 'CPU'})", command, want_min)
-            return await self._run_colab(seat, target, command, want_min, folder, accel_kind, accel_val)
+            return await self._run_colab(seat, target, command, want_min, folder, accel_kind, accel_val, cradle_info=cradle_info)
 
         max_min = 240
         want_min = max(1, min(int(minutes or int(self.ark.config.get("gpu_job_minutes", 15))), max_min))
         if target.ask or self.ark.config.get("gpu_compute") == "ask":
             await self._ask_captain(seat, where, command, want_min)
-        return await self._run_ssh(seat, target, command, want_min, folder)
+        return await self._run_ssh(seat, target, command, want_min, folder, cradle_info=cradle_info)
 
     async def _ask_captain(self, seat, where: str, command: str, minutes: int) -> None:
         self._next_id += 1
@@ -358,11 +368,12 @@ class Compute:
             raise ComputerError("The captain declined that GPU request for now.")
 
     # ---- Google Colab cloud GPU -------------------------------------------------
-    async def _run_colab(self, seat, target: RemoteTarget, command: str, minutes: int, folder: str, accel_kind: str, accel_val: str) -> str:
+    async def _run_colab(self, seat, target: RemoteTarget, command: str, minutes: int, folder: str, accel_kind: str, accel_val: str, *, cradle_info: tuple[dict[str, Any], int, Path] | None = None) -> str:
         colab = _find_colab()
         if not colab:
             raise ComputerError("Google Colab CLI (`colab`) is not installed on the host. The captain can install it with `uv tool install google-colab-cli`.")
         local_dir = _resolve_project_dir(seat, self.ark.paths.shared, folder) if folder else None
+        dl_limit = self._colab_download_limit()
         session = f"ark-{seat.id}-{secrets.token_hex(4)}"
         env = _colab_env()
         began = time.monotonic()
@@ -388,13 +399,20 @@ class Compute:
             exec_out = b""
             pull_note = ""
             try:
-                # 2. Upload project folder tarball (if requested)
-                if local_dir:
+                # 2. Upload project folder and/or nursery cradle tarball
+                work_src = local_dir or (cradle_info[2] if cradle_info else None)
+                if work_src:
                     in_tar = tmp_path / "in.tar.gz"
-                    await asyncio.to_thread(_pack_folder, local_dir, in_tar, MAX_UPLOAD)
-                    uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(in_tar), "/content/_ark_in.tar.gz"], timeout=120, env=env)
+                    await asyncio.to_thread(_pack_folder, work_src, in_tar, max(MAX_UPLOAD, dl_limit))
+                    uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(in_tar), "/content/_ark_in.tar.gz"], timeout=180, env=env)
                     if uc != 0:
                         raise ComputerError(f"Could not upload project folder to Colab: {plain(uo).strip()[-300:]}")
+                if local_dir and cradle_info:
+                    c_tar = tmp_path / "cradle.tar.gz"
+                    await asyncio.to_thread(_pack_folder, cradle_info[2], c_tar, max(MAX_UPLOAD, dl_limit))
+                    uc, uo = await self._run_colab_step([colab, *base_args, "upload", "-s", session, str(c_tar), "/content/_ark_cradle.tar.gz"], timeout=180, env=env)
+                    if uc != 0:
+                        raise ComputerError(f"Could not upload nursery cradle to Colab: {plain(uo).strip()[-300:]}")
 
                 # 3. Upload shell script and execute via driver (exact exit-code propagation, no IPython escaping bugs)
                 run_sh = tmp_path / "run.sh"
@@ -408,16 +426,21 @@ class Compute:
                 exec_args = [colab, *base_args, "exec", "-s", session, "--timeout", str(minutes * 60), "-f", str(driver)]
                 exec_code, exec_out, timed_out = await self._run_colab_exec(exec_args, timeout=minutes * 60 + 30, env=env)
 
-                # 4. Pack and download outputs back into her project folder
-                if local_dir and not timed_out:
+                # 4. Pack and download outputs back into her project folder (or a fresh ~/from-the-nursery/<slug>-run folder)
+                if work_src and not timed_out:
                     pack_py = tmp_path / "pack.py"
-                    pack_py.write_text(_COLAB_PACK, encoding="utf-8")
+                    pack_py.write_text(_COLAB_PACK % dl_limit, encoding="utf-8")
                     pc, po = await self._run_colab_step([colab, *base_args, "exec", "-s", session, "--timeout", "120", "-f", str(pack_py)], timeout=130, env=env)
                     if pc == 0:
                         out_tar = tmp_path / "out.tar.gz"
-                        dc, do = await self._run_colab_step([colab, *base_args, "download", "-s", session, "/content/_ark_out.tar.gz", str(out_tar)], timeout=180, env=env)
+                        dc, do = await self._run_colab_step([colab, *base_args, "download", "-s", session, "/content/_ark_out.tar.gz", str(out_tar)], timeout=240, env=env)
                         if dc == 0 and out_tar.is_file():
-                            await asyncio.to_thread(_unpack_folder, out_tar, local_dir, MAX_DOWNLOAD)
+                            if local_dir:
+                                await asyncio.to_thread(_unpack_folder, out_tar, local_dir, dl_limit)
+                            else:
+                                pull_dir, pull_label = _fresh_run_dir(seat.home, slug(cradle_info[0]["name"]))
+                                await asyncio.to_thread(_unpack_folder, out_tar, pull_dir, dl_limit)
+                                pull_note = f"\n(Outputs saved to {pull_label}.)"
                         else:
                             pull_note = f"\n(Downloading outputs from Colab failed: {plain(do).strip()[-200:]})"
                     else:
@@ -477,7 +500,7 @@ class Compute:
         return p.returncode, cap.bytes(), timed_out
 
     # ---- local GPU shift --------------------------------------------------------
-    async def _run_local(self, seat, command: str, minutes: int, env_path: str) -> str:
+    async def _run_local(self, seat, command: str, minutes: int, env_path: str, *, cradle_dir: Path | None = None) -> str:
         if not self.ark.reactor or not hasattr(self.ark.reactor, "compute_shift"):
             raise ComputerError("Local GPU compute is not available on this reactor.")
         if not has("bwrap"): raise ComputerError("GPU compute needs bubblewrap (bwrap), which is not installed.")
@@ -495,17 +518,17 @@ class Compute:
         label = " ".join(command.split())[:60]
         try:
             async with self.ark.reactor.compute_shift(seat, label, cancel):
-                return await self._exec_local_bwrap(seat, command, minutes * 60, env_path, devs, proc_holder, lambda: interrupted)
+                return await self._exec_local_bwrap(seat, command, minutes * 60, env_path, devs, proc_holder, lambda: interrupted, cradle_dir=cradle_dir)
         except ReactorBusy as e:
             raise ComputerError(str(e)) from None
 
-    async def _exec_local_bwrap(self, seat, command: str, timeout: float, env_path: str, devs: list[str], proc_holder: list, was_interrupted) -> str:
+    async def _exec_local_bwrap(self, seat, command: str, timeout: float, env_path: str, devs: list[str], proc_holder: list, was_interrupted, *, cradle_dir: Path | None = None) -> str:
         fds: list[int] = []
         began = time.monotonic()
         under = await limits(int(self.ark.config.get("box_memory_gb", 6)) * 2, int(self.ark.config.get("box_cpu_pct", 400)))
         scope = [*under, f"--unit=ark-gpu-{seat.id}-{secrets.token_hex(4)}", f"--description={seat.name}'s GPU compute job", "--"] if under else []
         try:
-            walls = self._local_walls(seat, fds, env_path, devs)
+            walls = self._local_walls(seat, fds, env_path, devs, cradle_dir=cradle_dir)
             fds.append(_paper("\0".join(walls) + "\0"))
             p = await asyncio.create_subprocess_exec(
                 *scope, "/usr/bin/env", "-i", has("bwrap"), "--args", str(fds[-1]), "--", "/bin/bash", "-s",
@@ -549,7 +572,7 @@ class Compute:
         tail = f"(exit code {p.returncode}, {elapsed:.1f}s on local GPU)" if p.returncode else f"(finished in {elapsed:.1f}s on local GPU)"
         return "\n".join(x for x in (text or "(no output)", tail) if x)
 
-    def _local_walls(self, seat, fds: list[int], env_path: str, devs: list[str]) -> list[str]:
+    def _local_walls(self, seat, fds: list[int], env_path: str, devs: list[str], *, cradle_dir: Path | None = None) -> list[str]:
         me, home = seat.id, f"/home/{seat.id}"
         person = re.sub(r"[^\w .'-]", "", seat.name or me)
         tmp_mb = max(4096, int(self.ark.config.get("box_tmp_mb", 4096)))
@@ -576,6 +599,8 @@ class Compute:
         if shared and shared.exists():
             a += ["--bind", str(shared.resolve()), "/ark/shared"]
             if (shared / "library").exists(): a += ["--ro-bind", str((shared / "library").resolve()), "/ark/shared/library"]
+        if cradle_dir and cradle_dir.is_dir():
+            a += see(str(cradle_dir.resolve()), "/cradle")
         path_parts = [f"{home}/.local/bin"]
         if env_path and (ep := Path(env_path).expanduser()).is_dir():
             a += ["--ro-bind", str(ep.resolve()), "/opt/gpu-env"]
@@ -594,7 +619,7 @@ class Compute:
         return [*a, "--chdir", home, "--remount-ro", "/"]
 
     # ---- remote compute (RunPod / SSH) ------------------------------------------
-    async def _run_ssh(self, seat, target: RemoteTarget, command: str, minutes: int, folder: str) -> str:
+    async def _run_ssh(self, seat, target: RemoteTarget, command: str, minutes: int, folder: str, *, cradle_info: tuple[dict[str, Any], int, Path] | None = None) -> str:
         if not shutil.which("ssh"): raise ComputerError("Remote compute needs `ssh` on the host machine.")
         local_dir = _resolve_project_dir(seat, self.ark.paths.shared, folder) if folder else None
         ssh_base = ["ssh", *SSH_OPTS, "-p", str(target.port)]
@@ -603,12 +628,16 @@ class Compute:
             if not kf.is_file(): raise ComputerError(f"The SSH key for {target.name} is missing on the host. Tell the captain.")
             ssh_base += ["-i", str(kf)]
         dest = f"{target.user}@{target.host}"
-        remote_dir = f"{target.dir.rstrip('/')}/{seat.id}" + (f"/{local_dir.name}" if local_dir else "")
+        sub = local_dir.name if local_dir else f"cradle-{cradle_info[0]['id']}-{cradle_info[1]}" if cradle_info else ""
+        remote_dir = f"{target.dir.rstrip('/')}/{seat.id}" + (f"/{sub}" if sub else "")
         began = time.monotonic()
 
-        # Sync project folder out (without private diary/notes or .git)
+        # Sync project folder and/or nursery cradle out (without private diary/notes or .git)
         if local_dir:
             await _ssh_push(ssh_base, dest, local_dir, remote_dir)
+            if cradle_info: await _ssh_push(ssh_base, dest, cradle_info[2], f"{remote_dir}/cradle")
+        elif cradle_info:
+            await _ssh_push(ssh_base, dest, cradle_info[2], remote_dir)
 
         # Run command remotely via stdin
         run_cmd = f"mkdir -p {shlex.quote(remote_dir)} && cd {shlex.quote(remote_dir)} && bash -s"
@@ -633,10 +662,16 @@ class Compute:
 
         raw = cap.bytes()
 
-        # Pull outputs back into her project folder
+        # Pull outputs back into her project folder (or a fresh ~/from-the-nursery/<slug>-run folder)
         pull_note = ""
-        if local_dir and not timed_out:
-            try: await _ssh_pull(ssh_base, dest, remote_dir, local_dir)
+        if (local_dir or cradle_info) and not timed_out:
+            try:
+                if local_dir:
+                    await _ssh_pull(ssh_base, dest, remote_dir, local_dir)
+                else:
+                    pull_dir, pull_label = _fresh_run_dir(seat.home, slug(cradle_info[0]["name"]))
+                    await _ssh_pull(ssh_base, dest, remote_dir, pull_dir)
+                    pull_note = f"\n(Outputs saved to {pull_label}.)"
             except ComputerError as e: pull_note = f"\n(Syncing files back failed: {e})"
 
         elapsed = time.monotonic() - began
@@ -697,6 +732,20 @@ def _unpack_folder(src_tar: Path, local_dir: Path, limit: int) -> None:
                     total += len(chunk)
                     if total > limit: break
                     out.write(chunk)
+
+
+def _fresh_run_dir(home: Path, name: str) -> tuple[Path, str]:
+    """Allocate a fresh non-colliding folder under ~/from-the-nursery/<slug>-run for remote cradle outputs."""
+    base = home / "from-the-nursery"
+    base.mkdir(parents=True, exist_ok=True)
+    n = 1
+    while True:
+        leaf = f"{name}-run" if n == 1 else f"{name}-run-{n}"
+        cand = base / leaf
+        if not os.path.lexists(cand):
+            cand.mkdir(parents=True, exist_ok=False)
+            return cand, f"~/from-the-nursery/{leaf}"
+        n += 1
 
 
 def _resolve_project_dir(seat, shared: Path | None, folder: str) -> Path:

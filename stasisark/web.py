@@ -32,12 +32,15 @@ from aiohttp.helpers import content_disposition_header
 from . import __version__, albums, crayons, holidays, keepsakes, logbook, made, mcp, memory, mirror, places, prayers, safe, slips, snap, words
 from . import patterns as cuts
 from . import play as plays
+from .ark import SOUNDS
+from .lifeboat import _at
 from .bus import HALF
 from .cinema import Already
 from .config import OPEN
 from .feasts import spell
 from .feeds import FeedError
 from .harness import Image, missing
+from .nursery import WOKEN
 from .paths import WEB
 from .stasis import NoWay, because
 from .tools.home import things
@@ -95,7 +98,7 @@ def state(ark) -> dict[str, Any]:
         "talk": [e for x in st.last_events(240, ["say", "act", "react", "share"]) if (e := ark.doors.told(x))][-60:], "doors": ark.doors.view(),
         "table": ark.finds.on_table(8, 14), "notes": st.rows("select * from notes where off is null order by id desc limit 24"),
         "works": ark.works.list(60), "storeroom": ark.works.order(), "projects": projects(ark), "ideas": [{**i, "said": json.loads(i["said"] or "{}")} for i in st.rows("select * from ideas where done is null order by id desc limit 100")], "slips": slips.waiting(st),
-        "given": ark.given.rows(), "pulls": ark.given.pulls(), "boat": ark.lifeboat.view(),
+        "given": ark.given.rows(), "pulls": ark.given.pulls(), "boat": ark.lifeboat.view(), "nursery": {"cradles": ark.nursery.all(), "awake": ark.nursery.awake and ark.nursery.awake["id"], "outside": ark.given.outside(), "gpu": ark.nursery.has_gpu()},
         "letters": letters(ark), "photos": photos(ark, 40), "albums": [cover(ark, a) for a in albums.shelf(ark, "captain")], "radio": radio(ark), "cinema": cinema(ark), "reactor": reactor_(ark), "away": away, "chapel": ark.chapel.view(), "feasts": ark.feasts.view(),
         "settings": {k: ark.config[k] for k in OPEN if k != "crew"}, "spent": st.spent(),
     }
@@ -878,6 +881,62 @@ async def boat_take_out(ark, folder: str): return {"said": await ark.lifeboat.ta
 
 @verb
 async def boat_address(ark, url: str): return await ark.lifeboat.give_address(url)
+
+
+# ---- the nursery ------------------------------------------------------------------------------
+def _cradle(ark, id: int) -> dict: c = ark.nursery.get(id); return {**c, "at": _at(ark.nursery.top / str(id) / str(c["state"]))}
+
+
+@verb
+async def cradle(ark, id: int): return _cradle(ark, id)
+
+
+@verb
+async def cradle_wake(ark, id: int, say: str = "", state: int | None = None, gpu: str = "auto"):
+    """The captain wakes one of them. What they said to it and what it answered is heard in the nursery, and the first words of all are kept."""
+    w = await ark.nursery.wake("captain", id, say, state=state, gpu=gpu); ark.nursery.tidy(id); mark = f"{WOKEN}{id}-"
+    kinds = {n: snap.TYPES.get(Path(n).suffix[1:].lower()) for n in w.made}
+    heard = [{"name": n, "at": ark.keep(w.made[n], k, mark)} for n, k in [(n, k) for n, k in kinds.items() if k in SOUNDS][:6]]          # a picture comes from the darkroom instead: a drawing may bring a script of its own
+    return {"id": w.id, "n": w.n, "state": w.state, "asked": w.asked, "said": w.said, "more": w.more, "stumbled": w.stumbled, "seconds": w.seconds, "code": w.code, "late": w.late, "trouble": w.trouble, "made": list(w.made), "left": w.left, "first": w.first, "about": w.about, "on_gpu": w.on_gpu, "picture": ark.keep(w.picture, "image/jpeg", mark) if w.picture else None, "sounds": heard}
+
+
+@verb
+async def cradle_write(ark, id: int, kind: str, text: str = "", how: str = "", n: int | None = None): ark.nursery.tend("captain", id, kind, text, how, n); return _cradle(ark, id)
+
+
+@verb
+async def cradle_edit(ark, id: int, entry: int, text: str = "", how: str | None = None):
+    """Fix a typo in an entry the captain wrote themselves."""
+    ark.nursery.edit_entry("captain", id, entry, text, how); return _cradle(ark, id)
+
+
+@verb
+async def cradle_lay(ark, path: str, name: str = "", what: str = "", learnt_from: str = "", wakes_with: str = "", wish: str = "", makers: list[str] | None = None, child_of: list[int] | None = None, id: int | None = None, changed: str = ""):
+    """Something of the captain's own, copied off their disk. With `id` it is a newer state of one that lies there."""
+    if any(w not in ark.seats for w in makers or ()): raise No("One of those who made it with you is not aboard.")
+    if {*(child_of or ())} - {c["id"] for c in ark.nursery.all()}: raise No("One of those that it comes from does not lie here any more.")
+    c = await ark.nursery.lay_in("captain", path, name, what, learnt_from, wakes_with, wish, makers or (), child_of or (), id, changed)
+    return {"id": c["id"], "state": c["state"], "n": len(c["files"]), "runs": c["runs"], "stayed": c["stayed"], "up": c["up"], "line": c["line"] if c["anew"] else ""}
+
+
+@verb
+async def cradle_rest(ark, id: int, on: bool): ark.nursery.rest("captain", id, on); return _cradle(ark, id)
+
+
+@verb
+async def cradle_prune(ark, id: int, state: int):
+    """Remove a single bad or superseded state of one of the captain's cradles."""
+    await ark.nursery.prune("captain", id, state); return _cradle(ark, id)
+
+
+@verb
+async def cradle_export(ark, id: int):
+    """Keep a copy of all states and the book of any cradle on the captain's disk without removing it."""
+    return {"at": await ark.nursery.export("captain", id)}
+
+
+@verb
+async def cradle_home(ark, id: int): return {"at": await ark.nursery.home("captain", id)}
 
 
 # ---- plumbing ------------------------------------------------------------------------------

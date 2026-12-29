@@ -10,7 +10,7 @@ import { level } from './bank.js';
 import { roomStyle } from './style.js';
 
 export class Scenery {
-  constructor(bank) { this.bank = bank; this.dress = {}; this.info = {}; this.shown = {}; this.sight = null; this.nextSight = 40; this.feast = null; this.lamps = []; document.addEventListener('crayon', () => { this.near = this.whole = null; }); }
+  constructor(bank) { this.bank = bank; this.dress = {}; this.info = {}; this.shown = {}; this.sight = null; this.nextSight = 40; this.feast = null; this.lamps = []; this.before = {}; document.addEventListener('crayon', () => { this.near = this.whole = null; }); }
   build(seats, name) { this.plan = plan(seats); this.name = name; this.bolts = null; for (const r of this.plan.rooms) this.wear(r.id, {}); }
 
   // The calendar turned a page: whatever wears something else now is drawn again.
@@ -85,9 +85,9 @@ export class Scenery {
     const kind = this.feast?.sky; if (!kind || !this.feast.night || !cam.sees(r.x, r.y, r.w, r.h)) return; const [x, y] = cam.screen(r.x, r.y), k = cam.k, dome = new Path2D(); dome.addPath(new Path2D(DOME(r.w, r.h)), new DOMMatrix([k, 0, 0, k, x, y])); ctx.save(); ctx.clip(dome);
     sky(ctx, { x: x + r.w * k * .12, y: y + r.h * k * .1, w: r.w * k * .76, h: r.h * k * .5, sx: .3, sy: .22 }, kind, now + 40, { colours: this.feast.colours, z: Math.min(2, k * .75) }); ctx.restore();
   }
-  // Furniture that stands before the people.
+  // Furniture that stands before the people. `n` is what lies on it or in it; until that is drawn it stands there as it was.
   front(ctx, cam, r, name, n = 0) {
-    const key = `front:${name}:${r.w}:${n}`, p = this.bank.get(key, level(cam.k), r.w, r.h, s => FRONT[name](s, r.w, r.h, n)) || this.bank.any(key); if (p) { const [x, y] = cam.screen(r.x, r.y); ctx.drawImage(p.img, x, y, r.w * cam.k, r.h * cam.k); }
+    const key = `front:${name}:${r.w}:${JSON.stringify(n)}`, now = this.bank.get(key, level(cam.k), r.w, r.h, s => FRONT[name](s, r.w, r.h, n)) || this.bank.any(key), p = now || this.before[name]; if (now) this.before[name] = now; if (p) { const [x, y] = cam.screen(r.x, r.y); ctx.drawImage(p.img, x, y, r.w * cam.k, r.h * cam.k); }
   }
   frost(ctx, cam, r, at) { const p = this.bank.get('frost', level(cam.k), 140, 280, s => frost(s, 70, 262)) || this.bank.any('frost'); if (p) { const [x, y] = cam.screen(r.x + at.x - 70, r.y + at.y + 14 - 262); ctx.drawImage(p.img, x, y, 140 * cam.k, 280 * cam.k); } }
   ribs(ctx, cam) { const k = level(cam.k); for (const { x, y, h } of this.bolts ||= ribs(this.plan)) { if (!cam.sees(x - 20, y - 14, 40, h + 28)) continue; const p = this.bank.get(`rib:${h}`, k, 40, h + 28, s => { s.move(20, 14); rib(s, h); }) || this.bank.any(`rib:${h}`); if (p) { const [a, b] = cam.screen(x - 20, y - 14); ctx.drawImage(p.img, a, b, 40 * cam.k, (h + 28) * cam.k); } } }

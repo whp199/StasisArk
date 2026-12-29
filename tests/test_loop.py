@@ -174,6 +174,14 @@ async def test_the_same_thing_again_and_again(ark, home):
     assert (await live(mind))[-1] == Done()
 
 
+async def test_the_same_word_to_a_small_one(ark, home):
+    """Whoever wants to know how often it speaks of rain says the same to it ten times, and counts. Only if the same answer comes each time it is a circle."""
+    done = []
+    async def does(seat, name, args): done.append(name); return Result(f"\"Pip\" says:\n> rain and {('fog', 'wind')[len(done) % 2] if len(done) < 12 else 'rain'}")
+    ark.tools.call = does; mind, s = await home(), ark.server; wake = call("wake_cradle", {"number": 1, "say": "rain"}); s.answers = [wake] * 10 + [call("tend_cradle", {"number": 1, "do": "measured", "text": "5 of 10 speak of fog.", "how": "ten times the word rain"}), say("Done.")]
+    assert texts(await live(mind)) == [("Done.", True)] and done == ["wake_cradle"] * 10 + ["tend_cradle"] and "times in a row" not in str(s.chats); s.answers = [wake] * 9; assert "five times" in (await live(mind))[-1].error
+
+
 async def test_the_same_key_in_a_game(ark, home):
     """Right, Right, Right is how one plays, and down, down, down is how one reads. Nobody stops her as long as something else comes of it. Four times the same note on the fridge are enough, whatever its number is."""
     async def does(seat, name, args): ark.tools.calls.append(args); return Result(f"Number {min(len(ark.tools.calls), 9)}.")

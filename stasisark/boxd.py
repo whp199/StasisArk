@@ -345,25 +345,26 @@ async def ls(ask: dict, reader, writer) -> None:
 
 
 async def pack(ask: dict, reader, writer) -> None:
-    """A file, or a folder and what is in it, sent to the ship. Hidden things, pipes, odd names and links to folders stay; a link to a file is sent as that file."""
-    top, left = ask["path"].rstrip("/") or "/", ask["limit"]
+    """A file, or a folder and what is in it, sent to the ship. Hidden things, pipes, odd names and links to folders stay, and are named at the end; a link to a file is sent as that file."""
+    top, left, stayed = ask["path"].rstrip("/") or "/", ask["limit"], []
     files = [(os.path.basename(top), top)] if not os.path.isdir(top) else []
     if not files and not ask.get("whole", True) and f"{os.path.realpath(HOME)}/".startswith(os.path.realpath(top).rstrip("/") + "/"):
         raise OSError(errno.EPERM, "that is your whole home, with your diary in it. Put what belongs together into a folder of its own, and take that")
     if not files:
         for folder, inside, names in os.walk(top):
-            inside[:] = sorted(d for d in inside if carries(d) and not d.startswith(".") and d not in ask.get("skip", ()))
-            files += [(os.path.relpath(os.path.join(folder, n), top), os.path.join(folder, n)) for n in sorted(names) if carries(n) and not n.startswith(".")]
+            goes = {n for n in (*inside, *names) if carries(n) and not n.startswith(".")} - {d for d in inside if d in ask.get("skip", ()) or os.path.islink(os.path.join(folder, d))}
+            stayed += [os.path.relpath(os.path.join(folder, n), top) + "/" * (n in inside) for n in sorted((*inside, *names)) if n not in goes]; inside[:] = sorted(d for d in inside if d in goes)
+            files += [(os.path.relpath(os.path.join(folder, n), top), os.path.join(folder, n)) for n in sorted(names) if n in goes]
             if len(files) > ask["most"]: raise OSError(errno.EFBIG, f"there are more than {ask['most']} files in it")
     for name, path in files:
         try: fd, st = opened(path)
         except OSError:
             if path == top: raise
-            continue
+            stayed.append(name); continue
         if st.st_size > left: os.close(fd); raise OSError(errno.EFBIG, f"it is larger than {ask['limit'] >> 20} MB")
         writer.write(frame(b"F", name.encode()))
         left -= await send(fd, writer, left)
-    writer.write(frame(b"J", {}))
+    writer.write(frame(b"J", {"stayed": stayed[:100]}))
 
 
 # ---- her screen ----

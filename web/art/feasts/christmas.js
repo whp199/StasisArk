@@ -78,6 +78,7 @@ export const christmas = {
     garland(s, [[44, 8], [w * .5, 14], [w - 8, 8]], { sag: 8 }); const lamps = [], y = t => 116 + 44 * t * (1 - t) * .9; let d = ''; for (let i = 0; i <= 20; i++) d += `${i ? 'L' : 'M'}${70 + (w - 140) * i / 20} ${y(i / 20)}`; s.line(d, .5, '#22402f');
     for (let i = 0; i < 10; i++) { const t = (i + .5) / 10, x = 70 + (w - 140) * t, c = LAMPS[i % 5]; s.shape(circle(x, y(t) + 6, 5), c, { ink: .4 }); lamps.push([x, y(t) + 6, c]); } wreath(s, 98, 156, 15); return { lamps };
   },
+  nursery(s, w, h) { garland(s, [[8, 10], [w * .33, 16], [w * .66, 16], [w - 8, 10]], { sag: 8 }); bow(s, 27, f(h) - 166, .95); return {}; },          // the giraffe is dressed for it as well
   radio(s, w) { garland(s, [[8, 10], [w * .5, 14], [w - 8, 10]], { sag: 8 }); wreath(s, w * .5, 72, 24); return {}; },
   reactor(s, w, h) { bow(s, w / 2, 62, 2.6); garland(s, [[14, 14], [w * .5, 20], [w - 14, 14]], { sag: 9, bows: false }); return {}; },
   cinema(s, w) { garland(s, [[46, 14], [w * .5, 10], [w - 46, 14]], { sag: 5 }); return {}; },

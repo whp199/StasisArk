@@ -27,6 +27,7 @@ from .finds import Finds
 from .floor import Floor
 from .given import Given
 from .lifeboat import LifeBoat
+from .nursery import Nursery
 from .paths import PACKAGE, WEB, Paths
 from .seat import Seat
 from .stasis import ROOM, Moment, Stasis, because
@@ -36,6 +37,7 @@ log = logging.getLogger("ark")
 BEAT = 20                               # seconds between heartbeats; a longer silence means the ship was off
 DOOR = 25                               # seconds without a window before the captain counts as gone
 TUCK_AFTER = 180                        # then this long before the crew turns in
+SOUNDS = {"audio/wav": "wav", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/flac": "flac", "audio/mp4": "m4a"}          # what the page can play, and how it is called on the disk
 LOW, FULL = 5 << 30, 2 << 30            # free bytes on the disk: the captain is told, and whatever is still filling it is switched off
 
 
@@ -82,7 +84,7 @@ class Ark:
         self._tokens = {s.token: s for s in self.seats.values()}
         from .tools import Toolbox
         self.tools = Toolbox(self)
-        self.chapel, self.feasts, self.enclosed = Chapel(self), Feasts(self), Enclosed(self)
+        self.chapel, self.feasts, self.enclosed, self.nursery = Chapel(self), Feasts(self), Enclosed(self), Nursery(self)
         self.floor, self.clock = Floor(self), Clock(self)
         from .play import Play
         from .show import Show
@@ -187,7 +189,7 @@ class Ark:
         if self.radio: jobs.append(shut("the radio", lambda: self.radio.tune(None)))
         if self.cinema: jobs.append(shut("the cinema", self.cinema.close))
         if hasattr(self.works, "close"): jobs.append(shut("the gallery", self.works.close))
-        jobs.append(shut("git.ark", self.given.close)); jobs.append(shut("what the captain watches", self.play.stop))
+        jobs.append(shut("git.ark", self.given.close)); jobs.append(shut("the nursery", self.nursery.close)); jobs.append(shut("what the captain watches", self.play.stop))
         if hasattr(self.feeds, "close"): jobs.append(shut("the feeds", self.feeds.close))
         if self.compute and hasattr(self.compute, "close"): jobs.append(shut("gpu compute", self.compute.close))
         if self.reactor: jobs.append(shut("the reactor", self.reactor.close if hasattr(self.reactor, "close") else self.reactor.give_back))
@@ -386,10 +388,10 @@ class Ark:
         made.notice(self, ev)
         for s in self.seats.values(): s.notice(ev)
 
-    def keep(self, data: bytes, mime: str = "image/png") -> str:
-        """Put a picture where the page can fetch it. Returns its address."""
-        ext = {"image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif"}.get(mime, "png")
-        name = f"{hashlib.sha256(data).hexdigest()[:24]}.{ext}"
+    def keep(self, data: bytes, mime: str = "image/png", mark: str = "") -> str:
+        """Put a picture or a sound where the page can fetch it. Returns its address. `mark`: a beginning for its name, by which whoever puts it there finds it again, to clear it away."""
+        ext = {"image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif", **SOUNDS}.get(mime, "png")
+        name = f"{mark}{hashlib.sha256(data).hexdigest()[:24]}.{ext}"
         folder = self.paths.cache / "seen"; folder.mkdir(exist_ok=True)
         if not (folder / name).exists(): (folder / name).write_bytes(data)
         return f"/seen/{name}"

@@ -55,6 +55,7 @@ class Ran:
     seconds: float
     timed_out: bool
     cwd: str
+    note: str = ""                      # what the ship has written under `out` itself
 
 
 @dataclass(slots=True)
@@ -87,6 +88,27 @@ def elsewhere() -> list[str]:
         real = Path(p).resolve()
         if real.is_relative_to("/opt"): found.add(str(real if real.is_dir() else real.parent.parent if real.parent.name == "bin" else real.parent))
     return sorted(found)
+
+
+def has_nvidia() -> bool:
+    """Is an NVIDIA graphics card present on this machine?"""
+    return bool(glob("/dev/nvidia*"))
+
+
+def nvidia_devices() -> list[str]:
+    """Host GPU device nodes to expose inside a local GPU container."""
+    devs = sorted(set(glob("/dev/nvidia*")))
+    if os.path.exists("/dev/dri"): devs.append("/dev/dri")
+    return devs
+
+
+def cuda_dirs() -> list[str]:
+    """Read-only CUDA toolkit paths under /usr/local or /opt if present."""
+    out: list[str] = []
+    for pat in ("/usr/local/cuda", "/usr/local/cuda-*", "/opt/cuda", "/opt/cuda-*"):
+        for p in sorted(glob(pat)):
+            if os.path.isdir(p) and p not in out: out.append(p)
+    return out
 
 
 _limits: list[str] | None = None
@@ -130,11 +152,12 @@ def plain(data: bytes) -> str:
 
 
 class Computer:
-    def __init__(self, who: str, home: Path | None, *, shared: Path | None, run: Path, egress: Egress | None, person: str | None = None, harness: Path | None = None, captains: Path | None = None, memory_gb: int = 6, cpu_pct: int = 400, tmp_mb: int = 4096):
+    def __init__(self, who: str, home: Path | None, *, shared: Path | None, run: Path, egress: Egress | None, person: str | None = None, harness: Path | None = None, captains: Path | None = None, lent: Path | None = None, memory_gb: int = 6, cpu_pct: int = 400, tmp_mb: int = 4096, home_mb: int = 512, ml_env: Path | None = None, gpu: bool = False, shm_mb: int = 2048):
         if not NAME.fullmatch(who): raise ValueError(f"{who!r} cannot be the name of a user")
         self.who, self.home, self.shared, self.folder = who, Path(home) if home else None, Path(shared) if shared else None, Path(run) / who
-        self.egress, self.harness, self.captains = egress, harness, captains          # captains: copies of what the captain lets her read (given.py)
+        self.egress, self.harness, self.captains, self.lent = egress, harness, captains, lent          # captains: copies of what the captain lets her read (given.py). lent: what lies in the cradle that this one is for (nursery.py)
         self.memory_gb, self.cpu_pct, self.tmp_mb = max(1, int(memory_gb)), max(50, int(cpu_pct)), max(256, int(tmp_mb))
+        self.home_mb, self.ml_env, self.gpu, self.shm_mb = max(64, int(home_mb)), Path(ml_env) if ml_env else None, bool(gpu), max(64, int(shm_mb))
         self.person = re.sub(r"[^\w .'-]", "", person or who)
         self.inside = f"/home/{who}"
         self.cwd = self.inside
@@ -226,6 +249,8 @@ class Computer:
             elif os.path.isdir("/usr/local/sbin"): a += drawer("/usr/local/sbin", "0755", 1)
         for d in ("/bin", "/sbin", "/lib", "/lib32", "/lib64"): a += ["--symlink", os.readlink(d), d] if os.path.islink(d) else see(d)
         for d in elsewhere(): a += see(d)
+        if self.gpu:
+            for d in cuda_dirs(): a += see(d)
         for f in ETC: a += see(f"/etc/{f}")
         zone = os.path.realpath("/etc/localtime")                       # the ship's clock is hers too
         a += ["--symlink", zone, "/etc/localtime"] if zone.startswith("/usr/") else see(zone, "/etc/localtime")
@@ -238,9 +263,14 @@ class Computer:
             "[pull]\n\trebase = false\n[push]\n\tautoSetupRemote = true\n[branch]\n\tautoSetupMerge = simple\n[url \"http://git.ark/\"]\n" + "".join(f"\tinsteadOf = {x}\n" for x in ("https://git.ark/", "git@git.ark:", "git@git.ark:/", "ssh://git@git.ark/", "ssh://git.ark/", "git://git.ark/")))          # she types what she is used to, and it works. A branch that begins at origin/main belongs to itself: otherwise git will not push it, and says HEAD:main instead
         for f in ("/etc/profile", "/etc/bash.bashrc", "/etc/bash/bashrc"): a += text(f, "PS1='\\u@\\h:\\w\\$ '\n")          # systems disagree about where bash looks
         a += ["--proc", "/proc", "--dev", "/dev", *drawer("/tmp", "1777", self.tmp_mb), *drawer("/var/tmp", "1777", 256), *drawer("/run/user/1000", "0700", 64), *see("/var/cache/fontconfig")]
-        a += ["--bind", str(self.home.resolve()), home] if self.home else drawer(home, "0755", 512)          # a computer for one program (play.py) has a home of memory, and somebody who shows what goes on in it
+        if self.gpu:
+            a += drawer("/dev/shm", "1777", self.shm_mb)
+            for dev in nvidia_devices(): a += ["--dev-bind", dev, dev]
+        a += ["--bind", str(self.home.resolve()), home] if self.home else drawer(home, "0755", self.home_mb)          # a computer for one program (play.py, nursery.py) has a home of memory, and somebody who shows what goes on in it
         if self.shared: a += ["--bind", str(self.shared.resolve()), "/ark/shared", "--ro-bind", str((self.shared / "library").resolve()), "/ark/shared/library"]
         if self.captains: a += see(str(self.captains.resolve()), "/ark/captain")
+        if self.lent: a += see(str(self.lent.resolve()), "/cradle")
+        if self.ml_env and self.ml_env.is_dir(): a += see(str(self.ml_env.resolve()), "/opt/gpu-env")
         if self.egress: a += see(str(self.folder.resolve()), "/run/ark")
         a += text("/run/boxd.py", Path(boxd.__file__).read_text()) + text("/run/bin/press", Path(press.__file__).read_text(), "0555") + text("/run/bin/terminal", Path(terminal.__file__).read_text(), "0555") + ([] if self.home else text("/run/bin/player", Path(player.__file__).read_text(), "0555"))
         for k, v in self._env().items(): a += ["--setenv", k, v]
@@ -249,7 +279,14 @@ class Computer:
 
     def _env(self) -> dict[str, str]:
         web, home = "http://127.0.0.1:3128", self.inside
-        env = {"HOME": home, "USER": self.who, "LOGNAME": self.who, "SHELL": "/bin/bash", "PATH": f"{home}/.local/bin:/usr/local/bin:/usr/bin:/bin:/run/bin", "LANG": "C.UTF-8", "TMPDIR": "/tmp",
+        has_env = bool(self.ml_env and self.ml_env.is_dir())
+        path_parts = [f"{home}/.local/bin"]
+        if has_env: path_parts.insert(0, "/opt/gpu-env/bin")
+        if self.gpu:
+            for cdir in cuda_dirs():
+                if os.path.isdir(f"{cdir}/bin"): path_parts.append(f"{cdir}/bin")
+        path_parts += ["/usr/local/bin", "/usr/bin", "/bin", "/run/bin"]
+        env = {"HOME": home, "USER": self.who, "LOGNAME": self.who, "SHELL": "/bin/bash", "PATH": ":".join(path_parts), "LANG": "C.UTF-8", "TMPDIR": "/tmp",
             "XDG_RUNTIME_DIR": "/run/user/1000", "TERM": "dumb", "CI": "1", "NO_COLOR": "1", "PAGER": "cat", "GIT_PAGER": "cat", "GIT_TERMINAL_PROMPT": "0", "EDITOR": "false", "BROWSER": "/bin/true",
             "http_proxy": web, "https_proxy": web, "HTTP_PROXY": web, "HTTPS_PROXY": web, "no_proxy": "localhost,127.0.0.1,::1", "NO_PROXY": "localhost,127.0.0.1,::1", "NODE_USE_ENV_PROXY": "1",
             "PIP_BREAK_SYSTEM_PACKAGES": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1", "NPM_CONFIG_PREFIX": f"{home}/.local", "NPM_CONFIG_UPDATE_NOTIFIER": "false", "NPM_CONFIG_FUND": "false", "PYTHONUNBUFFERED": "1",
@@ -258,6 +295,7 @@ class Computer:
             "SDL_AUDIODRIVER": "dummy", "ALSOFT_DRIVERS": "null", "ALSA_CONFIG_PATH": "/dev/null",          # a game that looks for a loudspeaker finds one that is quiet, or hears in a few lines that there is none, instead of a page of complaints
             "ELECTRON_DISABLE_SANDBOX": "1",                                         # its own walls need root, or what `shell_filter` forbids, and without them it does not start
             "XLOCALEDIR": "/usr/share/X11/locale"}                                   # the Tk that comes with uv's Python looks for this elsewhere, and hears no ü
+        if has_env: env["VIRTUAL_ENV"] = "/opt/gpu-env"
         if server := has("Xvfb"): env |= {"DISPLAY": ":1", "ARK_XSERVER": server, "SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS": "0"}          # a game that has the whole screen keeps it when she opens her browser
         if mesa := glob("/usr/share/glvnd/egl_vendor.d/*mesa*.json"): env["__EGL_VENDOR_LIBRARY_FILENAMES"] = mesa[0]    # without this NVIDIA's library is loaded, finds no card, and Xvfb crashes
         return env
@@ -323,8 +361,9 @@ class Computer:
         except ComputerError as e: return Ran(None, str(e), time.time() - began, False, self.cwd)
         self.cwd = r.cwd
         refused = r.code != 0 or re.search(r"\b403\b|proxy|tunnel", r.out, re.I)
-        if refused and self.egress and (why := self.egress.why(self.who, began)): r.out = f"{r.out.rstrip()}\n(The ship's door: {why})".lstrip()
-        if r.code and self._ran_out_of_memory(): r.out = f"{r.out.rstrip()}\n(That used up all the memory this computer has, {self.memory_gb} GB, so it was stopped. Work on a smaller piece at a time.)".lstrip()
+        if refused and self.egress and (why := self.egress.why(self.who, began)): r.note = f"(The ship's door: {why})"
+        if r.code and self._ran_out_of_memory(): r.note = f"{r.note}\n(That used up all the memory this computer has, {self.memory_gb} GB, so it was stopped. Work on a smaller piece at a time.)".lstrip()
+        if r.note: r.out = f"{r.out.rstrip()}\n{r.note}".lstrip()
         return r
 
     def _ran_out_of_memory(self) -> bool:
@@ -398,8 +437,8 @@ class Computer:
             while (got := await self._next(reader))[0] == b"L" and len(out) <= 2000: out += [Entry(str(p), str(k), int(s), float(m)) for p, k, s, m in json.loads(got[1])]
             return out
 
-    async def take_out(self, path: str, dest: Path, *, limit: int = 64 << 20, skip: tuple[str, ...] = (), whole: bool = True) -> list[str]:
-        """Copy a file, or what is in a folder, onto the ship. Names come from her side, so they may not lead out of `dest`. Folders called `skip` stay. `whole`: may it be her whole home, with her diary in it?"""
+    async def take_out(self, path: str, dest: Path, *, limit: int = 64 << 20, skip: tuple[str, ...] = (), whole: bool = True, stayed: list[str] | None = None) -> list[str]:
+        """Copy a file, or what is in a folder, onto the ship. Names come from her side, so they may not lead out of `dest`. Folders called `skip` stay. `whole`: may it be her whole home, with her diary in it? Into `stayed` goes what did not come along, by name."""
         dest, names, out, left = Path(dest), [], None, limit
         dest.mkdir(parents=True, exist_ok=True)
         try:
@@ -416,6 +455,7 @@ class Computer:
                     if out: out.close()
                     (dest / name).parent.mkdir(parents=True, exist_ok=True)
                     out = open(dest / name, "xb"); names.append(name)
+                if stayed is not None: stayed += [str(n).encode("utf-8", "replace").decode() for n in json.loads(got[1]).get("stayed", ())]
         except BaseException as e:
             for n in names: (dest / n).unlink(missing_ok=True)
             if isinstance(e, OSError) and e.errno == errno.EFBIG: raise ComputerError(f"That is too much to carry: {e.strerror}. Leave out what is not needed.") from None

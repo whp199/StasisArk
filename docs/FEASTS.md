@@ -15,7 +15,7 @@ One file, one exported object with the look's name, one function per room:
 export const hearts = {
   lounge(s, w, h, o) { …; return { lamps, flames, hot: { box: [x, y, w, h] }, taken: [[x0, x1]] }; },
   galley(s, w, h, o) { … return {}; },
-  garden(s, w, h, o) { … }, library, bridge, workshop, gallery, lifeboat, radio, reactor, cinema,
+  garden(s, w, h, o) { … }, library, bridge, workshop, gallery, lifeboat, nursery, radio, reactor, cinema,
   hull(s, P, o) { … return { lamps }; },          // the outside of the ship
 };
 ```
@@ -24,6 +24,7 @@ export const hearts = {
   stands in `web/art/rooms.js`: read the room before you hang something in it. `f = h - FLOOR` is where the floor
   begins (`FLOOR` from `web/art/parts.js`); in the garden the ground is at `y = h`. What stands in the
   Life Boat is drawn at its rim, and then the boat's side once more in front of it (`side` in `web/art/lifeboat.js`).
+  The cradles in the nursery stand before the people (`FRONT.cradles`), so whatever hangs lower than them is behind them.
 * `s` is a `Sketch` (`web/art/sketch.js`): `shape` (colour with an outline, hides what is under it), `flat` (colour
   only), `line`, `mark` (coloured line without weight), `pen` (a line that swells), `scribble`, `at(x, y, scale, rotate, flip, draw)`,
   `clip`. Helpers: `circle box star twinkle petals mix dice write`. Look at `web/art/feasts/christmas.js` for how it is

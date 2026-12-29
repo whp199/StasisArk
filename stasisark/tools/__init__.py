@@ -46,7 +46,7 @@ class Tool:
     params: dict[str, dict[str, Any]]
     required: list[str]
     fn: Callable[..., Awaitable[Any]]
-    group: str                          # social body rest computer web works hang projects pulls memory home making help fun photos feast wall chapel scripture, and older
+    group: str                          # social body rest computer web works hang projects pulls memory home making help fun photos feast wall chapel scripture lifeboat nursery, and older
     label: Callable[[dict[str, Any]], str] | str = ""     # what her sisters would say she is doing
     strict: bool = False                # what cannot be undone is not begun while one of her words is not understood
 
@@ -161,13 +161,13 @@ def _carried(ark, seat, before: str, shut: bool) -> str:
     return f"\n(You are in {places.name(ark, seat.room, seat.id)} now, {'with ' + words.listed(here) if here else 'alone'}.{' The door of your cabin is open again.' if shut else ''}){seat.hint()}"
 
 
-AS_IT_IS = {"computer", "older", "web", "scripture", "pulls"}         # what a file or a page says is not the ship's own sentence, so nobody touches its letters
+AS_IT_IS = {"computer", "older", "web", "scripture", "pulls", "nursery"}         # what a file, a page or a small mind says is not the ship's own sentence, so nobody touches its letters
 
 
 class Toolbox:
     def __init__(self, ark):
         self.ark = ark
-        from . import body, chapel, computer, feast, fun, help, home, lifeboat, making, memory, myself, photos, projects, pulls, rest, social, web, works  # noqa: F401  (they register themselves)
+        from . import body, chapel, computer, feast, fun, help, home, lifeboat, making, memory, myself, nursery, photos, projects, pulls, rest, social, web, works  # noqa: F401  (they register themselves)
 
     def for_seat(self, seat) -> list[Tool]:
         """What she can use now. Older sisters see everything; a younger one sees what fits where she is."""

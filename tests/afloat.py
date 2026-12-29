@@ -59,7 +59,7 @@ async def through(ark, id, senior="claude"):
 
 def desk(ark, who, files):
     """Something on her computer."""
-    async def take_out(path, dest, *, limit, skip=(), whole=True):
+    async def take_out(path, dest, *, limit, skip=(), whole=True, stayed=None):
         if path != "~/it": raise FileNotFoundError(path)
         for n, data in files.items(): f = dest / n; f.parent.mkdir(parents=True, exist_ok=True); f.write_bytes(data if isinstance(data, bytes) else data.encode())
     ark.computers[who].take_out = take_out

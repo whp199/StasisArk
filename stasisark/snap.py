@@ -28,7 +28,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -76,11 +76,11 @@ def type_of(path: Path) -> str:
     return kind + "; charset=utf-8" if kind.startswith("text/") else kind
 
 
-def files_in(folder: Path) -> dict[str, Path]:
-    """Every ordinary file below the folder, by its name in an address. Links and hidden things are not in it."""
+def files_in(folder: Path, skip: Iterable[str] = ()) -> dict[str, Path]:
+    """Every ordinary file below the folder, by its name in an address. Links and hidden things are not in it, nor any folder of a name in `skip`."""
     out = {}
     for at, folders, names in os.walk(folder):
-        folders[:] = [d for d in folders if not d.startswith(".")]
+        folders[:] = [d for d in folders if not d.startswith(".") and d not in skip]
         for name in names:
             p = Path(at, name)
             if not name.startswith(".") and p.is_file() and not p.is_symlink(): out[p.relative_to(folder).as_posix()] = p

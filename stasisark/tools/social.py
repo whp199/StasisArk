@@ -73,6 +73,7 @@ async def look_around(ctx, picture=False):
     if kind == "lounge" and (t := ark.finds.on_table()): out.append("On the table: " + "; ".join(f"\"{words.quoted(x['title'][:90])}\" from {ark.name_of(x['who'])} (open_item {x['id']})" for x in t) + ".")
     if kind == "galley" and (n := ark.store.rows("select * from notes where off is null order by id desc limit 8")): out.append("On the fridge:\n" + "\n".join(f"- {ark.name_of(x['who'])}: \"{words.quoted(x['text'])}\"" for x in n))
     if kind == "gallery" and (w := ark.works.list(8)): out.append("On the walls: " + "; ".join(f"\"{x['title']}\" by {ark.name_of(x['who'])} (visit_work {x['id']})" for x in w) + ".")
+    if kind == "lifeboat": out.append("In the boat: " + "; ".join(f"\"{words.quoted(p['title'])}\"" + (f" by {words.listed([m['name'] for m in p['makers']])}" if p["makers"] else "") for p in lies[:8]) + (f"; and {len(lies) - 8} more" if len(lies) > 8 else "") + ". `lifeboat` says more about it." if (lies := list(ark.lifeboat.lies().values())) else "The boat is still empty.")
     if kind == "workshop" and (p := ark.store.rows("select * from projects where status='open' order by updated desc limit 6")): out.append("On the board: " + "; ".join(f"\"{x['title']}\" ({ark.name_of(x['owner'])}, number {x['id']})" for x in p) + ".")
     if kind == "chapel": out.append(ark.chapel.about())
     if feast := ark.feasts.about(seat.room): out.append(feast)

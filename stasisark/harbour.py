@@ -2,6 +2,7 @@
 
     <data>/harbour/<slug>.git     the ship's copy: one branch of the captain's with its history, and beside it the branches the girls have pushed
     <data>/harbour/<slug>.*.half  a note, only while something changes in the captain's repository, in case the ship goes off in that moment
+    <data>/lifeboat               the one repository of the ship's own (lifeboat.py). What was taken in there can go out, to one address and no other
 
 The captain's folder is out of a girl's reach, even for looking. She clones the ship's copy and pushes to it, and git carries commits
 between the two. So git works in two ways here. In the captain's repository it works as the captain, with their name and their settings,
@@ -92,12 +93,22 @@ LOOKING = "You may look at this project (git clone, git fetch) but not push to i
 NO = {                                  # what the box answers when it cannot do something, in words
     "gone": "That is not here any more. Perhaps the branch was deleted, or something newer was pushed over it.",
     "much": "That is too much to look at in one go. Smaller steps help: fewer files, or one thing at a time.",
-    "apart": "It has no beginning in common with the captain's branch, so git cannot tell what is new in it. It helps to start from a fresh clone and to put the changes on top of that.",
-    "already": "Everything in it is in the captain's branch already.",
+    "apart": "It has no beginning in common with the branch it should go into, so git cannot tell what is new in it. It helps to start from a fresh clone and to put the changes on top of that.",
+    "already": "Everything in it is in that branch already.",
     "modules": "git cannot make sense of the .gitmodules in it, and with that file in the project's folder git would not work there any more. When it is right, this works.",
     "nameless": "This takes a merge commit, and git does not know the captain's name yet. `git config --global user.name` and `git config --global user.email` tell it.",
 }
 BY_HAND = "It can come in as a branch, and then `git merge` does the rest."
+# The way out. git takes along what the captain's own git knows about letting itself in, and nothing else of theirs.
+WAYS = "https"                          # and only by this road
+ABROAD = ("HOME", "PATH", "USER", "LOGNAME", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "SSL_CERT_FILE", "SSL_CERT_DIR", *(n for name in ("http_proxy", "https_proxy", "no_proxy", "all_proxy") for n in (name, name.upper())))
+STRICT = {"core.hooksPath": "/dev/null", "core.fsmonitor": "false", "http.followRedirects": "false", "credential.interactive": "false", "transfer.credentialsInUrl": "die", "push.gpgSign": "false", "push.followTags": "false", "push.recurseSubmodules": "no", "push.autoSetupRemote": "false"}
+FAR = (                                 # what it says when it does not get there, and what that means
+    (r"terminal prompts disabled|unable to get password|Authentication failed|could not read (?:Username|Password)|Invalid username|Permission to .* denied|error: 40[13]", "The address does not let the ship in. The ship has no key of its own and uses what the captain's git knows for that address; `gh auth login`, or any other credential helper of git's, opens the way."),
+    (r"[Rr]epository (?:'[^']*' )?not found|error: 404|does not appear to be a git repository|does not exist", "There is no repository at that address, or it does not show itself to the captain's git."),
+    (r"redirect|error: 30[1-8]", "That address leads on to another one. Perhaps the repository has a new name; the ship goes only where the captain has said."),
+    (r"\[(?:remote )?rejected\]|pre-receive hook|protected branch|GH\d{3}", "The other side has refused it. Perhaps something new has come in there in this very moment, or a rule of that repository forbids it. Its own words are in the ship's log."),
+)
 GOING_ON = (("MERGE_HEAD", "a merge"), ("rebase-merge", "a rebase"), ("rebase-apply", "a rebase"), ("CHERRY_PICK_HEAD", "a cherry-pick"), ("REVERT_HEAD", "a revert"), ("sequencer", "a cherry-pick"), ("BISECT_LOG", "a bisect"))
 
 
@@ -110,6 +121,10 @@ class _Refused(NotNow):
     def __init__(self, what: str, words: bytes):
         super().__init__("git did not manage that, and nothing was changed. Its own words are in the ship's log.")
         self.words = words.decode("utf-8", "replace").strip(); log.info("git %s: %s", what, self.words[-1500:])
+
+
+class Moved(NotNow):
+    """Something else has come in there in the meantime, and what is to go in was not made for that. With a fresh look it may work."""
 
 
 class _Much(NotNow):
@@ -142,6 +157,7 @@ class Berth:
     slug: str
     top: Path
     branch: str
+    own: bool = False                   # the ship's own, and not one of the captain's
 
 
 @dataclass(slots=True)
@@ -179,9 +195,10 @@ class Taken:
 
 # ---- git, and what it says ----------------------------------------------------------------
 
-def _settings(words: dict[str, str]) -> dict[str, str]:
-    """Settings that stand above every config file."""
-    return {"GIT_CONFIG_COUNT": str(len(words)), **{f"GIT_CONFIG_KEY_{i}": k for i, k in enumerate(words)}, **{f"GIT_CONFIG_VALUE_{i}": v for i, v in enumerate(words.values())}}
+def _settings(words: dict[str, str] | list[tuple[str, str]]) -> dict[str, str]:
+    """Settings that stand above every config file. In pairs, if one of them has to stand there more than once."""
+    words = list(words.items() if isinstance(words, dict) else words)
+    return {"GIT_CONFIG_COUNT": str(len(words)), **{f"GIT_CONFIG_KEY_{i}": k for i, (k, _) in enumerate(words)}, **{f"GIT_CONFIG_VALUE_{i}": v for i, (_, v) in enumerate(words)}}
 
 
 def _as_captain(at: str, off: dict[str, str] = {}) -> dict[str, str]:
@@ -252,7 +269,8 @@ def slug(name: str) -> str:
     """JungleKit becomes jungle-kit: a name that can stand in an address."""
     name = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "-", name.replace("ß", "ss"))
     name = re.sub(r"[^a-z0-9._-]+|\.\.+|--+", "-", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower())
-    return name.strip("._-").removesuffix(".git")[:40].strip("._-") or "project"
+    name = name.strip("._-").removesuffix(".git"); whole = name[:41].rpartition("-")[0]          # a long one ends with a whole word, if that leaves enough of it
+    return (name if len(name) <= 40 else whole if len(whole) > 20 else name[:40]).strip("._-") or "project"
 
 
 def _shut(at: Path, closed: Iterable[Path]) -> str:
@@ -348,7 +366,7 @@ def _system() -> tuple[str, ...]:
 @functools.cache
 def _inside() -> bytes:
     """What goes into the box: the lower half of this file. git finds it there under the names of its hooks, too."""
-    return b"#!/python -I\nimport json, os, re, subprocess, sys\nfrom glob import glob\n#" + Path(__file__).read_bytes().split(b"\n# ---- inside the box", 1)[1]
+    return b"#!/python -I\nimport json, os, re, subprocess, sys, unicodedata, zlib\nfrom glob import glob\n#" + Path(__file__).read_bytes().split(b"\n# ---- inside the box", 1)[1]
 
 
 def _paper(content: bytes) -> int:
@@ -747,6 +765,12 @@ class _Theirs:
         self.move(ref, t.commit, t.was, "taken back", at, changes, same)
 
 
+def _far(what: str, words: bytes) -> NotNow:
+    """Why git did not get to the other side, as a sentence. Nothing here has changed by it."""
+    no = _Refused(what, words)
+    return NotNow(next((why for said, why in FAR if re.search(said, no.words)), "The address cannot be reached just now. Nothing here has changed, and it can be tried again at any time."))
+
+
 def _above(path: str) -> list[str]:
     """The folders on the way to it, from the top."""
     return [path[:i] for i, c in enumerate(path) if c == "/"]
@@ -920,7 +944,7 @@ class Harbour:
     async def _think(self, b: Berth, what: str, job: dict, out: str = "", seconds: float = 40) -> dict:
         """The lower half of this file at work. What it cannot do comes back as a word and goes on as a sentence."""
         async with self._thinking:
-            try: code, said, err = await _hear(await _aboard(self._repo(b.slug), "/python", "-I", "/harbour", what, out=out), json.dumps(job).encode(), seconds=seconds)
+            try: code, said, err = await _hear(await _aboard(self._repo(b.slug), "/python", "-I", "/harbour", what, out=out), json.dumps(job).encode(), seconds=seconds, most=64 << 20)
             except _Much: raise NotNow(NO["much"]) from None
         if code: log.warning("the box could not %s: %s", what, err.decode("utf-8", "replace")[-1500:]); raise NotNow(NO["much"])
         answer = json.loads(said)
@@ -961,9 +985,9 @@ class Harbour:
         """Has the captain deleted a branch that was laid there for them? If nobody answers in that folder, nobody knows."""
         return not await self._look(b, "-q", "--verify", f"refs/heads/{name}") and bool(await self._look(b, "--git-dir"))
 
-    async def take(self, b: Berth, tip: str, *, words: str, by: str, still: Callable[[str], None] = lambda at: None, seen: str = "") -> Taken:
+    async def take(self, b: Berth, tip: str, *, words: str, by: str, still: Callable[[str], None] = lambda at: None, seen: str = "", on: str = "") -> Taken:
         """Into the captain's branch, and into their files where it is checked out. `words` is the message if it takes a merge commit, and `by` stands in git's own diary (git reflog). `still` is asked when it is really about to happen, with the folder in which files will change, and says NotNow if it may not any more: another one can take its time before it. `seen`: where the captain's branch stood when it was looked at."""
-        return await self._by_hand(self._take(b, tip, words, by, still, seen))
+        return await self._by_hand(self._take(b, tip, words, by, still, seen, on))
 
     async def as_branch(self, b: Berth, tip: str, name: str, seen: str = "") -> Taken:
         """Only a new branch in the captain's repository. No file of theirs is touched, so it may happen at any time."""
@@ -982,16 +1006,17 @@ class Harbour:
                 except OSError as e: log.warning("in the captain's project: %s", e); raise NotNow({errno.ENOSPC: FULL, errno.EDQUOT: FULL, errno.ENAMETOOLONG: LONG, errno.EACCES: SHUT, errno.EPERM: SHUT, errno.EROFS: SHUT}.get(e.errno, AWAY)) from None
         return await asyncio.shield(self._later(go()))
 
-    async def _take(self, b: Berth, tip: str, words: str, by: str, still: Callable[[str], None], seen: str) -> Taken:
+    async def _take(self, b: Berth, tip: str, words: str, by: str, still: Callable[[str], None], seen: str, on: str) -> Taken:
         if not HEX.fullmatch(tip): raise NotNow("Only a whole commit id can be taken in.")
         git = await asyncio.to_thread(self._theirs, b)
         (was, at), name = await asyncio.to_thread(git.spot, b.branch), await asyncio.to_thread(git.who)
         await self.fresh(b)
         if await self._ours(b) != was: raise NotNow("The ship could not bring its copy of the project up to date. Try once more in a moment.")
         await self._as_seen(b, seen, was)
+        if on and on != was: raise Moved(f"Something has just come into {_plain(b.branch)}, or was taken back there.")
         with tempfile.TemporaryDirectory(prefix=".new-", dir=self.folder) as room:
             os.mkdir(f"{room}/out"); got = await self._think(b, "merge", {"was": was, "tip": tip, "words": words.strip() or "Take in a pull request", "name": name}, f"{room}/out", PATIENCE)
-            if "collides" in got: raise NotNow(f"It does not fit any more{f': both sides have changed {_some(got["collides"])}' if got['collides'] else ''}. It helps to merge {_plain(b.branch)} into the other branch, settle it there and push that again.")
+            if "collides" in got: raise Moved(f"It does not fit any more{f': both sides have changed {_some(got["collides"])}' if got['collides'] else ''}. It helps to merge {_plain(b.branch)} into the other branch, settle it there and push that again.")
             if got.get("how") not in ("forward", "merge") or not HEX.fullmatch(str(got.get("commit"))): raise NotNow(NO["gone"])         # it goes on to the captain's git, so it has to be what it says
             still(at and await asyncio.to_thread(os.path.realpath, at)); same = await asyncio.to_thread(git.take, b.branch, was, at, got | {"tip": tip}, room, f"pull request taken in by {_plain(by)[:60]}")
         await self.fresh(b)
@@ -1004,6 +1029,69 @@ class Harbour:
             os.mkdir(f"{room}/out"); await self._think(b, "pack", {"was": await self._ours(b) if await self._tip(b) else "", "tip": tip}, f"{room}/out", PATIENCE)
             await asyncio.to_thread(git.plant, name, tip, room, "a pull request, as a branch")
         return Taken("branch", tip, "", name, "")
+
+    # ---- what goes out into the world (lifeboat.py) --------------------------------------------------------
+    async def launch(self, top: Path, files: dict[str, str], name: str, mail: str) -> None:
+        """A repository of the ship's own, with its first commit. It has a name of its own as well: things are merged in there, and the captain's name and address have no part in that."""
+        if top.exists() and any(top.iterdir()): raise NotNow("There is something in the ship's folder for it already, and that is no git repository.")
+        top.parent.mkdir(parents=True, exist_ok=True); draft = Path(tempfile.mkdtemp(prefix=f".new-{top.name}-", dir=top.parent))
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/nonexistent", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_DEFAULT_REF_FORMAT": "files", "TZ": "UTC"}
+        try:
+            for n, text in files.items(): (draft / n).write_text(text, "utf-8")
+            for how in (["init", "-q", "--template=", "--object-format=sha1", "--initial-branch=main"], ["config", "user.name", name], ["config", "user.email", mail], ["add", "-A"], ["commit", "-q", "-m", "The first plank"]):
+                code, _, err = await _hear(await asyncio.create_subprocess_exec("git", "-C", str(draft), *how, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env, start_new_session=True))
+                if code: raise _Refused(how[0], err)
+            draft.rename(top)
+        except BaseException: await asyncio.to_thread(shutil.rmtree, draft, True); raise
+
+    async def cargo(self, b: Berth, *, tip: str = "", since: str = "", names: Iterable[str] = ()) -> dict:
+        """File by file, what would come into the ship's own repository with this commit, or without one what there is in it that is not in `since` yet: how big it is, what kind of thing, and whether something in it looks like a key, GPS metadata, or one of these `names`."""
+        await self.fresh(b)
+        return await self._think(b, "cargo", {"branch": b.branch, "tip": tip, "since": since, "names": sorted(set(names)), "secret": TOKEN}, seconds=PATIENCE)
+
+    async def pieces(self, b: Berth, folders: Iterable[str], since: str = "", ever: bool = False, commit: str = "") -> dict:
+        """What is in there, or in a commit, each with its card, and the same for the commit `since`. `ever`: and in `been` whatever has stood there at any time until then."""
+        await self.fresh(b)
+        return await self._think(b, "pieces", {"branch": b.branch, "folders": list(folders), "since": since, "ever": ever, "commit": commit})
+
+    async def files(self, b: Berth, commit: str = "") -> dict[str, str]:
+        """Every file of the captain's branch as it is now, or of a commit, and the name that git has for what is in it."""
+        out = await self._ask(self._repo(b.slug), "ls-tree", "-r", "-z", commit or f"refs/heads/{b.branch}", seconds=PATIENCE, most=256 << 20)          # with a --format of ours git would put a name with a quote in it between quotes, whatever -z says
+        return {path: head.split()[2] for head, _, path in (l.partition("\t") for l in _text(out).split("\0") if l)}
+
+    async def write(self, b: Berth, what: bytes, *refs: str) -> dict[str, str]:
+        """Commits that the ship has put together itself, in the words of git fast-import. They go into the ship's copy and nowhere else, over whatever stood at these refs before. Returns where these refs are then, and for each `ref^{tree}` its tree."""
+        async with self._locks[b.slug]:
+            code, _, err = await _hear(await _aboard(self._repo(b.slug), "/bin/sh", "-c", "git fast-import --quiet --done --force >/dev/null || { rm -f fast_import_crash_*; exit 1; }", write=True), what, seconds=PATIENCE)
+            if code: raise _Refused("fast-import", err)
+        said = (await self._ask(self._repo(b.slug), "rev-parse", *(x for r in refs for x in (r, f"{r}^{{tree}}")))).decode().split()
+        return dict(zip((x for r in refs for x in (r, f"{r}^{{tree}}")), said))
+
+    async def forget(self, b: Berth, *refs: str) -> None:
+        for r in refs:
+            with contextlib.suppress(NotNow): await self._ask(self._repo(b.slug), "update-ref", "-d", r, write=True)
+
+    async def _abroad(self, b: Berth, *args: str, anybody: bool = False, seconds: float = IDLE) -> tuple[int, bytes, bytes]:
+        """git on its way out of the ship: from nothing, with the captain's own settings for how to get to an address and how to be let in there. No question is asked, no hook runs, no other road is taken. `anybody`: without any of that, as a stranger comes."""
+        said = [] if anybody else (await _git(b.top, "config", "-z", "--get-regexp", r"^(credential|http)\."))[1].split(b"\0")
+        theirs = [(k, v if line else "true") for k, line, v in (os.fsdecode(x).partition("\n") for x in said if x) if not k.lower().endswith((".followredirects", ".interactive"))]          # URL-scoped overrides must not bypass STRICT redirect/prompt guards
+        env = {k: os.environ[k] for k in ABROAD if k in os.environ and not (anybody and k in ("GH_TOKEN", "GITHUB_TOKEN"))} | ALONE | ({"HOME": "/nonexistent"} if anybody else {}) | {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": WAYS, "GCM_INTERACTIVE": "never", "GIT_CEILING_DIRECTORIES": str(b.top.parent)} | _settings([*theirs, *STRICT.items()])
+        try: return await _hear(await asyncio.create_subprocess_exec("git", "-C", str(b.top), *args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env, start_new_session=True), seconds=seconds)
+        except _Much: return 128, b"", b"nothing was heard for too long"
+
+    async def outside(self, b: Berth, url: str, anybody: bool = False) -> str:
+        """The commit at which `main` stands at this address, or "" if there is nothing in that repository yet. `anybody`: as somebody sees it whom nobody there knows."""
+        code, out, err = await self._abroad(b, "ls-remote", "--", url, anybody=anybody)
+        if code: raise _far("ls-remote", err)
+        there = dict(line.split("\t", 1)[::-1] for line in out.decode("utf-8", "replace").splitlines() if "\t" in line); at = there.get("refs/heads/main", "")
+        if there and not HEX.fullmatch(at): raise NotNow("There is something in that repository, but no branch called main, and that is the one the Life Boat goes to.")
+        return at
+
+    async def send(self, b: Berth, url: str, commit: str) -> None:
+        """This commit, with everything that it stands on, becomes `main` at that address. Never with force: if something has come in there that is not in here, it is refused. And what counts is what stands there afterwards, whatever git has said."""
+        code, out, err = await self._abroad(b, "push", "--porcelain", "--no-verify", "--no-signed", "--no-follow-tags", "--recurse-submodules=no", "--", url, f"{commit}:refs/heads/main", seconds=PATIENCE)
+        if code and not re.search(rb"too long|hung up|reset", err): raise _far("push", out + err)          # "rejected" stands in the one, and why in the other
+        if await self.outside(b, url) != commit: raise _far("push", out + err)
 
     # ---- http://git.ark -------------------------------------------------------------------------------
     def app(self, find: Callable[[str, str], tuple[Berth, str] | None], pushed: Callable[[str, str, str, str], Awaitable[None] | None], front: Callable[[str], str], waits: Callable[[str, str], dict[str, int]] = lambda who, slug: {}) -> web.Application:
@@ -1040,7 +1128,7 @@ class Harbour:
 
         async def about(request):
             _, b, right = enter(request)
-            return web.Response(text=f"{b.slug} is a project of the captain's.\n\n    git clone http://{request.host}/{b.slug}\n\n{LOOKING if right not in RIGHTS[1:] else f'{b.branch} moves by pull request. Push your work to a branch that begins with your own name, then use pull_request.'}\n")
+            return web.Response(text=f"{b.slug} is {'the Life Boat, from where things go out into the world' if b.own else 'a project of the captain\'s'}.\n\n    git clone http://{request.host}/{b.slug}\n\n{LOOKING if right not in RIGHTS[1:] else f'{b.branch} moves by pull request. Push your work to a branch that begins with your own name, then use pull_request.'}\n")
 
         async def refs(request):
             """The first question of every git: what is there?"""
@@ -1179,9 +1267,12 @@ HUGE = 20_000, 1 << 30                  # files and bytes: more than that is not
 BRANCHES = 200                          # of one girl in one project
 LARGE = 1 << 20                         # bytes of something that comes along and is not in the list of files
 FILE, SWELL, LEAVES = 100 << 20, 2 << 30, 100_000           # one file, a whole push when it is unpacked, and how many more files than the captain's project a branch may have
+HEAVY = 50 << 20                        # bytes: a file that is too heavy to go out is not even opened
 GOOD = re.compile(r"\w[\w.+@=-]*(?:/[\w.+@=-]+)+")          # the captain may paste such a name into a terminal
 TURNED = re.compile("[\u202a-\u202e\u2066-\u2069]")
 HIDDEN = re.compile("[\0-\x1f\x7f-\x9f\xad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\U000e0000-\U000e0fff]")
+
+PLACE = re.compile(rb"\x88\x25\x00\x04\x00\x00\x00\x01|\x25\x88\x04\x00\x01\x00\x00\x00|\xa9xyz|quicktime\.location|GPSL(?:at|ong)itude")          # what a camera writes into a photograph or a film when it knows where it was taken
 
 STIRS = [(re.compile(rf"(?:.*/)?(?:{names})", re.I | re.S), why) for names, why in (
     (r"\.husky/.+|\.?git-?hooks/.+|hooks/(?:pre|post|commit|prepare|update|applypatch|fsmonitor)[\w-]*|\.?lefthook(?:-local)?\.(?:ya?ml|toml|json)|\.lefthook/.+|\.pre-commit-config\.ya?ml|\.overcommit\.yml", "git may run it by itself, at a commit or a merge"),
@@ -1367,6 +1458,89 @@ def merge(job: dict) -> dict:
     return {"how": how, "commit": to, "files": len(files), "bytes": size}
 
 
+def _each(ids: list[str]):
+    """What is in all these files, one after the other, because together they may not fit in here."""
+    fd = os.memfd_create("say"); os.write(fd, "".join(f"{i}\n" for i in ids).encode()); os.lseek(fd, 0, os.SEEK_SET)
+    p = subprocess.Popen(["git", "cat-file", "--batch"], stdin=fd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL); os.close(fd)
+    for _ in ids:
+        if len(head := p.stdout.readline().split()) != 3: raise _No("gone")
+        yield p.stdout.read(int(head[2])); p.stdout.read(1)
+    p.wait()
+
+
+def _legible(data: bytes) -> bool:
+    """Is it something that can be read? A letter here and there may be written in an older way."""
+    strange = lambda part: part.decode("utf-8", "replace").count("\ufffd") > 2 + len(part) // 20
+    return b"\0" not in data and not data.startswith(b"%PDF-") and not strange(data[:8000]) and not strange(data[-8000:])
+
+
+def _png_notes(data: bytes) -> bytes:
+    """Packed PNG text chunks where a camera or editor may store GPS metadata."""
+    out = []
+    for m in re.finditer(rb"(....)([zi]TXt)", data[:1 << 24], re.S) if data[:4] == b"\x89PNG" else ():
+        name, _, rest = data[m.end():m.end() + int.from_bytes(m[1])].partition(b"\0"); rest = rest[1:] if m[2] == b"zTXt" else rest[2:].split(b"\0", 2)[-1]
+        try: rest = zlib.decompressobj().decompress(rest, 1 << 22)
+        except zlib.error: pass
+        if name.startswith(b"Raw profile"):
+            try: rest += bytes.fromhex(b"".join(rest.split()[2:]).decode("ascii", "replace"))
+            except ValueError: pass
+        out.append(rest)
+    return b"\n".join(out)
+
+
+def cargo(job: dict) -> dict:
+    """What would come into the ship's own repository, or go out of it, file by file: size, kind, card/README text, and lightweight leak/location hints."""
+    base, os.environ["GIT_ATTR_SOURCE"] = _commit(f"refs/heads/{job['branch']}"), (nothing := _nothing())
+    old, new = _commit(job["since"]) if job["since"] else nothing, base
+    if job["tip"]:
+        old, new = base, (tip := _commit(job["tip"]))
+        if not _in(base, tip):
+            if not _ask("merge-base", base, tip, fine=(0, 1)): raise _No("apart")
+            new, collides = _merged(base, tip)
+            if collides is not None: return {"collides": collides}
+    files = _differ(old, new, "--no-renames"); comes = sorted({f["blobs"][1] for f in files if f["modes"][1] not in (NONE, "160000", "120000")})
+    if len(files) > HUGE[0]: raise _No("much")
+    size = dict(zip(comes, map(int, _ask("cat-file", "--batch-check=%(objectsize)", say="".join(f"{i}\n" for i in comes).encode()).split())))
+    names = sorted({unicodedata.normalize("NFC", n) for n in job["names"] if n}, key=len, reverse=True)
+    key = re.compile(job["secret"].encode()); known = {n.lower(): n for n in names}
+    said = re.compile("|".join(rf"(?<![^\W_]){re.escape(n)}(?![^\W_])" for n in names), re.I) if names else None
+    raw = re.compile(rb"(?<![0-9A-Za-z])(?:" + b"|".join(re.escape(n.encode(how)) for n in names if len(n) > 3 for how in ("utf-8", "utf-16-le")) + rb")(?![0-9A-Za-z])", re.I) if any(len(n) > 3 for n in names) else None
+    wanted = {f["blobs"][1] for f in files if (p := _text(f["path"])) == "README.md" or p.endswith("/card.json")}
+    light, here = sorted((i for i in comes if size[i] <= HEAVY), key=size.get), {}
+    for i, data in zip(light, _each(light)):
+        plain = _legible(data); text = unicodedata.normalize("NFC", _text(data)) if plain else None; more = b"" if plain else _png_notes(data)
+        hits = [m.group() for m in said.finditer(text)] if plain and said else [m.group().decode("utf-16-le" if b"\0" in m.group() else "utf-8", "replace") for d in (data, more) for m in raw.finditer(d)] if raw and not plain else []
+        here[i] = {"kind": "text" if plain else "binary", "key": bool(key.search(data)), "place": not plain and any(PLACE.search(d) for d in (data, more)), "named": sorted({known.get(n.lower(), n) for n in hits}), **({"text": text[:64 << 10]} if plain and i in wanted else {})}
+    out = []
+    for f in files:
+        (was, now), (gone, blob), path = f["modes"], f["blobs"], unicodedata.normalize("NFC", _text(f["path"]))
+        it = {"path": path, "odd": _shown(f["path"]) != path or "\ufffd" in path, "mode": now, "blob": blob if now != NONE else "", "old": gone if was != NONE else "", "size": size.get(blob, 0)}
+        out.append(it | ({"kind": "gone"} if now == NONE else {"kind": "link"} if now == "120000" else {"kind": "module"} if now == "160000" else here.get(blob, {"kind": "heavy"})) | {"named": sorted({*here.get(blob, {}).get("named", ()), *({known.get(m.group().lower(), m.group()) for m in said.finditer(path)} if said and now != NONE else ())})})
+    return {"base": base, "files": out}
+
+
+def pieces(job: dict) -> dict:
+    """What lies in the ship's own repository: every piece has a folder of its own in one of these, with a card in it. And how the same looks at another commit, if that one is a part of it. `been`: it is not there now, but it was once, and stands in its history."""
+    here, since = _commit(job["commit"] or f"refs/heads/{job['branch']}"), str(job["since"])
+    def held(at: str) -> dict:
+        out, papers = {}, {}
+        for head, _, path in (r.partition(b"\t") for r in _ask("ls-tree", "-r", "-t", "-l", "-z", at, "--", *job["folders"]).split(b"\0") if r):
+            _, kind, id, size = head.decode().split(); steps = _text(path).split("/", 2); where = "/".join(steps[:2])
+            if kind == "tree" and len(steps) == 2: out[where] = {"tree": id, "files": 0, "bytes": 0, "cover": "", "card": "", "read": ""}
+            elif kind == "blob" and len(steps) == 3:
+                it, name = out[where], steps[2]; it["files"] += 1; it["bytes"] += int(size)
+                if name in ("card.json", "README.md"): papers[where, "card" if name == "card.json" else "read"] = id
+                elif not it["cover"] and re.fullmatch(r"cover\.(?:jpe?g|png|webp|gif|avif)", name, re.I): it["cover"] = name
+        ids = sorted(set(papers.values())); texts = {k: v for n in range(0, len(ids), 1000) for k, v in _blobs(ids[n:n + 1000], 64 << 10).items()}
+        for (where, what), id in papers.items(): out[where][what] = unicodedata.normalize("NFC", _text(texts.get(id, b"")))[:8000 if what == "read" else None]
+        return out
+    try: part = not since or _in(_commit(since), here)
+    except _No: part = False
+    lies, there = held(here), held(since) if since and part else {}; names = job["folders"] if job["ever"] else [at for at in lies if at not in there]
+    been = {"/".join(n[:2]) for n in (_text(x).split("/", 2) for x in _ask("log", "-m", "--format=", "--name-only", "--no-renames", "-z", since, "--", *names).split(b"\0")) if len(n) == 3} if since and part and names else set()
+    return {"tip": here, "been": sorted(been), "front": _text(_ask("cat-file", "blob", f"{here}:README.md", fine=(0, 128))), "pieces": {at: x | {"been": at in been} for at, x in lies.items()}, "outside": there, "part": part}
+
+
 def _modules(commit: str) -> None:
     """As soon as there is another repository in a project git looks into .gitmodules at every other step, and if a word in it is wrong it does nothing at all any more, not even undo."""
     os.mkdir("/tmp/bare"); there = {"GIT_WORK_TREE": "/tmp/bare", "GIT_INDEX_FILE": "/tmp/index"}; _ask("read-tree", commit, **there); _ask("checkout-index", ".gitmodules", fine=(0, 1), **there)          # as a file, because git is less strict with one that it only finds in a commit
@@ -1384,7 +1558,7 @@ def refused(ref: str, who: str, branch: str) -> str:
     """Why nothing may be pushed under this name, or nothing."""
     name = ref.removeprefix("refs/heads/"); first, _, rest = name.partition("/")
     if name == ref: return "Only branches can be pushed here, no tags and nothing else."
-    if name == branch: return f"{branch} is the captain's branch, and it moves by pull request. Push yours under your own name: git push origin HEAD:{who}/a-short-name"
+    if name == branch: return f"{branch} moves by pull request, and not by a push. Push yours under your own name: git push origin HEAD:{who}/a-short-name"
     if first != who or not rest: return f"Your branches begin with your own name, and {name} does not. This works: git push origin HEAD:{who}/a-short-name"
     if not GOOD.fullmatch(name) or len(name) > 120: return "The name of a branch may have letters, digits and - _ . in it, and not more than 120 of them."
     return ""
@@ -1440,6 +1614,6 @@ if __name__ == "__main__":
     else:
         os.mkdir("/tmp/made"); n = int(os.environ["GIT_CONFIG_COUNT"])          # whatever git makes here lies in the box, and it finds the rest next door
         os.environ |= {"GIT_OBJECT_DIRECTORY": "/tmp/made", "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/repo/objects", "GIT_CONFIG_COUNT": f"{n + 1}", f"GIT_CONFIG_KEY_{n}": "core.bigFileThreshold", f"GIT_CONFIG_VALUE_{n}": "8m"}
-        try: answer = {"compare": compare, "merge": merge, "pack": pack}[sys.argv[1]](json.load(sys.stdin))
+        try: answer = {"compare": compare, "merge": merge, "pack": pack, "cargo": cargo, "pieces": pieces}[sys.argv[1]](json.load(sys.stdin))
         except _No as no: answer = {"no": str(no)}
         print(json.dumps(answer), flush=True)

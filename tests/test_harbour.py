@@ -974,7 +974,7 @@ async def test_what_cannot_be_shared(pc):
 
 
 def test_a_name_for_the_address():
-    assert [slug(n) for n in ("JungleKit", "LLMTools", "Größe & Maß", "foo.git", "a..b", "...", "x" * 99, "日本", "my_app-2.0")] == ["jungle-kit", "llm-tools", "grosse-mass", "foo", "a-b", "project", "x" * 40, "project", "my_app-2.0"]
+    assert [slug(n) for n in ("JungleKit", "LLMTools", "Größe & Maß", "foo.git", "a..b", "...", "x" * 99, "日本", "my_app-2.0", "How to read a tide table when there is no sea")] == ["jungle-kit", "llm-tools", "grosse-mass", "foo", "a-b", "project", "x" * 40, "project", "my_app-2.0", "how-to-read-a-tide-table-when-there-is"]
 
 
 async def test_what_has_become_of_it(yard):
@@ -1001,3 +1001,117 @@ async def test_what_runs_when_the_project_is_built(yard):
     assert {"SConstruct", "SConscript", "wscript", "BUILD.bazel", "WORKSPACE", "a.bzl", "composer.json"} <= flagged, flagged
     yes = "Makefile.am sub/Makefile.in .justfile mvnw .mvn/extensions.xml build.xml build.zig gulpfile.js vite.config.ts web/eslint.config.mjs .gdbinit BUCK .bazelrc x/BUILD MODULE.bazel".split(); no = "build/x.txt build builds.py workspace.py src/module.py src/config.ts tree.js docs/BUILDING.md a.config.json wscript.md src/build.py".split()
     hit = lambda p: any(names.fullmatch(p) for names, _ in module.STIRS); assert [p for p in yes if not hit(p)] == [] == [p for p in no if hit(p)]
+
+
+# ---- the way out ------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+async def boat(pc):
+    """The one repository of the ship's own, as lifeboat.py has it."""
+    pc.own, pc.boat = pc.tmp / "ship/lifeboat", Berth("lifeboat", pc.tmp / "ship/lifeboat", "main", True)
+    await pc.harbour.launch(pc.own, {"README.md": "# A boat\n", ".gitattributes": "* -text\n"}, "Ark", "ark@example.net"); await pc.harbour.moor(pc.boat); pc.first = git(pc.own, "rev-parse", "main")
+    return pc
+
+
+def put(name, data=b"x\n", mode="100644"): return f"M {mode} inline {json.dumps(name, ensure_ascii=False)}\ndata {len(data)}\n".encode() + data + b"\n"
+
+
+async def lay(y, *steps, on="", ref="refs/heads/gemma/x", words="a step"):
+    """What the ship writes there itself, without a clone."""
+    return (await y.harbour.write(y.boat, f"commit {ref}\nauthor Gemma <gemma@ark> 1700000000 +0000\ncommitter Ark <ark@example.net> 1700000000 +0000\ndata {len(words)}\n{words}\nfrom {on or y.first}\n".encode() + b"".join(steps) + b"\ndone\n", ref))[ref]
+
+
+async def test_a_repository_of_the_ships_own(boat):
+    y = boat; assert git(y.own, "log", "--format=%an <%ae> %cn %s") == "Ark <ark@example.net> Ark The first plank" and git(y.own, "status", "--porcelain") == "" and not list((y.own / ".git/hooks").glob("*") if (y.own / ".git/hooks").exists() else [])
+    await y.no(y.harbour.launch(y.own, {"a": "a"}, "Ark", "ark@example.net"), "something in the ship's folder")
+    tip = await lay(y, put("stories/x/a.txt")); t = await y.harbour.take(y.boat, tip, words="Take it", by="Luna"); assert t.how == "forward" and (y.own / "stories/x/a.txt").read_text() == "x\n"
+    assert "Cap" not in (log := git(y.own, "log", "--format=%an %ae %cn %ce %B", "main")) and "cap@" not in log, "the captain's name has no part in it"
+    assert not [p for p in (y.tmp / "ship").iterdir() if p.name.startswith(".new-")]
+    runner = web.AppRunner(y.harbour.app(lambda who, name: (y.boat, "propose") if name == "lifeboat" else None, None, lambda who: ""), access_log=None); await runner.setup(); await web.TCPSite(runner, "127.0.0.1", 0).start()
+    async with aiohttp.ClientSession(headers={"X-Visitor": "gemma"}) as s, s.get(f"http://127.0.0.1:{runner.addresses[0][1]}/lifeboat") as r: said = await r.text()
+    await runner.cleanup(); assert "is the Life Boat, from where things go out into the world" in said and "captain" not in said, said
+
+
+async def test_what_would_go_out(boat):
+    """File by file: structural kinds, leak/GPS/captain-machine hints, and card/README text."""
+    y, h, b = boat, boat.harbour, boat.boat; camera = b"\xff\xd8\xff\xe1" + b"Exif\0\0MM\0*" + b"\x88\x25\x00\x04\x00\x00\x00\x01" + bytes(50)
+    was = await h.take(b, await lay(y, put("art/x/old.txt", b"old\n"), put("art/x/other.txt", b"one\n")), words="x", by="x"); assert (await h.cargo(b, tip="gemma/x"))["files"] == []
+    odd = "art/x/a\u202eb.txt"; tip = await lay(y, put("art/x/card.json", b'{"title":"X"}\n'), put("art/x/plain.md", b"Contact robin@example.org\n"), put("art/x/pic.png", b"\x89PNG\r\n\x1a\n" + bytes(99)), put("art/x/photo.jpg", camera), put("art/x/weights.bin", b"\0\1\2" + b"captain77" + b"\0"), put("art/x/key.txt", b"ghp_" + b"a1" * 18),
+        put("art/x/captain77.txt"), put("art/x/go", b"../../x", "120000"), b"M 160000 " + b"a" * 40 + b" art/x/sub\n", b"D art/x/old.txt\n", put("art/x/other.txt", b"two\n"), put(odd), on=was.commit)
+    c = await h.cargo(b, tip=tip, names=["robin@example.org", "captain77"]); f = {x["path"]: x for x in c["files"]}; assert c["base"] == was.commit
+    assert {p.removeprefix("art/x/"): x["kind"] for p, x in f.items()} == {"card.json": "text", "plain.md": "text", "pic.png": "binary", "photo.jpg": "binary", "weights.bin": "binary", "key.txt": "text", "captain77.txt": "text", "go": "link", "sub": "module", "old.txt": "gone", "other.txt": "text", "a\u202eb.txt": "text"}
+    assert f["art/x/plain.md"]["named"] == ["robin@example.org"] and f["art/x/weights.bin"]["named"] == ["captain77"] == f["art/x/captain77.txt"]["named"] and [p for p, x in f.items() if x.get("key")] == ["art/x/key.txt"] and [p for p, x in f.items() if x.get("place")] == ["art/x/photo.jpg"] and [p for p, x in f.items() if x["odd"]] == [odd]
+    assert f["art/x/card.json"]["text"] == '{"title":"X"}\n' and "text" not in f["art/x/plain.md"] and "text" not in f["art/x/pic.png"] and f["art/x/other.txt"]["old"] == git(y.own, "rev-parse", "main:art/x/other.txt") and f["art/x/old.txt"]["blob"] == "" and f["art/x/plain.md"]["size"] == 26
+    assert {x["path"] for x in (await h.cargo(b, since=y.first))["files"]} == {"art/x/old.txt", "art/x/other.txt"} and {x["path"] for x in (await h.cargo(b))["files"]} == {"README.md", ".gitattributes", "art/x/old.txt", "art/x/other.txt"}, "without a commit, what is there already"
+    clash = await lay(y, put("art/x/other.txt", b"three\n"), ref="refs/heads/gemma/y"); assert "art/x/other.txt" in str((await h.cargo(b, tip=clash))["collides"])
+    alone = (await h.write(b, b"commit refs/heads/gemma/z\ncommitter Ark <ark@example.net> 1700000000 +0000\ndata 1\nz\n" + put("a") + b"\ndone\n", "refs/heads/gemma/z"))["refs/heads/gemma/z"]; await y.no(h.cargo(b, tip=alone), "no beginning in common")
+
+
+async def test_what_is_too_heavy_is_not_opened(boat):
+    y = boat; tip = await lay(y, put("art/x/big.bin", bytes((50 << 20) + 1)), put("art/x/more.txt", b"robin@example.org\n"))
+    f = {x["path"]: x for x in (await y.harbour.cargo(y.boat, tip=tip, names=["robin@example.org"]))["files"]}; assert f["art/x/big.bin"]["kind"] == "heavy" and f["art/x/big.bin"]["size"] == (50 << 20) + 1 and f["art/x/more.txt"]["named"] == ["robin@example.org"]
+
+
+async def test_the_pieces_in_it(boat):
+    y, h, b = boat, boat.harbour, boat.boat; card = json.dumps({"title": "One"}).encode()
+    a = await h.take(b, await lay(y, put("stories/one/card.json", card), put("stories/one/README.md", b"# One\n"), put("stories/one/cover.png", b"\x89PNG"), put("stories/one/deep/er/a.txt"), put("art/vec/card.json", card), put("art/vec/cover.svg", b"<svg/>"), put("stories/loose.txt"), put("elsewhere/two/card.json", card)), words="x", by="x")
+    p = await h.pieces(b, ["stories", "art"]); one = p["pieces"]["stories/one"]; assert sorted(p["pieces"]) == ["art/vec", "stories/one"] and (one["files"], one["cover"], json.loads(one["card"])["title"], one["read"]) == (4, "cover.png", "One", "# One\n") and p["pieces"]["art/vec"]["cover"] == "", "cover.svg is ignored so it never 404s on /aboard/"
+    assert p["front"] == "# A boat\n" and p["tip"] == a.commit and not p["outside"]
+    p = await h.pieces(b, ["stories"], since=y.first); assert p["part"] and not p["outside"]; p = await h.pieces(b, ["stories"], since=a.commit); assert p["part"] and p["outside"]["stories/one"]["tree"] == one["tree"]; assert not (await h.pieces(b, ["stories"], since="f" * 40))["part"], "it was out there once, and is not in here any more"
+    assert (await h.files(b))["stories/one/cover.png"] == git(y.own, "rev-parse", "main:stories/one/cover.png") and "stories/one/cover.png" not in await h.files(b, y.first)
+
+
+async def test_written_over_and_forgotten(boat):
+    y, h, b = boat, boat.harbour, boat.boat; one = await lay(y, put("a/b/c")); two = await lay(y, put("a/b/d")); assert one != two and [(x["name"], x["tip"]) for x in await h.branches(b)] == [("gemma/x", two)]
+    await y.no(h.write(b, b"commit refs/heads/gemma/x\nnonsense\n", "refs/heads/gemma/x"), "git"); assert [x["tip"] for x in await h.branches(b)] == [two] and not list((y.tmp / "ship/harbour").rglob("fast_import_crash*"))
+    await h.forget(b, "refs/heads/gemma/x", "refs/heads/gemma/never"); assert await h.branches(b) == [] and git(y.own, "for-each-ref", "--format=%(refname)") == "refs/heads/main", "and in the ship's own folder there was never anything of it"
+
+
+class World:
+    """The other side: git's own server behind a name and a password, both invented."""
+    def __init__(self, at): self.at, self.names, self.open = at, [], False; subprocess.run(["git", "init", "-q", "--bare", "-b", "main", at / "boat.git"], check=True); git(at / "boat.git", "config", "http.receivepack", "true")
+
+    async def start(self):
+        app = web.Application(client_max_size=1 << 28); app.router.add_route("*", "/{path:.*}", self.answer); self.runner = web.AppRunner(app, access_log=None); await self.runner.setup(); await web.TCPSite(self.runner, "127.0.0.1", 0).start(); self.url = f"http://127.0.0.1:{self.runner.addresses[0][1]}/boat"; return self
+
+    async def answer(self, request):
+        if request.path.startswith("/moved"): raise web.HTTPFound(f"/boat{request.path.removeprefix('/moved')}?{request.query_string}")
+        who = aiohttp.BasicAuth.decode(a).login if (a := request.headers.get("Authorization")) else ""; self.names.append(who); writes = "receive-pack" in request.path_qs
+        if who != "robin" and (writes or not self.open): return web.Response(status=401, headers={"WWW-Authenticate": 'Basic realm="x"'})
+        env = {"PATH": os.environ["PATH"], "HOME": "/nonexistent", "GIT_CONFIG_NOSYSTEM": "1", "GIT_PROJECT_ROOT": str(self.at), "GIT_HTTP_EXPORT_ALL": "1", "PATH_INFO": request.path.replace("/boat", "/boat.git", 1), "QUERY_STRING": request.query_string, "REQUEST_METHOD": request.method, "CONTENT_TYPE": request.headers.get("Content-Type", ""), "HTTP_CONTENT_ENCODING": request.headers.get("Content-Encoding", ""), "REMOTE_USER": who, "REMOTE_ADDR": "127.0.0.1", "GIT_PROTOCOL": request.headers.get("Git-Protocol", "")}
+        p = await asyncio.create_subprocess_exec("git", "http-backend", stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env); request._read_bytes = None; head, _, body = (await p.communicate(await request.read()))[0].partition(b"\r\n\r\n")
+        said = dict(l.split(": ", 1) for l in head.decode().split("\r\n")); return web.Response(status=int(said.pop("Status", "200").split()[0]), body=body, headers=said)
+
+
+@pytest.fixture
+async def world(boat, monkeypatch):
+    monkeypatch.setattr(module, "WAYS", "http"); (at := boat.tmp / "world").mkdir(); w = await World(at).start(); yield w; await w.runner.cleanup()
+
+
+def lets_in(y, word="open-sesame"): (y.home / ".gitconfig").write_text(CAPTAIN + f'[credential]\n\thelper = "!f() {{ test \\"$1\\" = get && echo username=robin && echo password={word}; }}; f"\n')
+
+
+async def test_out_into_the_world(boat, world, caplog):
+    """The ship has no key. It asks what the captain's git asks, and the word that opens is in no sentence and no log."""
+    y, h, b = boat, boat.harbour, boat.boat; there = world.at / "boat.git"; caplog.set_level("DEBUG")
+    await y.no(h.outside(b, world.url), "does not let the ship in", "gh auth login"); await y.no(h.send(b, world.url, y.first), "does not let the ship in"); assert git(there, "for-each-ref") == ""
+    (y.own / ".git/hooks").mkdir(exist_ok=True); (hook := y.own / ".git/hooks/pre-push").write_text(f"#!/bin/sh\ntouch {y.tmp}/RAN\nexit 1\n"); hook.chmod(0o755)
+    lets_in(y); assert await h.outside(b, world.url) == ""; await h.send(b, world.url, y.first); assert await h.outside(b, world.url) == y.first == git(there, "rev-parse", "main") and not (y.tmp / "RAN").exists()
+    t = await h.take(b, await lay(y, put("a/b/c")), words="x", by="x"); git(y.own, "branch", "only-here"); git(y.own, "tag", "-a", "v1", "-m", "x", t.commit); await h.send(b, world.url, t.commit); assert git(there, "for-each-ref", "--format=%(refname) %(objectname)") == f"refs/heads/main {t.commit}", "one branch, and nothing beside it"
+    await y.no(h.outside(b, world.url, anybody=True), "does not let the ship in"); world.names.clear(); world.open = True; assert await h.outside(b, world.url, anybody=True) == t.commit and set(world.names) == {""}, "as a stranger sees it, without a name"
+    assert "open-sesame" not in caplog.text and "robin" not in git(y.own, "config", "-l", "--local")
+    (y.home / ".gitconfig").write_text(CAPTAIN); (y.home / ".netrc").write_text("machine 127.0.0.1 login robin password open-sesame\n"); (y.home / ".netrc").chmod(0o600); world.open = False; world.names.clear(); await y.no(h.outside(b, world.url, anybody=True), "does not let the ship in"); assert set(world.names) == {""}, "a stranger has no such file either"; assert await h.outside(b, world.url) == t.commit
+
+
+async def test_it_writes_over_nothing(boat, world):
+    y, h, b = boat, boat.harbour, boat.boat; lets_in(y); await h.send(b, world.url, y.first); clone = y.tmp / "elsewhere"; git(y.tmp, "clone", "-q", str(world.at / "boat.git"), str(clone)); theirs = commit(clone, "by hand", b_txt="b"); git(clone, "push", "-q", "origin", "main")
+    t = await h.take(b, await lay(y, put("a/b/c")), words="x", by="x"); await y.no(h.send(b, world.url, t.commit), "refused it"); assert await h.outside(b, world.url) == theirs
+
+
+async def test_an_address_that_is_none(boat, world, monkeypatch):
+    y, h, b = boat, boat.harbour, boat.boat; lets_in(y); moved = world.url.replace("/boat", "/moved")
+    await y.no(h.outside(b, moved), "leads on to another one"); await y.no(h.outside(b, world.url.replace("/boat", "/nothing")), "no repository at that address")
+    (y.home / ".gitconfig").write_text((y.home / ".gitconfig").read_text() + f'[http "{moved}"]\n\tfollowRedirects = true\n')
+    await y.no(h.outside(b, moved), "leads on to another one")
+    monkeypatch.setattr(module, "WAYS", "https"); await y.no(h.outside(b, world.url), "cannot be reached just now"); world.names.clear(); await y.no(h.send(b, f"file://{world.at}/boat.git", y.first), "cannot be reached just now"); assert not world.names and git(world.at / "boat.git", "for-each-ref") == ""
+    monkeypatch.setattr(module, "WAYS", "http"); git(y.own, "push", "-q", str(world.at / "boat.git"), "main:refs/heads/trunk"); await y.no(h.outside(b, world.url), "no branch called main")

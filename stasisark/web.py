@@ -29,7 +29,7 @@ from typing import Any, Awaitable, Callable
 from aiohttp import web
 from aiohttp.helpers import content_disposition_header
 
-from . import __version__, albums, crayons, holidays, keepsakes, logbook, made, mcp, memory, mirror, places, prayers, slips, snap, words
+from . import __version__, albums, crayons, holidays, keepsakes, logbook, made, mcp, memory, mirror, places, prayers, safe, slips, snap, words
 from . import patterns as cuts
 from . import play as plays
 from .bus import HALF
@@ -95,7 +95,7 @@ def state(ark) -> dict[str, Any]:
         "talk": [e for x in st.last_events(240, ["say", "act", "react", "share"]) if (e := ark.doors.told(x))][-60:], "doors": ark.doors.view(),
         "table": ark.finds.on_table(8, 14), "notes": st.rows("select * from notes where off is null order by id desc limit 24"),
         "works": ark.works.list(60), "storeroom": ark.works.order(), "projects": projects(ark), "ideas": [{**i, "said": json.loads(i["said"] or "{}")} for i in st.rows("select * from ideas where done is null order by id desc limit 100")], "slips": slips.waiting(st),
-        "given": ark.given.rows(), "pulls": ark.given.pulls(),
+        "given": ark.given.rows(), "pulls": ark.given.pulls(), "boat": ark.lifeboat.view(),
         "letters": letters(ark), "photos": photos(ark, 40), "albums": [cover(ark, a) for a in albums.shelf(ark, "captain")], "radio": radio(ark), "cinema": cinema(ark), "reactor": reactor_(ark), "away": away, "chapel": ark.chapel.view(), "feasts": ark.feasts.view(),
         "settings": {k: ark.config[k] for k in OPEN if k != "crew"}, "spent": st.spent(),
     }
@@ -731,7 +731,9 @@ async def key(ark, key: str):
 
 
 @verb
-async def settings(ark, **changes): return ark.set(changes)
+async def settings(ark, **changes):
+    if "lifeboat" in changes: raise No("The Life Boat's address has a place of its own, where the ship looks at it first.")
+    return ark.set(changes)
 
 
 @verb
@@ -852,6 +854,32 @@ async def pull_do(ark, id: int, do: str, text: str = "", tip: str = "", base: st
     await ark.given.act(id, do, "captain", text, tip, base); return await ark.given.pull(id)
 
 
+# ---- the Life Boat ----------------------------------------------------------------------------
+@verb
+async def boat_propose(ark, work: int, kind: str = "", title: str = "", about: str | None = None):
+    """The captain would like a piece from the gallery to go out into the world."""
+    p = await ark.lifeboat.propose("captain", kind, title, about, work=work); return {"id": p["id"], "said": p["said"]}
+
+
+@verb
+async def boat_look(ark):
+    """What would go out now. It asks out there, so only when the captain would like to know."""
+    w = await ark.lifeboat.before("captain")
+    return {"commit": w["commit"], "base": w["base"], "address": ark.lifeboat.address, "goes": w["goes"], "rest": [x["path"] for x in w["rest"]], "never": w["never"], "flags": w["flags"], "bytes": w["bytes"], "boat": ark.lifeboat.view()}
+
+
+@verb
+async def boat_send(ark, commit: str): w = await ark.lifeboat.send("captain", commit); return {"n": len(w["goes"]), "address": w["address"]}
+
+
+@verb
+async def boat_take_out(ark, folder: str): return {"said": await ark.lifeboat.take_out("captain", folder)}
+
+
+@verb
+async def boat_address(ark, url: str): return await ark.lifeboat.give_address(url)
+
+
 # ---- plumbing ------------------------------------------------------------------------------
 def make_app(ark) -> web.Application:
     token, ship, booth = secrets.token_urlsafe(24), f"127.0.0.1:{ark.port}", f"localhost:{ark.port}"
@@ -961,6 +989,14 @@ def make_app(ark) -> web.Application:
         f = f if f and f.is_file() else (ark.paths.cache / w["thumb"] if w and w.get("thumb") else None)
         return web.FileResponse(f, headers={"Cache-Control": "no-cache"}) if f and f.is_file() else web.Response(status=404)          # a newer one may hang there tomorrow
 
+    async def aboard(request):
+        """The picture on the front of something in the Life Boat."""
+        p = ark.lifeboat.here.get(request.match_info["at"]); kind = mimetypes.guess_type(p["cover"])[0] if p and p["cover"] else None
+        if kind not in ("image/png", "image/jpeg", "image/webp", "image/gif", "image/avif"): return web.Response(status=404)
+        try: data = await asyncio.to_thread(safe.read_beneath, ark.paths.lifeboat, f"{p['folder']}/{p['cover']}")
+        except OSError: return web.Response(status=404)
+        return web.Response(body=data, content_type=kind, headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
+
     async def shoulder(request):
         """Her browser as it moves, as a stream of pictures, only while somebody looks, and only while she lets them."""
         who = request.match_info["who"]
@@ -1015,7 +1051,7 @@ def make_app(ark) -> web.Application:
     app.router.add_get(r"/web{stamp:(?:-[0-9a-f]+)?}/{name:.+}", file)
     app.router.add_get("/api/state", get_state); app.router.add_get("/api/stream", stream); app.router.add_post("/api/{verb}", do)
     app.router.add_get("/scene/{ticket}", scene); app.router.add_get("/made", drawings); app.router.add_get(r"/made/{name:[0-9a-f]+\.\w+}", made_picture)
-    app.router.add_get("/seen/{name}", seen); app.router.add_get(r"/pic/{n:\d+}", pic); app.router.add_get(r"/thumb/{n:\d+}", thumb); app.router.add_get(r"/enclosed/{n:\d+}", carried)
+    app.router.add_get("/seen/{name}", seen); app.router.add_get(r"/pic/{n:\d+}", pic); app.router.add_get(r"/thumb/{n:\d+}", thumb); app.router.add_get(r"/enclosed/{n:\d+}", carried); app.router.add_get("/aboard/{at:[^/]+/[^/]+}", aboard)
     app.router.add_get("/shoulder/{who}", shoulder); app.router.add_get("/glass/{who}/{name}", glass); app.router.add_get("/radio", music); app.router.add_get(r"/window/{n:\d+}", window)
     app.router.add_route("*", "/mcp", mcp.handler(ark))
     return app

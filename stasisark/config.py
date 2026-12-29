@@ -38,6 +38,7 @@ DEFAULTS: dict[str, Any] = {
     "box_tmp_mb": 4096,                 # /tmp tmpfs size in MB per cabin computer
     "box_cpu_pct": 400,                 # CPU quota percentage per cabin computer
     "openrouter_daily_usd": 1.00,       # all girls together
+    "lifeboat": "",                     # where the Life Boat goes: https://github.com/somebody/LIFEBOAT. Empty: everything stays aboard
     "endpoints": {
         "lmstudio": {"kind": "lmstudio", "url": "http://127.0.0.1:1234/v1", "gpu": True, "start": "lms server start"},
         "basalt": {"kind": "basalt", "url": "http://127.0.0.1:8080/v1", "gpu": True, "start": "~/bin/ai/Basalt/start-basalt.sh --lazy --vram-reserve-mib 1500"},
@@ -46,12 +47,13 @@ DEFAULTS: dict[str, Any] = {
     "crew": {},                         # per girl: any key of her file, for example crew.gemma.mind.model
 }
 KINDS = ("openai", "lmstudio", "basalt", "openrouter")
+ADDRESS = re.compile(r"https://[A-Za-z0-9.-]+(?::\d+)?(?:/[\w.~-]+){1,6}")          # of a repository out there: no name and no password in it, and nothing behind it
 
 # The captain may change these from the bridge.
 OPEN = {"captain", "ship", "pace", "chatter", "dialogue_cap", "when_window_closes", "watches_a_day_alone", "own_turns_a_day",
         "headroom", "headroom_window", "claude_overage", "agy_paid_credits", "watch_minutes", "reactor", "reactor_min_free_mb",
         "gpu_compute", "gpu_job_minutes", "colab_compute", "colab_gpu", "colab_job_minutes",
-        "box_memory_gb", "box_tmp_mb", "box_cpu_pct", "openrouter_daily_usd", "crew"}
+        "box_memory_gb", "box_tmp_mb", "box_cpu_pct", "openrouter_daily_usd", "lifeboat", "crew"}
 CHOICES = {
     "pace": ("calm", "easy", "lively"),
     "when_window_closes": ("sleep", "sail"),
@@ -80,6 +82,7 @@ def fit(changes: dict[str, Any]) -> dict[str, Any]:
     """What was set aboard, without what is not of the right kind. It is kept, and the ship must still start with it tomorrow."""
     def ok(k: str, v: Any) -> bool:
         if k in CHOICES: return v in CHOICES[k] if isinstance(v, str) else False
+        if k == "lifeboat": return isinstance(v, str) and (not v or bool(ADDRESS.fullmatch(v)))
         if k == "crew": return isinstance(v, dict) and all(isinstance(x, dict) and isinstance(x.get("mind", {}), dict) for x in v.values())
         was = DEFAULTS[k]
         if isinstance(was, bool): return isinstance(v, bool)

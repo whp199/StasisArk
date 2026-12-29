@@ -9,6 +9,7 @@ import { h, icon, lend, once, voices } from './kit.js';
 import { door, girl, mine, shoulder } from './people.js';
 import { feeds, fridge, ideas, item, letters, project, projects, read, sketch, slips, table, write } from './post.js';
 import { berth, offer, pull, tell, waiting } from './harbour.js';
+import { heard, lifeboat, piece, propose } from './lifeboat.js';
 import { run } from './play.js';
 import { bill, cinema, gallery, projector, radio, unseen, work } from './shows.js';
 import { album, forget, photo, photobook } from './album.js';
@@ -21,7 +22,7 @@ import { DONE } from '../stage/bubbles.js';
 import { renewed } from '../art/made.js';
 
 const $ = q => document.querySelector(q), ship = new Ship(), app = { ship };
-const OPEN = { girl, shoulder, door, letter: read, write, ideas, album, photo, photobook, gallery, work, item, table, feeds, radio, cinema, bridge, logbook, letters, slips, projects, project, offer, berth, pull, fridge, mine, candles, rosary, book, sketch, today: feasts.today, almanac: feasts.almanac, tree: feasts.tree, presents: feasts.presents, cards: feasts.greetings, fish: feasts.fish, birthdays: feasts.birthdays };
+const OPEN = { girl, shoulder, door, letter: read, write, ideas, album, photo, photobook, gallery, work, item, table, feeds, radio, cinema, bridge, logbook, letters, slips, projects, project, offer, berth, pull, lifeboat, piece, propose, fridge, mine, candles, rosary, book, sketch, today: feasts.today, almanac: feasts.almanac, tree: feasts.tree, presents: feasts.presents, cards: feasts.greetings, fish: feasts.fish, birthdays: feasts.birthdays };
 const NARROW = 900, wide = () => innerWidth >= NARROW, side = () => document.body.classList.toggle('folded', !wide() || !!localStorage.getItem('folded'));          // a narrow window has no room for the talk
 
 // ---- small signs that come and go --------------------------------------------------
@@ -38,7 +39,7 @@ app.changed = what => { if (what === 'film') sound.duck(film.playing); else { so
 app.show = async (dress, label) => { app.back?.(); stage.ahead = dress; await stage.feast(dress); const sign = app.toast(label, 'info', 'Back to today', () => app.back?.(), 30000), t = setTimeout(() => app.back?.(), 30000); app.back = () => { app.back = null; clearTimeout(t); sign.remove(); stage.ahead = null; stage.feast(ship.S.feasts.dress); }; };
 app.fold = on => { document.body.classList.toggle('folded', on); if (wide()) localStorage.setItem('folded', on ? '1' : ''); edges(); stage.again(); if (!on) talk.down(); (on ? talk.tab : talk.log.querySelector('.fold')).focus({ preventScroll: true }); };
 
-const things = { radio: () => radio(app), table: () => table(app), notes: () => fridge(app), letters: () => letters(app), slips: () => slips(app), board: () => projects(app), panel: () => reactorCard(app), core: () => reactorCard(app), console: () => bridge(app), projector: () => cinema(app), chest: () => mine(app), candles: () => candles(app), rosary: () => rosary(app), book: () => book(app),
+const things = { radio: () => radio(app), table: () => table(app), notes: () => fridge(app), letters: () => letters(app), slips: () => slips(app), board: () => projects(app), boat: () => lifeboat(app), panel: () => reactorCard(app), core: () => reactorCard(app), console: () => bridge(app), projector: () => cinema(app), chest: () => mine(app), candles: () => candles(app), rosary: () => rosary(app), book: () => book(app),
   calendar: () => feasts.almanac(app), tree: () => feasts.tree(app), presents: () => feasts.presents(app), box: () => feasts.valentines(app), cards: () => feasts.greetings(app), envelopes: () => feasts.envelopes(app), basket: () => feasts.basket(app), pumpkins: () => feasts.pumpkins(app), words: () => feasts.wall(app, 'word'), leaves: () => feasts.wall(app, 'thanks'), lanterns: () => feasts.wall(app, 'lantern'), cake: () => feasts.cake(app) };
 const stage = app.stage = new Stage($('#stage'), {
   room: id => { if (stage.focus === id && ship.S.captain.room === id) { if (cards.open) cards.close(); } else app.go(id); }, girl: id => girl(app, id), overview: () => talk.show(null),
@@ -58,9 +59,9 @@ function arrive(room) { if (room !== 'chapel') app.vigil.end(); stage.visit(room
 const SIGN = { birthday: 'cake', ark: 'cake', newyear: 'words', kings: 'cake', christmas: 'tree', nicholas: 'gift', lucy: 'candle', hearts: 'valentine', easter: 'egg', halloween: 'pumpkin', harvest: 'leaf', lunar: 'lantern', moon: 'lantern', martin: 'lantern', fool: 'fish', meteors: 'wish', stars: 'wish', carnival: 'dress', pirate: 'dress' };
 $('#mark').addEventListener('click', () => { cards.close(); stage.overview(); });
 function pocket() {
-  const S = ship.S, now = Date.now() / 1000, mail = S.letters.filter(l => l.recipient === 'captain' && !l.read && (!l.opens || l.opens <= now)).length + (S.slips || 0), F = S.feasts, waits = F.presents.filter(p => p.mine && !p.done).length, P = waiting(ship);
+  const S = ship.S, now = Date.now() / 1000, mail = S.letters.filter(l => l.recipient === 'captain' && !l.read && (!l.opens || l.opens <= now)).length + (S.slips || 0), F = S.feasts, waits = F.presents.filter(p => p.mine && !p.done).length, P = waiting(ship), flagged = Object.keys(S.boat?.flagged || {}).length;
   const b = (label, ic, fn, more = {}) => h(`button.carry${more.mark ? '.mark' : ''}`, { type: 'button', title: label, 'aria-label': label + (more.mark ? ` (${more.mark} new)` : ''), 'aria-pressed': more.on === undefined ? null : String(more.on), onclick: fn }, icon(ic, 42, 1.6), more.mark ? h('i', null, more.mark) : null);
-  $('#mark').replaceChildren(icon('planet', 64, 1.8)); const p = $('#pocket'), old = [...p.children], at = old.indexOf(document.activeElement), from = old.indexOf(cards.open?.from); p.replaceChildren(b('The whole ship', 'ship', () => { cards.close(); stage.overview(); }), b(F.today[0]?.name || 'What day it is', F.dress.looks.map(l => SIGN[l]).find(Boolean) || 'calendar', () => feasts.today(app), { mark: waits }), b('Letters', 'letter', () => letters(app), { mark: mail }), b('The gallery', 'frame', () => gallery(app), { mark: unseen(S.works).length }), b('The idea jar', 'idea', () => ideas(app)), b('Take a photograph', 'camera', app.snap), b('The photo album', 'photo', () => album(app)), b('The logbook', 'book', () => logbook(app)), b('The radio', 'radio', () => radio(app), { on: !!S.radio.now }), S.cinema ? b(`The film: ${S.cinema.title}`, 'film', () => cinema(app)) : h('i', { hidden: true }), P.length ? b(P.length > 1 ? 'Pull requests that wait for you' : 'A pull request waits for you', 'branch', () => projects(app), { mark: P.filter(p => p.fresh).length }) : h('i', { hidden: true }),
+  $('#mark').replaceChildren(icon('planet', 64, 1.8)); const p = $('#pocket'), old = [...p.children], at = old.indexOf(document.activeElement), from = old.indexOf(cards.open?.from); p.replaceChildren(b('The whole ship', 'ship', () => { cards.close(); stage.overview(); }), b(F.today[0]?.name || 'What day it is', F.dress.looks.map(l => SIGN[l]).find(Boolean) || 'calendar', () => feasts.today(app), { mark: waits }), b('Letters', 'letter', () => letters(app), { mark: mail }), b('The gallery', 'frame', () => gallery(app), { mark: unseen(S.works).length }), b('The idea jar', 'idea', () => ideas(app)), b('Take a photograph', 'camera', app.snap), b('The photo album', 'photo', () => album(app)), b('The logbook', 'book', () => logbook(app)), b('The radio', 'radio', () => radio(app), { on: !!S.radio.now }), S.cinema ? b(`The film: ${S.cinema.title}`, 'film', () => cinema(app)) : h('i', { hidden: true }), P.length ? b(P.length > 1 ? 'Pull requests that wait for you' : 'A pull request waits for you', 'branch', () => projects(app), { mark: P.filter(p => p.fresh).length }) : h('i', { hidden: true }), flagged ? b('Something for the Life Boat needs your eye', 'boat', () => lifeboat(app), { mark: flagged }) : h('i', { hidden: true }),
     b(S.quiet ? 'Wake the ship up' : 'Ask for quiet', S.quiet ? 'sun' : 'moon', () => call(S.sailed ? 'hush' : 'sail', S.sailed ? { quiet: !S.quiet } : {}).catch(e => app.toast(e.message, 'warn')), { on: S.quiet }), b(sound.voices ? 'Voices off' : 'Voices on', sound.voices ? 'sound' : 'mute', () => { sound.mute(); pocket(); }), b('The bridge', 'wheel', () => bridge(app)));
   p.children[at]?.focus({ preventScroll: true }); if (from >= 0) cards.open.from = p.children[from];          // all of them are new: the one that was in the hand, and the one an open card goes back to
 }
@@ -95,6 +96,7 @@ function happen(ev, s) {
     case 'suggest': if (d.taken) app.toast(`${ship.name(who)} ${ship.they(who).s ? 'takes' : 'take'} an idea out of the jar: “${d.text.length > 90 ? `${d.text.slice(0, 88).trimEnd()}…` : d.text}”${d.note ? ` “${d.note}”` : ''}`, 'info', 'The jar', () => ideas(app)); break;
     case 'slip': if (cards.open?.key !== 'slips') app.toast(`${ship.name(who)} ${ship.they(who).s ? 'drops' : 'drop'} a slip into the suggestion box.`, 'info', 'Open', () => slips(app)); break;
     case 'pull': if (who !== 'captain') news.push(ev); break;
+    case 'boat': if (d.do === 'sent' && fresh) sound.horn(); heard(app, ev); break;
     case 'feasts': if (!stage.ahead) stage.feast(d.dress); pocket(); break;
     case 'feast': { if (d.what === 'day') { if (fresh) greet(); break; } if (d.what === 'basket') app.toast('All the eggs are found.', 'info', 'The basket', () => feasts.basket(app)); if (d.what === 'open' && d.giver === 'captain') app.toast(`${ship.name(who)} opened your present.`); const text = feasts.happened(ship, d, ev.who); if (text && ev.room) talk.line({ ...ev, type: 'act', data: { text } }); break; }
     case 'gift': if (d.to === 'captain') app.toast(`${ship.name(who)} made you something: “${d.name}”.${d.note ? ` “${d.note}”` : ''}`, 'info', 'Look', () => mine(app)); break;
@@ -102,7 +104,7 @@ function happen(ev, s) {
     case 'chapel': stage.dress('chapel'); break;
     case 'bell': if (fresh) { stage.ring(sound.bell(d.why)); if (d.text) app.toast(d.text); } break;
     case 'radio': sound.sync(); pocket(); break;
-    case 'lists': pocket(); film.sync(); stage.dress('gallery'); stage.dress('library'); stage.dress('workshop'); news = news.filter(e => !tell(app, e)); break;
+    case 'lists': pocket(); film.sync(); stage.dress('gallery'); stage.dress('library'); stage.dress('workshop'); stage.dress('lifeboat'); news = news.filter(e => !tell(app, e)); break;
     case 'watch': film.sync(); pocket(); if (d.action === 'over') talk.line({ ...ev, type: 'ship', data: { text: `“${d.title}” is over.` } }); else if (bill(ev)) talk.line({ ...ev, type: 'act', data: { text: bill(ev) } }); break;
     case 'cinema': if (d.embed === false) film.sync(); break;          // the player has found out that it may not show this one
     case 'link': document.body.classList.toggle('adrift', !d.on); break;

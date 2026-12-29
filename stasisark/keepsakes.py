@@ -16,14 +16,15 @@ import re
 import shutil
 import tempfile
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import quote, unquote
 
 OPEN = "Open me.html"
 ALONE = "default-src file: 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src file: data: blob:; form-action 'none'; base-uri 'none'"
 KIND = {".json": "application/json", ".css": "text/css"}
-_SCRIPT = re.compile(r"<script\b([^>]*)>(.*?)</script\s*>", re.S | re.I)
-_NAMED = re.compile(r"(\bfrom\s*|\bimport\s*\(?\s*)(['\"])([^'\"\n]+)\2")
+_NAMED = re.compile(r"(\bfrom\s*|\bimport\s*(?:\(\s*)?)(['\"])([^'\"\n]+)\2")
+_TOP = re.compile(r"\s*(?>(?:<!--.*?-->\s*)*)<!doctype[^>]*>", re.S | re.I)          # what was a comment once is not tried again as the beginning of a longer one
 
 
 def shelf() -> Path:
@@ -68,11 +69,11 @@ def alone(files: dict[str, Path], entry: str) -> str:
     def inside(code: str, f: str) -> str:
         code = _NAMED.sub(lambda m: f"{m[1]}{m[2]}{take(to)}{m[2]}" if m[3].startswith(("./", "../")) and (to := find(m[3], f)) else m[0], code)
         return code.replace("import.meta.url", f"(new URL({json.dumps(quote(posixpath.relpath(f, posixpath.dirname(entry) or '.')))}, document.baseURI).href)")
-    def script(m: re.Match) -> str:
-        what = (_attr(m[1], "type") or "").lower(); src = _attr(m[1], "src")
+    def script(whole: str, tag: str, code: str) -> str:
+        what = (_attr(tag, "type") or "").lower(); src = _attr(tag, "src")
         if what == "importmap":
-            try: told = json.loads(m[2])["imports"].items()
-            except (ValueError, KeyError, TypeError, AttributeError): return m[0]
+            try: told = json.loads(code)["imports"].items()
+            except (ValueError, KeyError, TypeError, AttributeError): return whole
             for k, v in told:
                 if not isinstance(v, str): continue
                 if k.endswith("/") and v.endswith("/"): 
@@ -81,13 +82,25 @@ def alone(files: dict[str, Path], entry: str) -> str:
                 elif f := find(v, entry): names[k] = take(f)
                 else: names[k] = v
             return ""
-        if what != "module": return m[0]
-        if src is None: return f"<script{m[1]}>{inside(m[2], entry)}</script>"
-        return f'<script type="module">import {_safe(take(f))}</script>' if (f := find(src, entry)) else m[0]
-    page = _SCRIPT.sub(script, read(entry)); url = {f"ark/{f}": f"data:{KIND.get(Path(f).suffix, 'text/javascript')};base64,{base64.b64encode(c.encode()).decode()}" for f, c in mods.items()}
+        if what != "module": return whole
+        if src is None: return f"<script{tag}>{inside(code, entry)}</script>"
+        return f'<script type="module">import {_safe(take(f))}</script>' if (f := find(src, entry)) else whole
+    text, page, at = read(entry), "", 0
+    for a, b, c, d in elements(text, "script"): page += text[at:a] + script(text[a:d], text[a + 7:b - 1], text[b:c]); at = d
+    page += text[at:]; url = {f"ark/{f}": f"data:{KIND.get(Path(f).suffix, 'text/javascript')};base64,{base64.b64encode(c.encode()).decode()}" for f, c in mods.items()}
     head = f'<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{ALONE}">' + (f'<script type="importmap">{_safe({"imports": {**url, **{k: url.get(v, v) for k, v in names.items()}}})}</script>' if url or names else "")
-    top = re.match(r"\s*(?:<!--.*?-->\s*)*<!doctype[^>]*>", page, re.S | re.I); n = top.end() if top else 0; return page[:n] + head + page[n:]
+    top = _TOP.match(page); n = top.end() if top else 0; return page[:n] + head + page[n:]
 
 
 def _safe(x) -> str: return json.dumps(x).replace("<", "\\u003c")
 def _attr(tag: str, name: str) -> str | None: return next((a or b or c for a, b, c in re.findall(rf"(?<![\w-]){name}\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))", tag, re.I)), None)
+
+
+def elements(page: str, *names: str) -> Iterator[tuple[int, int, int, int]]:
+    """Every script of a page, or whatever these tags are: where it begins, where what is in it begins and ends, and where it ends itself. One step after the other: a single pattern for all of it would look for the end of each of them again and again if there is none."""
+    at, never = 0, set()
+    while m := re.compile(rf"<({'|'.join(names)})\b", re.I).search(page, at):
+        at, name = m.end(), m[1].lower(); inside = page.find(">", at) + 1
+        if name in never or not inside: continue
+        if e := re.compile(rf"</{name}\s*>", re.I).search(page, inside): yield m.start(), inside, e.start(), (at := e.end())
+        else: never.add(name)

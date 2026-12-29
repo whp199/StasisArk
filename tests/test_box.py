@@ -205,7 +205,7 @@ async def test_without_a_network_cable(tmp_path):
 
 async def test_she_is_told_why_the_door_stays_shut(gemma):
     r = await gemma.run("curl -sS -m 5 https://webhook.site/abc")
-    assert r.code and r.out.rstrip().endswith("(The ship's door: webhook.site takes posts or files from anybody, and the ship only reads. That door is shut.)")
+    assert r.code and r.out.rstrip().endswith("(The ship's door: webhook.site takes posts or files from anybody, and from your computer one only reads. That door is shut.)")
     assert "door" not in (await gemma.run("ls /nowhere")).out
 
 

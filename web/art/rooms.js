@@ -9,6 +9,7 @@ import { FLOOR, RED, SKY, lights, planet, porthole, prop, rug, shell, stars, woo
 import { cabin } from './cabin.js';
 import { inFrame } from './made.js';
 import { chapel, pews } from './chapel.js';
+import { ladder, lifeboat } from './lifeboat.js';
 
 // ---- shared rooms -----------------------------------------------------------
 function lounge(s, w, h) {
@@ -111,6 +112,7 @@ function gallery(s, w, h, _, o) {
   for (const [x, y, fw, fh] of [[26, 40, 108, 84], [150, 32, 96, 112], [262, 46, 104, 78], [30, 146, 92, 64], [262, 144, 100, 66]]) { s.shape(box(x, y, fw, fh, 3), '#d9a441', { ink: .85 }); s.shape(box(x + 8, y + 8, fw - 16, fh - 16, 2), '#fffdf5', { ink: .5 }); frames.push({ x: x + 8, y: y + 8, w: fw - 16, h: fh - 16 }); }
   frames.forEach(({ x, y, w, h }, i) => { const it = o.works?.[i]; if (it?.work) inFrame(s, it, x, y, w, h); else if (it?.wrapped) { s.shape(box(x, y, w, h, 2), '#c9a27a', { ink: .5 }); s.tube(`M${x + w * .38} ${y}l0 ${h}`, 7, RED); s.tube(`M${x} ${y + h * .4}l${w} 0`, 7, RED); } });      // not to be seen yet: brown paper and a ribbon
   s.shape(box(w / 2 - 44, f - 8, 88, 12, 4), wood, { ink: .8 }); for (const x of [-34, 26]) s.shape(box(w / 2 + x, f + 4, 9, 26, 2), '#8a5a3a', { ink: .6 });
+  s.shape(box(4, f + 22, 36, 24, 3), '#3a2a2a', { ink: .8 }); ladder(s, 8, f - 26, f + 46);                    // down to the Life Boat
   return { spots: { stand: [{ x: w * .2, y: f + 14, pose: 'back' }, { x: w * .46, y: f + 10, pose: 'back' }, { x: w * .71, y: f + 14 }], captain: { x: w * .865, y: f + 34, pose: 'back' } }, screens: {}, hot: { frames: [20, 30, w - 40, f - 70] }, frames, floor: f };
 }
 function reactor(s, w, h) {
@@ -157,6 +159,6 @@ export function garden(s, w, h, _, o = {}) {
   return { spots: { seat: [{ x: w * .63 + 36, y: h - 4, pose: 'sit' }, { x: w * .63 + 96, y: h - 4, pose: 'sit' }], stand: [-126, 128, -214, 214, -304, 300, -394, 390, -640, 700, -760, 820].map((x, i) => ({ x: w * .5 + x, y: h - 8 - (i % 3) * 3 })), captain: { x: w * .5 + 6, y: h - 16 } }, screens: {}, floor: h };
 }
 
-export const ROOMS = { cabin, lounge, galley, cinema, workshop, gallery, reactor, library, radio: radioRoom, bridge, garden, chapel };
+export const ROOMS = { cabin, lounge, galley, cinema, workshop, gallery, lifeboat, reactor, library, radio: radioRoom, bridge, garden, chapel };
 export const OPEN = new Set(['garden', 'chapel']);                                  // these are no boxes and draw their own outline
 export const FRONT = { sofa: sofaBack, table: lowTable, railing, decks, pews };           // furniture that stands before the people

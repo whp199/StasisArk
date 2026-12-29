@@ -15,10 +15,10 @@ from . import albums, holidays, tunes, words
 from .harbour import HIDDEN
 
 CARDS = 3
-SEEN = ("say", "act", "share", "work", "photo", "album", "watch", "guest", "note", "gift", "candle", "feast", "project", "pull", "letter", "tidy")
-KINDS = {"said": ("say", "act"), "made": ("work", "guest", "tidy", "project", "pull"), "photos": ("photo", "album"), "letters": ("letter",), "shown": ("share", "watch"), "small": ("note", "gift", "candle", "feast")}          # what one can look for
-WHERE = {"work": "gallery", "guest": "gallery", "tidy": "gallery", "pull": "workshop"}          # under which heading it stands (web/ui/logbook.js)
-READ = ("title", "text", "comment", "note", "loved", "change", "name", "subject", "caption", "on", "by", "project")          # what of it can be read there
+SEEN = ("say", "act", "share", "work", "photo", "album", "watch", "guest", "note", "gift", "candle", "feast", "project", "pull", "letter", "tidy", "boat")
+KINDS = {"said": ("say", "act"), "made": ("work", "guest", "tidy", "project", "pull", "boat"), "photos": ("photo", "album"), "letters": ("letter",), "shown": ("share", "watch"), "small": ("note", "gift", "candle", "feast")}          # what one can look for
+WHERE = {"work": "gallery", "guest": "gallery", "tidy": "gallery", "pull": "workshop", "boat": "lifeboat"}          # under which heading it stands (web/ui/logbook.js)
+READ = ("title", "titles", "text", "comment", "note", "loved", "change", "name", "subject", "caption", "on", "by", "project")          # what of it can be read there
 OPENLY = {"ornament", "open", "word", "thanks", "lantern", "cake", "found", "basket", "pumpkin", "wish", "written", "slice", "candles"}      # what is done before everybody's eyes
 
 
@@ -50,17 +50,20 @@ def _teller(ark):
     return told
 
 
+def _where(e) -> str: return "lifeboat" if e.type == "pull" and e.data.get("to") == "seniors" else WHERE.get(e.type, e.room or "lounge")
+
+
 def find(ark, said: str = "", who: str = "", room: str = "", kind: str = "", days: int = 0, before: int = 0, most: int = 50) -> dict[str, Any]:
     """Leafing through all days at once for some words, for somebody, for a room or for a kind of thing, the newest first.
     It finds what stands on the pages and nothing else, and it looks only at what can be read there: otherwise a hit would tell what is in a present."""
     want = [(a or b).casefold() for a, b in re.findall(r'"([^"]+)"|([^\s"]+)', said)][:12]; told, out = _teller(ark), []
     since = _begins(holidays.now().date() - datetime.timedelta(days - 1)) if days > 0 else None
     for e in ark.store.backwards(KINDS.get(kind, SEEN), who or None, since, before or None, [w for w in want if re.fullmatch(r"[\w .,!?'-]+", w, re.A)], beyond=("work", "guest")):          # these two have their title from the wall
-        if not _openly(e) or e.data.get("off") or room and WHERE.get(e.type, e.room or "lounge") != room or not (t := told(e)): continue
+        if not _openly(e) or e.data.get("off") or room and _where(e) != room or not (t := told(e)): continue
         d = t["data"]; there = " ".join(str(d[k]) for k in READ if d.get(k) and not (k == "text" and d.get("what") == "open")).casefold()          # what was written in a present the page keeps to itself
         if not all(w in there for w in want): continue
         if len(out) == most: return {"events": out, "more": True}
-        out.append({**t, "room": WHERE.get(e.type, e.room or "lounge"), "day": str(datetime.date.fromtimestamp(e.ts + holidays.AHEAD.total_seconds()))})
+        out.append({**t, "room": _where(e), "day": str(datetime.date.fromtimestamp(e.ts + holidays.AHEAD.total_seconds()))})
     return {"events": out, "more": False}
 
 
@@ -70,6 +73,7 @@ def _openly(e) -> bool:
     if e.type == "letter": return not d.get("action") and "captain" in (d.get("to"), e.who)
     if e.type == "feast": return d.get("what") in OPENLY
     if e.type == "pull": return d.get("do") in ("opened", "taken", "undone")
+    if e.type == "boat": return d.get("do") in ("sent", "out")
     if e.type == "watch": return d.get("action") in ("start", "over")
     if e.type == "project": return d.get("action") in ("start", "finish")
     if e.type == "album": return d.get("action") == "made"
@@ -85,13 +89,14 @@ def dark(ark, since: float, until: float | None = None) -> float:
 def while_away(ark, since: float) -> dict[str, Any]:
     """For the captain at the door: a line a day, and at most three things worth opening."""
     off = dark(ark, since); was, since = since, max(since, time.time() - 8 * 86400)          # the door has room for the last week, the logbook has everything
-    events = [e for e in ark.store.last_events(4000, ["work", "letter", "photo", "album", "project", "share", "watch", "say", "look", "style", "suggest", "note", "gift", "candle", "feast", "pull"]) if e.ts >= since and e.who != "captain" and not e.data.get("behind")]
+    events = [e for e in ark.store.last_events(4000, ["work", "letter", "photo", "album", "project", "share", "watch", "say", "look", "style", "suggest", "note", "gift", "candle", "feast", "pull", "boat"]) if e.ts >= since and e.who != "captain" and not e.data.get("behind")]
     events = sorted(events + _tunes(ark, since), key=lambda e: e.ts)
     days: dict[str, list] = {}
     for e in events: days.setdefault(time.strftime("%Y-%m-%d", words.local(e.ts)), []).append(e)
     lines = [{"date": d, "day": f"{(x := datetime.date.fromisoformat(d)):%A} {x.day} {x:%B}", "line": day_line(ark, ev)} for d, ev in days.items()]
     cards = [{"kind": "letter", "id": l["id"], "title": l["subject"], "who": None if l["secret"] else l["sender"]} for l in ark.store.rows("select * from letters where recipient='captain' and read is null and (opens is null or opens<=?) order by id desc limit 3", time.time())]
     cards += [{"kind": "pull", "id": p["id"], "title": HIDDEN.sub("", p["title"]), "who": p["who"]} for p in ark.given.pulls() if p["to"] == "captain" and p["state"] == "open" and p["updated"] >= since]
+    cards += [{"kind": "pull", "id": p["id"], "title": HIDDEN.sub("", p["title"]), "who": p["who"], "flagged": True} for p in ark.given.pulls() if p["to"] == "seniors" and p["state"] == "open" and p["updated"] >= since and ark.lifeboat.flagged(p["id"])]          # something in it needs the captain's eye
     hung = {e.data["id"]: e for e in events if e.type == "work" and not e.data.get("action") and (w := ark.works.get(e.data["id"])) and not w["stored"]}          # each once, and only what still hangs there
     cards += [{"kind": "work", "id": id, "title": e.data["title"], "who": e.who} for id, e in sorted(hung.items(), key=lambda p: -p[1].ts)]
     mine = {a["id"]: a for a in albums.shelf(ark, "captain")}
@@ -120,6 +125,7 @@ def day_line(ark, events) -> str:
     came = {e.data["id"]: e for e in events if e.type == "pull" and e.data.get("do") in ("taken", "undone")}          # each once, and only what is still in at the end of the day
     for e in (went := [e for e in came.values() if e.data["do"] == "taken"])[:2]: out.append(f"\"{e.data['title']}\" came into {e.data['on']}." if e.data.get("how") == "hand" else f"{name(e.who)} took \"{e.data['title']}\" into {e.data['on']}{', as a branch' if e.data.get('how') == 'branch' else ''}.")
     rest(went, "One more came in.", "more came in.")
+    for e in [e for e in events if e.type == "boat" and e.data.get("do") == "sent"][-2:]: out.append(f"{name(e.who)} sent the Life Boat out into the world{_with(e.data)}.")
     for e in [e for e in events if e.type == "watch" and e.data.get("action") == "start"][:1]: out.append(f"There was a film: \"{e.data.get('title', '')}\".")
     for e in [e for e in events if e.type == "radio"][:2]: out.append(f"{name(e.who)} wrote a tune for the music box: \"{e.data['wrote']}\".")
     talk = Counter(e.who for e in events if e.type == "say")
@@ -131,6 +137,11 @@ def day_line(ark, events) -> str:
     letters = sum(e.type == "letter" and not e.data.get("action") and "captain" in (e.who, e.data.get("to")) for e in events)          # what sisters write to each other is theirs
     if letters: out.append("A letter was written." if letters == 1 else f"{letters} letters were written.")
     return " ".join(out) or ("A quiet day." if events else "Nothing happened, and nobody minded.")
+
+
+def _with(d: dict) -> str:
+    """What went out with the Life Boat, by name as far as that goes."""
+    return f", with {words.listed([f'\"{words.quoted(t)}\"' for t in d['titles'][:2]] + ([f'{n} more'] if (n := d['n'] - 2) > 0 else []))}" if d["titles"] else ""
 
 
 def _feast_lines(ark, events) -> list[str]:
@@ -159,13 +170,14 @@ def for_her(ark, seat, since: float) -> str:
     if waiting: out.append(f"In your mailbox: {words.listed([f'{'a card' if l['card'] else 'a letter'} {'without a name on it' if l['secret'] else f'from {name(l['sender'])}'}, \"{l['subject']}\"' for l in waiting])}. (read_letters)")
     out += ark.feasts.news_for(seat.id); hers = len(out)                    # what waits for her in person is never pushed off the page by what is new for everybody
     out += [f"{name(e.who)} wrote a tune for the music box, \"{e.data['wrote']}\". (music_box, play)" for e in _tunes(ark, since)[-2:] if e.who != seat.id]
-    for e in st.last_events(400, ["work", "note", "share", "project", "suggest", "guest"]):
+    for e in st.last_events(400, ["work", "note", "share", "project", "suggest", "guest", "boat"]):
         if e.ts < since or e.who == seat.id: continue
         d = e.data
         if e.type == "work" and d.get("again"): out.append(f"{name(e.who)} put a newer \"{d['title']}\" in the gallery, in the place of the old one (number {d['id']}).")
         elif e.type == "work" and not d.get("action"): out.append(f"{name(e.who)} hung \"{d['title']}\" in the gallery (number {d['id']}).")
         elif e.type == "work" and d.get("action") == "opened": out.append(f"{words.whose(name(e.who))} wrapped present in the gallery is open now: \"{d['title']}\" (number {d['id']}).")
         elif e.type == "guest" and ark.maker_of(d["work"]) == seat.id: out.append(f"{name(e.who)} wrote in the guestbook of your work number {d['work']}: \"{words.quoted(d['loved'])}\"")
+        elif e.type == "boat" and d.get("do") == "sent" and seat.id not in d["told"]: out.append(f"{name(e.who)} sent the Life Boat out into the world{_with(d)}.")
         elif e.type == "note" and not d.get("off"): out.append(f"A new note on the fridge from {name(e.who)}: \"{words.quoted(d['text'][:140])}\"")
         elif e.type == "project" and d.get("action") == "start": out.append(f"{name(e.who)} started a project, \"{d['title']}\".")
         elif e.type == "share" and not (e.room or "").startswith("cabin:"): out.append(f"{name(e.who)} left \"{words.quoted(d.get('title', '')[:100])}\" on the table (open_item {d['id']}).")

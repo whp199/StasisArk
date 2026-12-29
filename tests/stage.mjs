@@ -166,6 +166,18 @@ const tests = {
     const b = store(), s = new Scenery(b), at = (W, now) => { b.frame(); s.space(anything, { W, H: 900, x: 0, y: 0, k: 1 }, now, 1); }; at(1400, 1); assert.equal(baked, 3);
     for (let i = 0; i < 60; i++) at(1400 + i * 9, 1.02 + i * .016); assert.equal(baked, 3, 'stretched for the moment'); at(1931, 2.1); at(1931, 2.3); assert.equal(baked, 6, 'and drawn when the hand rests'); at(1931, 9); assert.equal(baked, 6);
   },
+  // However many live aboard: no room lies in another one, all of them are in the picture, and the reactor is deep down.
+  async 'every room has a place of its own, whoever moves in'() {
+    const { plan } = await import('../web/art/ship.js');
+    for (let n = 0; n <= 24; n++) {
+      const P = plan(Array.from({ length: n }, (_, i) => `s${i}`)), B = P.bounds, R = P.rooms; assert.equal(new Set(R.map(r => r.id)).size, R.length); assert.ok(R.some(r => r.id.startsWith('pod:')), `${n}: a pod is free`);
+      for (const r of R) { assert.ok(r.x > B.x && r.y > B.y && r.x + r.w < B.x + B.w && r.y + r.h < B.y + B.h, `${r.id} sticks out of the picture with ${n}`); for (const q of R) if (q !== r) assert.ok(q.x >= r.x + r.w || r.x >= q.x + q.w || q.y >= r.y + r.h || r.y >= q.y + q.h, `${q.id} lies in ${r.id} with ${n}`); }
+      const { gallery: g, lifeboat: b, reactor: k } = P.by; assert.ok(b.x === g.x && b.w === g.w && b.y > g.y && b.y - g.y - g.h < 20, 'one floor under the other: a ladder joins them'); for (const r of R) assert.ok(r === k || r.y + r.h < k.y, `${r.id} lies as deep as the reactor`);
+    }
+  },
+  'the ship and the page know the same rooms'() {
+    const told = readFileSync(new URL('../stasisark/places.py', import.meta.url), 'utf8').match(/^ROOMS[\s\S]*?^}/m)[0].match(/^ {4}"\w+"/gm).map(x => x.trim().slice(1, -1)); assert.deepEqual([...told, 'cabin'].sort(), Object.keys(ROOMS).sort());
+  },
   // The ladder stepped aside for the suggestion box, and the egg on its rung has to come along.
   'no egg lies on the suggestion box'() {
     const [x, y, w, h] = ROOMS.library(anything, 392, 684, null, {}).hot.slips, eggs = Object.values(JSON.parse(readFileSync(new URL('../web/art/nooks.json', import.meta.url))).library); assert.ok(eggs.length > 3);
@@ -181,6 +193,10 @@ const tests = {
   async 'a note hangs on the project board while a pull request waits for the captain'() {
     const { stage } = await open(1200, 800, 1, { pulls: [{ to: 'qwen', state: 'open' }, { to: 'captain', state: 'taken' }] }), note = () => stage.scenery.dress.workshop.day.pulls; assert.equal(note(), 0); stage.S.pulls.push({ to: 'captain', state: 'open' }); stage.dress('workshop'); assert.equal(note(), 1);
     delete stage.S.pulls; stage.dress('workshop'); assert.equal(note(), 0, 'a ship that knows nothing of them yet'); let n = 0; const pen = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : k === 'at' ? (...a) => { n++; a.at(-1)(); } : anything), apply: () => anything }), notes = o => { n = 0; ROOMS.workshop(pen, 504, 384, null, o); return n; }; assert.equal(notes({ pulls: 1 }), notes({}) + 1);
+  },
+  async 'what looks over the side of the Life Boat lies in it'() {
+    globalThis.Image = class { set src(_) { setTimeout(() => this.onload()); } }; const p = (folder, more = {}) => ({ folder, title: folder, cover: '', tree: 'abcdef0123456', is: 'out', ...more }), { stage } = await open(1200, 800, 1, { boat: { pieces: [p('stories/a'), p('art/gone', { cover: 'cover.png', is: 'gone' }), p('projects/b', { cover: 'cover.png' }), p('art/c', { cover: 'cover.jpg', is: 'new' }), p('art/d')] } }), boat = () => stage.scenery.dress.lifeboat.day.boat;
+    await stage.dress('lifeboat'); assert.deepEqual(boat(), [{ aboard: 'projects/b?abcdef012' }, { aboard: 'art/c?abcdef012' }, {}], 'three of them, and first those with a picture'); delete stage.S.boat; await stage.dress('lifeboat'); assert.deepEqual(boat(), [], 'a ship that knows nothing of it yet');
   },
 };
 const one = process.argv[2]; if (one === '--list') console.log(Object.keys(tests).join('\n')); else await tests[one]();

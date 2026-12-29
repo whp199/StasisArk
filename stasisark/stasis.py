@@ -51,10 +51,10 @@ SHORT = (*FULL, errno.EMFILE, errno.ENFILE, errno.ENOMEM)          # there is no
 CACHES = frozenset({".cache", "__pycache__", ".pytest_cache", ".bash_history", ".python_history", ".node_repl_history", ".sqlite_history", ".lesshst"})          # and what programs write down by themselves about what she typed: a day at her desk is thrown away
 REGROWS = CACHES | {"node_modules", ".venv", "venv", ".npm", ".cargo", ".rustup", ".gradle", ".m2"}
 NOT_THE_PROGRAM = CACHES | {".venv", ".git", "rehearsal", "node_modules"}
-KEPT_FILES, PULLS = ("works", "photos", "enclosed", "cache/works"), "harbour"          # what the ship's memory points to. The pictures of the works as well: their numbers are given again, and only a visit of one of them makes a new one. The last one holds the history of whole projects, so only where a copy costs nothing; `open` in it is laid out again by the ship
+KEPT_FILES, PULLS = ("works", "photos", "enclosed", "cache/works"), "harbour"          # what the ship's memory points to. The pictures of the works as well: at an earlier day a number can be an earlier state of the same thing, and only a visit makes a new picture of it. The last one holds the history of whole projects, so only where a copy costs nothing; `open` in it is laid out again by the ship
 
 OF_TODAY = "who is null and ts >= cast(strftime('%s', 'now', 'localtime', 'start of day', 'utc') as integer)"          # slips without a name that are in no copy yet
-ALONG = {"slips": OF_TODAY, "state": "key in ('beat','gaps','settings')", "usage": "1"}          # what the way back does not undo: those slips, when the ship was off, what everything has cost, and what the captain has set, the daily limit first of all
+ALONG = {"slips": OF_TODAY, "state": "key in ('beat','gaps','settings','works:last','lifeboat:out','lifeboat:earlier','lifeboat:ready')", "usage": "1"}          # what the way back does not undo: those slips, when the ship was off, what everything has cost, what the captain has set, the daily limit first of all, which numbers in the gallery are taken, and how the Life Boat stands out in the world
 
 
 class NoWay(ValueError): """It cannot be done, with a sentence for whoever asked."""
@@ -484,17 +484,20 @@ class Stasis:
 
     def _remember(self, there: Path) -> None:
         """The ship's memory, with the ship at rest."""
-        along, new = {}, ".ark.db.coming"
+        along, new, ended = {}, ".ark.db.coming", []
+        with contextlib.suppress(OSError, sqlite3.Error), self._book() as db: ended = db.execute("select state, taken, decided, updated, id, ts, who from pulls where whom='seniors' and state<>'open'").fetchall()
         for t, which in ALONG.items():
-            with contextlib.suppress(OSError, sqlite3.Error), self._book() as db: db.row_factory = sqlite3.Row; along[t] = [dict(r) for r in db.execute(f"select * from {t} where {which}")]
+            with contextlib.suppress(OSError, sqlite3.Error), self._book() as db: db.row_factory = sqlite3.Row; along[t] = [dict(r) for r in db.execute(f"select * from {t} where {which}")], db.execute("select sql from sqlite_master where name=?", (t,)).fetchone()[0]
         with _open(there) as a, _open(self.paths.data) as b:
             with contextlib.suppress(FileNotFoundError): os.unlink(new, dir_fd=b)
             one(a, "ark.db", b, new, self.shares); os.chmod(new, 0o600, dir_fd=b)                 # all of it is here before the old one goes
         for end in ("-wal", "-shm"): Path(f"{self.paths.db}{end}").unlink(missing_ok=True)
         os.replace(self.paths.data / new, self.paths.db)
-        for t, rows in along.items():
-            if rows:
-                with contextlib.suppress(sqlite3.Error), self._book() as db, db: db.executemany(f"insert or replace into {t}({','.join(rows[0])}) values(:{',:'.join(rows[0])})", rows)
+        for t, (rows, made) in along.items():
+            with contextlib.suppress(sqlite3.Error), self._book() as db, db:
+                db.execute(re.sub(r"^create table ", "create table if not exists ", made, flags=re.I)); db.execute(f"delete from {t} where {ALONG[t]}")
+                if rows: db.executemany(f"insert or replace into {t}({','.join(rows[0])}) values(:{',:'.join(rows[0])})", rows)
+        with contextlib.suppress(sqlite3.Error), self._book() as db, db: db.executemany("update pulls set state=?, taken=?, decided=?, updated=? where id=? and ts=? and who=? and whom='seniors' and state='open'", ended)          # nor does anything wait at the Life Boat again that was already withdrawn, declined, or taken in
         for n in KEPT_FILES + (PULLS,) * (there / PULLS).is_dir():
             (self.paths.data / n).mkdir(parents=True, exist_ok=True); (there / n).mkdir(parents=True, exist_ok=True); lay(there / n, real(self.paths.data / n), frozenset({"open"}), self.shares)
 

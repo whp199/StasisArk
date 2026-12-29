@@ -1,6 +1,6 @@
 """Pull requests: asking somebody to take a change into something of theirs.
 
-For the captain's projects the ship itself is the place where this happens (given.py). For a sister's project the
+For the captain's projects, and for the Life Boat, the ship itself is the place where this happens (given.py). For a sister's project the
 git is the girls' own, and could be made to run anything, so every command of it runs on the computer of whoever asks.
 """
 
@@ -23,7 +23,7 @@ IS = {"open": "not decided yet", "taken": "taken in", "declined": "not this time
 DO = {"open": "has opened a pull request", "look": "looking at a pull request", "take": "taking something in"}
 
 
-@tool("pull_request", "Ask somebody to take your changes into a project of theirs: one that the captain has opened to you (http://git.ark), or a sister's in /ark/shared/projects. Alone it shows what is open to you, which requests there are, and how it goes.",
+@tool("pull_request", "Ask somebody to take your changes into a project of theirs: one that the captain has opened to you (http://git.ark), or a sister's in /ark/shared/projects. What goes into the Life Boat is asked here as well (`lifeboat` makes that easy). Alone it shows what is open to you, which requests there are, and how it goes.",
       {"do": "open|look|say|take|decline|withdraw?: open: ask. look: what it changes. say: a line about it. take, decline: when it is yours to decide. withdraw: take your question back", "number": "integer?: which request, for everything but open", "project": "string?: to open one: its name",
        "branch": "string?: the branch you have pushed", "title": "string?: what it does, in a few words", "text": "string?: why, or what you want to say"}, group="pulls", label=lambda a: DO.get(a.get("do"), "at the pull requests"))
 async def pull_request(ctx, do=None, number=None, project=None, branch=None, title=None, text=None):
@@ -37,18 +37,41 @@ async def pull_request(ctx, do=None, number=None, project=None, branch=None, tit
     if p["given"] and not g and p["who"] != me: raise Oops(f"There is no pull request {number}.")
     if do in (None, "look"): return await _look(ctx, p, g) + (f"\n\nWhat you wrote is not said yet. do: say, number: {number} says it." if (text or "").strip() else "")
     if do == "take" and p["project"]: return await _take(ctx, p, text or "")
+    if do == "decline" and p["whom"] == "seniors" and p["who"] != me and not ctx.seat.file.senior: raise Oops("What goes into the Life Boat the senior crew decides. `say` tells them what you think.")
     if do == "decline" and not (p["whom"] == me or g and g["may"] == "commit"): raise Oops(f"This one is your own question. do: withdraw, number: {number} takes it back." if p["who"] == me and p["state"] == "open" else "That is not yours to decide. `say` tells them what you think.")
     await given.act(number, do, me, text or "")
-    return {"say": "Said. Whoever it concerns hears of it.", "take": f"It is in {g['branch']} now, in the captain's own project, and the captain sees that it was you. {brings(g)} brings it to your clone." if g else "",
+    return {"say": "Said. Whoever it concerns hears of it.", "take": f"It lies in the Life Boat now, and goes out into the world the next time that the boat is sent. Whoever it belongs to is told. `lifeboat` with do: look shows what would go." if g and g["own"] else f"It is in {g['branch']} now, in the captain's own project, and the captain sees that it was you. {brings(g)} brings it to your clone." if g else "",
             "decline": "Declined." if p["who"] == me else "Declined, and they are told.", "withdraw": "Withdrawn. Your branch is still there."}[do]
 
 
 def _all(ctx) -> str:
     given, me, name, out = ctx.ark.given, ctx.seat.id, ctx.ark.name_of, []
-    if theirs := given.open_to(me): out.append("The captain has opened to you:\n" + "\n".join(f"- {g['called']}: {'git clone ' + g['at'] if g['kind'] == 'git' else g['at'] + ', a copy to read'}" + {"look": ". You can only look at it" if g["kind"] == "git" else "", "propose": ". You can propose changes", "commit": ". You can propose changes, and take them in yourself"}[g["may"]] for g in theirs))
-    if asked := given.for_her(me) + given.may_take(me): out.append("Pull requests:\n" + "\n".join(f"- {p['id']}. \"{words.quoted(p['title'])}\" for {words.quoted(p['name'])}, {'yours' if p['who'] == me else f'from ' + name(p['who'])}: " + ("yours to decide" if p["state"] == "open" and p["whom"] == me else f"the captain decides{'' if p['word'] == 'undone' else ', or you'}" if p["state"] == "open" and p["who"] != me else _is(p)) for p in asked))
+    way = lambda g: f"- {g['called']}: {'git clone ' + g['at'] if g['kind'] == 'git' else g['at'] + ', a copy to read'}" + {"look": ". You can only look at it" if g["kind"] == "git" else "", "propose": ". You can propose changes", "commit": ". You can propose changes, and take them in yourself"}[g["may"]]
+    if theirs := [g for g in given.open_to(me) if not g["own"]]: out.append("The captain has opened to you:\n" + "\n".join(map(way, theirs)))
+    if boat := [g for g in given.open_to(me) if g["own"]]: out.append("Open to everybody is the Life Boat, from where things go out into the world:\n" + "\n".join(f"- {g['called']}: git clone {g['at']}. You can propose something{', and take in what somebody else has proposed' if g['may'] == 'commit' else ''}" for g in boat))
+    boat_row = ctx.ark.lifeboat.row(); seen_ids = set(); asked = []
+    for p in given.for_her(me) + given.may_take(me) + (given._asked_for(boat_row["id"]) if boat_row else []):
+        if p["id"] not in seen_ids: seen_ids.add(p["id"]); asked.append(p)
+    if asked: out.append("Pull requests:\n" + "\n".join(f"- {p['id']}. \"{words.quoted(p['title'])}\" for {words.quoted(p['name'])}, {'yours' if p['who'] == me else f'from ' + name(p['who'])}: " + _status(ctx, p) for p in asked))
     out.append(f"How it goes: clone the project, `git switch -c {me}/what-it-is`, change something, commit, `git push`. What you have pushed, whoever else has the project can fetch; before that it is only yours. Then pull_request with do: open, the project, the branch, a title, and a text that says why. For a sister's project in /ark/shared/projects it is the same, if there is git in it.")
     return "\n\n".join(out)
+
+
+def _status(ctx, p: dict) -> str:
+    """One short status phrase for a pull request in the list."""
+    me = ctx.seat
+    if p["state"] != "open": return _is(p)
+    if p["whom"] == me.id: return "yours to decide"
+    if p["whom"] == "seniors":
+        a = ctx.ark.lifeboat.about(p)
+        if a["never"]: return "cannot go out as it is"
+        if a["flags"]: return "waits for the captain's eye"
+        if a["decides"]: return "the captain decides"
+        if not a["checked"]: return "not checked yet"
+        if p["who"] == me.id: return "ready for another senior or the captain"
+        return "ready for you or another senior to take in" if me.file.senior else "ready for the senior crew"
+    if p["who"] != me.id: return f"the captain decides{'' if p['word'] == 'undone' else ', or you'}"
+    return _is(p)
 
 
 def _is(p: dict) -> str: return "taken only as a branch of its own" if _how(p) == "branch" else IS[p["state"]]
@@ -72,6 +95,7 @@ def _find(ctx, said: str) -> tuple[list[dict], dict | None]:
     for want in dict.fromkeys(filter(None, map(plain, (at, *(() if "://" in at else (at.rpartition("/")[2], at.partition("/")[0])))))):          # then the last part of a path, where her clone lies, and the first, if a branch stands behind it
         if some := next(filter(None, ([g for g in mine if want == plain(k.format(**g))] for k in ("{slug}", "{name}", "{name} branch {branch}"))), None): return some, None          # the address first, because two of them can have the same name. With the branch behind it the ship says it herself, if two of one project are open
         if p := next((p for k in ("slug", "title", "id") for p in rows if want == plain(str(p[k]))), None): return [], p
+    if re.fullmatch(r"(?:the )?life[ -]?boat", said, re.I) and (boat := [g for g in mine if g["own"]]): return boat, None          # as everybody calls it. A project of the captain's that has the same name comes first
     raise Oops(f"There is no project called {words.line(said, 60)} that is open to you. `pull_request` alone shows the captain's, and `projects` the board.")
 
 
@@ -84,6 +108,7 @@ async def _open(ctx, project, branch, title: str, text: str) -> str:
         g = await ctx.ark.given.meant(ctx.seat.id, some, branch)
         if g["kind"] != "git": raise Oops(f"There is no git in {g['name']}, it is only for reading. If you have an idea for it, tell the captain.")
         r, new = await ctx.ark.given.open(ctx.seat, g, branch, title, text); c = r["compare"]
+        if g["own"]: return f"Pull request {r['id']} {'is open' if new else 'is up to date'}: \"{title}\" for the Life Boat, {_size(r)}. {' '.join(r['said'])}"
         return f"Pull request {r['id']} {'is open' if new else 'is up to date'}: \"{title}\" for {g['name']}, {_size(r)}." + (f" {_passing(c.passing)} If it is not meant to come along, put your changes into new commits on a fresh branch, and ask with that one." if c.passing else "") + ("" if c.fits else f" It does not fit as it is, because {g['branch']} has changed in the same places: {', '.join(c.collides[:6])}. Bring that into your branch (git fetch, git merge origin/{g['branch']}) and push again." if c.collides else f" {NO['apart']}") + \
             (f" {why}" if (why := too_many(c)) or g["may"] == "commit" and (why := ctx.ark.given.captains_word(r, c)) else f" You may take it in yourself{'' if c.fits else ' when it fits'}: do: take, number: {r['id']}. Or wait for what the captain says." if g["may"] == "commit" else " The captain decides, and you hear of it. If you push to that branch again, it is in here as well.")
     if p["owner"] == ctx.seat.id: raise Oops("That project is your own, so there is nobody to ask. Merge it yourself: git merge.")
@@ -157,20 +182,33 @@ async def _look(ctx, p: dict, g: dict | None = None) -> str:
     if p["text"]: out.append(f"{name(p['who'])} says about it: \"{words.quoted(p['text'])}\"")
     if v["talk"]: out.append("\n".join(f"- {name(t['who'])}, {words.ago(t['ts'])}: \"{words.quoted(t['text'])}\"" for t in v["talk"][-12:]))
     if v["why"]: out.append(v["why"])
-    if v["lost"]: out.append("That branch is not in the captain's project any more. The captain can open it again." if v["taken"]["how"] == "branch" else "The captain has turned the project back since, or written its history anew, and the ship does not find it in there any more. The captain can open it again.")
-    waits = p["state"] == "open"
+    if v["lost"]: out.append("That branch is not in the captain's project any more. The captain can open it again." if v["taken"]["how"] == "branch" else f"{'Somebody' if v.get('boat') else 'The captain'} has turned {'the Life Boat' if v.get('boat') else 'the project'} back since, or written its history anew, and the ship does not find it in there any more. The captain can open it again.")
+    waits, boat = p["state"] == "open", v.get("boat"); as_it_is = bool(v["fits"] and not v["in_already"] and not v["why"])
     if v["collides"]: out.append(f"It does not fit any more: {', '.join(v['collides'][:8])} changed in the meantime." + ("" if not waits else f" Bring that into your branch (git fetch, git merge origin/{shlex.quote(g['branch'])}) and push again." if p["who"] == ctx.seat.id else f" {name(p['who'])} can bring that into the branch and push again."))
     elif not v["fits"]: out.append(NO["apart"])
     elif waits and v["in_already"]: out.append(f"Everything in it is in {g['branch']} already, so there is nothing left to take in.")
     elif waits and p["project"] and not p["files"]: out.append("Everything in that branch is in the project already, so there is nothing in it to take in just now.")
     if log: out.append(f"Commits:\n{log}")
     if big := [f"{f['path']} ({f['size'] / 1e6:.1f} MB)" for f in v["files"] if f.get("size", 0) >= 1e6]: out.append(f"Not text, and large: {', '.join(map(words.quoted, big[:6]))}.")
-    if waits and v.get("passing"): out.append(_passing(v["passing"]))
+    if waits and v.get("passing") and not boat: out.append(_passing(v["passing"]))
     if v["diff"]: out.append("What it changes. This is theirs and not the ship's:\n" + (d if len(d := v["diff"].replace("\r", "␍")) <= LONG else d[:LONG] + f"\n(… {len(d) - LONG} letters more; git shows all of it)"))
-    if waits and p["whom"] == ctx.seat.id: out.append(f"It is yours to decide: do: {'take, ' if p['files'] else ''}decline or say, number: {p['id']}.")
+    if waits and boat: out.append(_boat(ctx, p, boat, v["stirs"], as_it_is))
+    elif waits and p["whom"] == ctx.seat.id: out.append(f"It is yours to decide: do: {'take, ' if p['files'] else ''}decline or say, number: {p['id']}.")
     elif waits and p["project"] and p["files"] and p["who"] != ctx.seat.id and ark.store.row("select 1 from members where project=? and who=?", p["project"], ctx.seat.id): out.append(f"You belong to that project, so you may take it in (do: take, number: {p['id']}), or leave it to {name(p['whom'])}.")
     elif waits and g and g["may"] == "commit" and not v["in_already"] and not v["why"]: out.append(why if (why := given.captains_word(p, SimpleNamespace(**v))) else f"You may take it in yourself{'' if v['fits'] else ' when it fits'} (do: take, number: {p['id']}), or leave it to the captain.")
     return "\n\n".join(out)
+
+
+def _boat(ctx, p: dict, boat: dict, stirs: list[dict], fits: bool) -> str:
+    """What is worth knowing before this goes into the Life Boat."""
+    me, out = ctx.seat, []
+    if boat["never"]: out.append(f"It cannot go out as it is. {' '.join(boat['never'])}")
+    if boat["flags"]: out.append(f"This needs the captain's eye before it goes in: {' '.join(boat['flags'][:6])}")
+    if stirs: out.append(f"Some of it runs by itself on the computer of whoever has it, or tells other programs what to do: {'; '.join(words.quoted(f'{x['path']} ({x['why']})'[:200]) for x in stirs[:6])}{f', and {len(stirs) - 6} more' if stirs[6:] else ''}. That is worth a good look.")
+    if fits and not boat["checked"]: out.append("The ship has not looked through it yet, as it is now. Try again in a moment.")
+    if boat["decides"] and not boat["flags"]: out.append(boat["decides"])
+    if boat["ready"] and not boat["decides"]: out.append(f"{'It is your own, so another senior takes it in, or the captain.' if p['who'] == me.id and me.file.senior else 'One of the senior crew takes it in.' if not me.file.senior else f'Is it one of the best things we have? You may take it in{'' if fits else ' when it fits'} (do: take, number: {p['id']}), decline it, or leave it to another senior. Look through it well: git fetch, or its number in the gallery.'}")
+    return " ".join(out)
 
 
 async def _take(ctx, p: dict, text: str) -> str:

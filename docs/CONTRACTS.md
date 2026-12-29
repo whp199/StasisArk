@@ -42,7 +42,7 @@ Public internet only. Refuses by resolved address: loopback, private, link-local
 address or prefix of this machine (IPv6 too), and connects to the address it checked. Ports 80 and 443
 only. Refuses hosts that take anonymous posts or uploads (`sys.4chan.org`, paste and file drops, web mail,
 webhook catchers): one list at the top of the file with a sentence of why. The name inside a TLS hello is held to the
-same list, so an allowed host cannot be used as a disguise, and a line that goes straight through (CONNECT) goes to a name and never to a bare number. Plain `http://` is for reading: GET, HEAD and OPTIONS.
+same list, so an allowed host cannot be used as a disguise, and a line that goes straight through (CONNECT) goes to a name and never to a bare number. Plain `http://` is for reading: GET, HEAD and OPTIONS. The Life Boat does not go out this way (`harbour.send`).
 
 ## boxd.py, box.py
 
@@ -262,6 +262,7 @@ Everything here can take seconds, so the ship calls it on a thread. One at a tim
 beside the running ship). Parts: `ship program shared home/<id>`; the copies lie in `stasis/<part>/<name>/`, the moments in `stasis/moments/<name>.json`.
 Caches stay out (`.cache`, `__pycache__`, in a home also folders with a `CACHEDIR.TAG`), histories of what somebody typed, and what can be fetched again (`node_modules`, `.venv` and the like) as soon as a part has more
 than 30,000 files or the disk cannot share data; there also files above 64 MB. No key is ever copied. `back` for `ship` and `program` wants the ship at rest.
+The Life Boat (`lifeboat/`) is in no part and stays as it is, whatever goes back: it is a git repository, and what is out in the world can only go on from where it stands.
 
 ## given.py
 
@@ -291,6 +292,29 @@ that waits follows its branch: a push is in it at once, and a deleted branch wit
 
 `egress.Aboard(make)` is a web application that only the proxy can call, by a pair of sockets. `ABOARD` names the two places. For `git.ark` alone a `POST` goes through, and its body
 is read to the end that its head names and sent on in our own words, so that a second request hidden behind it, with somebody else's name on it, goes nowhere.
+
+## lifeboat.py
+
+```python
+class LifeBoat:                                                               # ark.lifeboat
+    here: dict[folder, dict]                                                   # what its cards say, and `is`: new, out, changed (a newer one waits here), gone (out there still)
+    def row(self) -> dict | None;  async def home(self) -> dict                # its line in `given` (own='lifeboat'). `home` builds it, the first time that anybody asks for it
+    async def look(self);  async def refresh(self) -> bool                     # every minute: has its main moved? And how everything lies by now, into `here`
+    def view(self) -> dict                                                     # state.boat: address, `tip`, out, `been`, pieces (with `once` if sent to an earlier address), `asked` (open captain PR cards), `flagged` (PR id -> leak flags), `blocked` (PR id -> structural errors)
+    async def propose(self, who, kind="", title="", said=None, *, work=None, path="", makers=None) -> dict   # a pull request with whom='seniors', `makers`, and `said`
+    async def weigh(self, id, aside=False, pushed=False) -> list[str]          # stateless structural + leak check for a pull request; announces to seniors once if ready
+    async def moved(self)                                                      # main moved: refresh and re-check open pull requests
+    def about(self, pull) -> dict                                              # checked, never, flags, decides, ready
+    async def may_go_in(self, pull, who);  async def taken(self, pull, who, text)  # 2-person rule + structural & captain-scrutiny gate; post-merge notifications
+    async def take_out(self, who, at) -> str                                   # makers, senior crew, or captain
+    async def waiting(self) -> dict;  async def before(self, who) -> dict      # commit, goes, rest, never, flags, bytes; `before` records the commit `who` looked at
+    async def send(self, who, commit) -> dict                                  # a senior or the captain (captain required if `flags` non-empty), only for the looked commit
+    async def give_address(self, url) -> dict                                  # the captain alone (`boat_address`). "" shuts the way out
+```
+
+A number in the gallery is given only once (`works:last`), also after the ship has gone back to an earlier day, because it may stand on a card in the boat. A piece of 64 MB is the most that the ship carries over by itself, 200 MB the most that comes in with one request, and 50 MB the most for a single file.
+
+`harbour.py` has the hands for it. In a box without a network, like everything else in there: `cargo` (file by file, size/kind, card/README text, secret/GPS/captain-machine hints), `pieces` (what lies there, with its cards, raster cover, and `been`), `write` (commits via `git fast-import`). And with a network: `outside` (where `main` stands at that address) and `send`. `_abroad` starts git from nothing, with the captain's `credential.*` and `http.*` (filtering out URL-scoped `followRedirects` and `interactive` overrides) and none of their other settings.
 
 ## albums.py
 

@@ -1,13 +1,14 @@
-// The hull, and where every room sits in it. Cabins fill three decks, everything
-// shared lies between them. The Ark grows a segment when somebody needs a bed, and
-// there is always at least one pod free.
+// The hull, and where every room sits in it. Cabins fill three decks, and what everybody
+// shares lies between them and in the stern: the gallery with the Life Boat on its lower
+// floor, the library, and in the keel under it the reactor. The Ark grows a segment when
+// somebody needs a bed, and there is always at least one pod free.
 
 import { WHITE, box, circle, star, twinkle, dice, mix, write } from './sketch.js';
 import { SEG } from './parts.js';
 import { ogive } from './chapel.js';
 import { trimHull } from './feasts.js';
 
-export const DECKS = [[0, 350], [350, 400], [750, 350], [1100, 350]], DEPTH = 1450;
+export const DECKS = [[0, 350], [350, 400], [750, 350], [1100, 350]], DEPTH = 1450, KEEL = 400;
 const GAP = 8, STERN = 408, BOW = 470, DOME = 330, TOWER = 268, NAVE = 408, AISLE = 516, CREAM = '#fff6e0', NAVY = '#2a3768', RED = '#e2584f', BRONZE = '#c9822f', SHADE = '#e9dcbc';
 
 // seats: ordered ids. Returns rooms in world units; `x, y` is the inside corner of each.
@@ -18,17 +19,17 @@ export function plan(seats) {
   for (let i = 0; i < n * 3; i++) { const [y, h] = DECKS[[0, 2, 3][Math.floor(i / n)]]; put(beds[i] ? `cabin:${beds[i]}` : `pod:${i}`, 'cabin', (i % n) * SEG, y, SEG, h, { owner: beds[i] || null, seed: i + 1 }); }
   const [y, h] = DECKS[1], work = SEG * (n - 4);
   put('lounge', 'lounge', 0, y, SEG * 2, h); put('galley', 'galley', SEG * 2, y, SEG, h); put('workshop', 'workshop', SEG * 3, y, work, h); put('cinema', 'cinema', SEG * 3 + work, y, SEG, h);
-  put('radio', 'radio', -STERN, -TOWER, STERN, TOWER); put('gallery', 'gallery', -STERN, 0, STERN, 350); put('reactor', 'reactor', -STERN, 350, STERN, 400); put('library', 'library', -STERN, 750, STERN, 700);
+  put('radio', 'radio', -STERN, -TOWER, STERN, TOWER); put('gallery', 'gallery', -STERN, 0, STERN, 350); put('lifeboat', 'lifeboat', -STERN, 350, STERN, 400); put('library', 'library', -STERN, 750, STERN, 700); put('reactor', 'reactor', -STERN, DEPTH, STERN, KEEL);
   put('bridge', 'bridge', w, y, BOW, h);
   put('chapel', 'chapel', w - 386, -NAVE, AISLE, NAVE); rooms.push({ id: 'garden', kind: 'garden', x: 110, y: 6 - DOME, w: w - 552, h: DOME });
-  return { rooms, segments: n, width: w, by: Object.fromEntries(rooms.map(r => [r.id, r])), bounds: { x: -720, y: -650, w: w + 1430, h: 2240 } };
+  return { rooms, segments: n, width: w, by: Object.fromEntries(rooms.map(r => [r.id, r])), bounds: { x: -720, y: -650, w: w + 1430, h: 2590 } };
 }
 
 const bolts = (s, x, y, x2, n) => { for (let i = 0; i < n; i++) s.flat(circle(x + (x2 - x) * i / (n - 1), y, 3.2), '#c9b88f'); };
 const pane = (s, x, y, r, lit) => { s.shape(circle(x, y, r + 9), '#d9d3c4', { ink: .9 }); s.shape(circle(x, y, r), lit ? '#ffe08a' : '#26357a', { ink: .7 }); s.mark(`M${x - r * .5} ${y - r * .1}l${r * .32} ${-r * .44}`, WHITE, .8); };
 
 export function hull(s, P, name = 'Stasis Ark', feast = null) {
-  const w = P.width, L = -470, R = w + 640, K = DEPTH + 46;
+  const w = P.width, L = -470, R = w + 640, K = DEPTH + 46, B = K + KEEL;
   // engines
   for (const [, y, k] of ENGINES) {
     s.shape(`M${L - 44} ${y - 48 * k}L${L + 80} ${y - 64 * k}L${L + 80} ${y + 64 * k}L${L - 44} ${y + 48 * k}C${L - 58} ${y + 20} ${L - 58} ${y - 20} ${L - 44} ${y - 48 * k}Z`, NAVY, { ink: 1.3 });
@@ -38,10 +39,11 @@ export function hull(s, P, name = 'Stasis Ark', feast = null) {
   s.pen([[-338, -290], [-338, -392]], 1.3, .8); s.shape(circle(-338, -404, 13), RED, { ink: .9 }); s.pen([[-296, -290], [-296, -350]], 1, .6); s.pen([[-150, -286], [-150, -330]], 1.6, 1.4); s.shape('M-222 -404C-222 -336-96 -314-62 -372Z', '#efe6d2', { ink: 1.1 }); s.pen([[-148, -376], [-122, -428]], .9, .6); s.shape(circle(-120, -433, 7), '#ffd65c', { ink: .7 });
   s.shape(`M-442 0L-436 -262Q-434 -300 -396 -300L-18 -300Q20 -300 24 -262L34 0Z`, CREAM, { ink: 1.4 }); s.flat('M-434 -284Q-430 -298 -398 -298L-16 -298Q14 -298 20 -284Z', RED);
   steeple(s, P.by.chapel);
-  const body = `M${L + 62} -22L${w + 90} -28C${w + 430} -10 ${R} 380 ${R + 10} 700C${R - 16} 1160 ${w + 390} ${K - 10} ${w + 60} ${K}L${L + 92} ${K - 6}C${L - 10} ${K - 40} ${L} 40 ${L + 62} -22Z`;
+  // her belly runs back to the keel, and in there is the reactor, deep down, where it may hum
+  const body = `M${L + 62} -22L${w + 90} -28C${w + 430} -10 ${R} 380 ${R + 10} 700C${R - 16} 1160 ${w + 390} ${K - 10} ${w + 60} ${K}L560 ${K - 2}C330 ${K - 2} 176 ${K + 34} 128 ${K + 170}C94 ${K + 280} 96 ${B - 4} -10 ${B}L${L + 66} ${B - 2}C${L - 8} ${B - 10} ${L} 40 ${L + 62} -22Z`;
   s.shape(body, CREAM, { ink: 1.6 });
   s.clip(body, () => {
-    s.flat(`M${L - 40} ${K - 150}L${w} ${K - 150}C${w + 260} ${K - 156} ${w + 420} ${K - 240} ${R + 40} ${K - 400}L${R + 40} ${K + 40}L${L - 40} ${K + 40}Z`, NAVY);
+    s.flat(`M${L - 40} ${K - 150}L${w} ${K - 150}C${w + 260} ${K - 156} ${w + 420} ${K - 240} ${R + 40} ${K - 400}L${R + 40} ${B + 40}L${L - 40} ${B + 40}Z`, NAVY); s.flat(`M${L - 40} ${B - 26}L160 ${B - 26}L160 ${B + 40}L${L - 40} ${B + 40}Z`, RED);
     s.flat(`M${w - 20} 268C${w + 240} 262 ${w + 420} 300 ${R + 30} 420L${R + 30} 470C${w + 440} 344 ${w + 250} 308 ${w - 20} 312Z`, RED);
     const r = dice(77); for (let i = 0; i < 22; i++) { const x = w + 40 + r() * 520, y = 10 + r() * 1300; s.line(`M${x} ${y}l${30 + r() * 60} 0`, .3, '#d3c39a'); }
     s.scribble(w + 420, 1050, 200, 160, SHADE, { n: 9, width: 2.2 });
@@ -52,7 +54,8 @@ export function hull(s, P, name = 'Stasis Ark', feast = null) {
   s.shape(star(w + 236, 142, 62, .46), '#ffd65c', { ink: 1.1 }); pane(s, w + 92, 92, 22, true); pane(s, w + 92, 186, 22, false); pane(s, w + 376, 196, 20, true); pane(s, w + 548, 640, 26, true); pane(s, w + 556, 760, 20, false);
   const lines = sign(name), size = Math.min(96, 420 / lines.length / 1.35, ...lines.map(t => 470 / (t.length * .965))); lines.forEach((t, i) => write(s, t, w + 268 - i * 14, 872 + i * size * 1.42, size, NAVY, 3.1 * size / 90));
   pane(s, w + 86, 1246, 20, true); pane(s, w + 172, 1246, 20, true); pane(s, w + 258, 1228, 20, false);
-  // what the ship stands on when it stands
+  pane(s, 48, K + 74, 19, true); pane(s, 48, K + 138, 19, false);
+  // two fins under her belly
   s.shape(`M${w * .27} ${K - 6}L${w * .2} ${K + 82}L${w * .42} ${K + 82}L${w * .4} ${K - 6}Z`, CREAM, { ink: 1.2 }); s.flat(`M${w * .213} ${K + 64}L${w * .417} ${K + 64}L${w * .42} ${K + 80}L${w * .202} ${K + 80}Z`, RED);
   s.shape(box(w * .62, K - 10, 280, 50, 22), '#e6dcc4', { ink: 1.1 }); for (const q of [40, 90, 140]) s.line(`M${w * .62 + q} ${K - 8}l0 46`, .5); s.shape(circle(w * .62 + 246, K + 15, 14), '#ffe08a', { ink: .8 });
   return trimHull(s, P, feast);
@@ -80,7 +83,7 @@ export function rib(s, h) { if (!h) return s.shape(circle(0, 0, 8), BRONZE, { in
 export function flames(s, k = 0) {                            // origin at an engine mouth, pointing left
   const f = [1, .82, 1.12][k % 3]; s.shape(`M0 -40C-70 ${-52 * f} -150 -22 ${-230 * f} 0C-150 22-70 ${52 * f} 0 40C10 16 10 -16 0 -40Z`, '#8fe0ff', { ink: .7, inkColor: '#3f86c4' }); s.flat(`M-4 -20C-50 -24-90 -10 ${-128 * f} 0C-90 10-50 24-4 20Z`, WHITE);
 }
-export const ENGINES = [[-514, 210, 1], [-514, 700, 1.35], [-514, 1190, 1]];
+export const ENGINES = [[-514, 210, 1], [-514, 700, 1.35], [-514, 1190, 1], [-514, 1650, 1]];
 
 export function space(s, w, h, seed = 12) {
   s.flat(`M0 0L${w} 0L${w} ${h}L0 ${h}Z`, '#1c2656'); const r = dice(seed * 971);

@@ -2,7 +2,7 @@
 // events, and the verbs the captain has.
 
 const token = document.querySelector('meta[name=ark]').content;
-const LISTS = ['doors', 'table', 'notes', 'works', 'storeroom', 'projects', 'ideas', 'slips', 'letters', 'photos', 'albums', 'spent', 'feasts', 'given', 'pulls'], STALE = new Set(['work', 'tidy', 'guest', 'note', 'letter', 'suggest', 'slip', 'project', 'photo', 'album', 'gift', 'share', 'given', 'pull']);
+const LISTS = ['doors', 'table', 'notes', 'works', 'storeroom', 'projects', 'ideas', 'slips', 'letters', 'photos', 'albums', 'spent', 'feasts', 'given', 'pulls', 'boat'], STALE = new Set(['work', 'tidy', 'guest', 'note', 'letter', 'suggest', 'slip', 'project', 'photo', 'album', 'gift', 'share', 'given', 'pull', 'boat']);
 
 export async function call(verb, args = {}) {
   let r; try { r = await fetch(`/api/${verb}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ark': token }, body: JSON.stringify(args) }); } catch { throw Object.assign(new Error('The ship does not answer.'), { away: true }); }
@@ -14,7 +14,7 @@ export class Ship {
   // fn(event, seat). Returns a function that stops listening.
   hear(fn) { this.ears.add(fn); return () => this.ears.delete(fn); }
   seat(id) { return this.S.seats.find(s => s.id === id); }
-  name(id) { return id === 'captain' ? this.S.captain.name : this.seat(id)?.name || (id === 'ark' ? 'The ship' : id || 'Somebody'); }
+  name(id) { return id === 'captain' ? this.S.captain.name : this.seat(id)?.name || ({ ark: 'The ship', seniors: 'the senior crew' }[id] || id || 'Somebody'); }
   place(room) { return this.S.rooms[room]?.name || (room === 'cabin:captain' ? 'your cabin' : room?.startsWith('cabin:') ? `${this.whose(room.slice(6))} cabin` : 'the ship'); }
   // "Claude's", "the Glimmer Twins'": for the middle of a sentence.
   whose(id) { const n = this.name(id).replace(/^The /, 'the '); return `${n}’${/s$/.test(n) ? '' : 's'}`; }

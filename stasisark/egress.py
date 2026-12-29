@@ -26,9 +26,10 @@ from .boxd import pour, tie
 
 log = logging.getLogger("ark.egress")
 
-# The ship reads the web, it does not post. These places take words, files or messages from anybody who comes
+# Their computers read the web, they do not post. These places take words, files or messages from anybody who comes
 # along, with no account: something could be carried off the ship there, or said in the captain's name. A name
 # stands for everything under it as well; with = in front it is only that very host, because reading next door is fine.
+# The Life Boat does not go out through here: the ship itself sends it (harbour.py, `send`).
 TAKES_POSTS = frozenset("""
 sys.4chan.org sys.4channel.org
 pastebin.com paste.ee paste.rs paste.gg paste.sh paste2.org pastes.io pastie.org hastebin.com dpaste.com dpaste.org ix.io sprunge.us termbin.com clbin.com
@@ -45,8 +46,9 @@ interact.sh oast.fun oast.pro oast.live oast.site oast.online oast.me oastify.co
 hooks.slack.com hooks.zapier.com maker.ifttt.com discord.com =discordapp.com api.telegram.org formspree.io formsubmit.co submit-form.com forms.gle
 """.split())
 
+READS = "From your computer one reads the web and does not post to it. What the world should have goes out with the Life Boat."
 GALLERY = "gallery.ark"                 # two names lead to places aboard: finished things, which are there for everybody,
-GIT = "git.ark"                         # and the captain's projects, for whom they are open to
+GIT = "git.ark"                         # and the captain's projects, for whom they are open to, with the Life Boat beside them
 ABOARD = {GALLERY: "works", GIT: "given"}          # which part of the ship answers there
 PORTS = (80, 443)
 AT_ONCE = 200                           # connections one girl may have open; a browser needs a few dozen
@@ -109,9 +111,9 @@ def refusal(host: str, allow: frozenset[str] = frozenset()) -> str:
     """Why this name is not for the ship, or nothing. `allow` may override TAKES_POSTS, never HOUSE_NAMES."""
     parts = host.split(".")
     if host == GALLERY: return f"The gallery hangs aboard, so its address is a plain one: http://{GALLERY}/ and the number of the work."
-    if host == GIT: return f"The captain's projects are aboard, so their address is a plain one: http://{GIT}/ and the name of the project."
+    if host == GIT: return f"The captain's projects and the Life Boat are aboard, so their address is a plain one: http://{GIT}/ and the name."
     if _matches(host, TAKES_POSTS) and not (allow and _matches(host, allow)):
-        return f"{host} takes posts or files from anybody, and the ship only reads. That door is shut."
+        return f"{host} takes posts or files from anybody, and from your computer one only reads. That door is shut."
     if parts[-1] in HOUSE_NAMES or len(parts) == 1 and not parts[0].isdigit():
         return f"{host} is a name for something inside a house, not on the open internet."
     return ""
@@ -253,7 +255,7 @@ class Egress:
                 there.write(start + hello)
             else:
                 head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 60)
-                if not head.startswith(b"GET ") or not re.search(rb"\r\nupgrade:\s*websocket\s*\r\n", head, re.I): self._no[who] = (time.time(), "The ship reads the web, it does not post to it."); return
+                if not head.startswith(b"GET ") or not re.search(rb"\r\nupgrade:\s*websocket\s*\r\n", head, re.I): self._no[who] = (time.time(), READS); return
                 there.write(head)
             self._visit(who, name or _host(host))
             await tie((reader, writer), (there_reader, there))
@@ -262,7 +264,7 @@ class Egress:
     async def _fetch(self, who: str, method: str, target: str, fields: list[str], mine, writer) -> None:
         """Plain http: ask again in our own words, one question per connection."""
         u = urlsplit(target); aboard = ABOARD.get(_host(u.hostname or "")) if (u.port or 80) == 80 else None
-        if method not in ("GET", "HEAD", "OPTIONS") and not (method == "POST" and aboard == "given"): raise Refused("The ship reads the web, it does not post to it.")
+        if method not in ("GET", "HEAD", "OPTIONS") and not (method == "POST" and aboard == "given"): raise Refused(READS)
         if u.scheme != "http" or not u.hostname: raise Refused("That is not a web address the ship understands.")
         if aboard and not (place := getattr(self.ark, aboard, None)): raise NoAnswer("The gallery is closed just now.")
         body = _body(mine, fields) if method == "POST" else None

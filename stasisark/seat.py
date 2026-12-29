@@ -32,7 +32,7 @@ FACES = {m: m for m in words.MOODS} | {w: mood for mood, said in {          # wh
     "tease": "wink winks teasing playful mischievous sly", "grin": "grins grinning amused chuckle chuckles", "worry": "worried nervous anxious concerned", "sad": "sigh sighs wistful sorry", "cross": "angry annoyed pout pouts grumpy",
     "shy": "blush blushes blushing embarrassed bashful sheepish", "focus": "focused serious determined"}.items() for w in said.split()}
 ACT = re.compile(r"^\s*\*([^*\n]{2,140})\*\s*")
-STEPS = re.compile(r"\b(?:walk|go|goe|head|run|stroll|wander|slip|return|sneak|trot|skip|shuffle|pad|climb|drift|hurrie|hurry|marche|march|tiptoe|retreat|set|leave)s?\b[^.,;*]{0,24}?\b(?:to|into|for|towards?|(?:up|down|over|back) to)\s+(?:(?:the|her|their|my|our|your)\s+)?(?:own\s+)?((?:[\w-]+['’]s\s+)?(?:%s))\b(?!\s+(?:door|window|wall))" % "|".join((*places.ROOMS, "cabin", "room")), re.I)
+STEPS = re.compile(r"\b(?:walk|go|goe|head|run|stroll|wander|slip|return|sneak|trot|skip|shuffle|pad|climb|drift|hurrie|hurry|marche|march|tiptoe|retreat|set|leave)s?\b[^.,;*]{0,24}?\b(?:to|into|for|towards?|(?:up|down|over|back) to)\s+(?:(?:the|her|their|my|our|your)\s+)?(?:own\s+)?((?:[\w-]+['’]s\s+)?(?:%s))\b(?!\s+(?:door|window|wall))" % "|".join((*places.ROOMS, "life boat", "cabin", "room")), re.I)
 UNSEEN = ("say", "react", "suggestion_box")          # on no screen that is turned to somebody: the first two are heard anyway, and whoever is seen at the box has as good as signed
 DOING = {"computer": ("typing", "at her computer"), "web": ("browsing", "browsing"), "works": ("looking", "in the gallery"), "projects": ("typing", "on a project")}
 
@@ -324,6 +324,7 @@ class Seat:
         elif ev.type == "work" and not d.get("action"): line = f"(A small bell: {who} hung \"{d['title']}\" in the gallery. It is number {d['id']}.)"
         elif ev.type == "work" and d.get("action") == "opened": line = f"(A present in the gallery unwraps itself: \"{d['title']}\" by {who}. It is number {d['id']}.)"
         elif ev.type == "tidy" and d.get("broom"): line = f"(A small bell: {who} {'has' if s else 'have'} tidied up in the gallery, and the golden broom is {self.ark.seats[ev.who].they.hers if ev.who in self.ark.seats else 'theirs'} now.)"
+        elif ev.type == "boat" and d.get("do") == "sent" and self.id not in d["told"]: line = f"(A long, low horn: {who} {'has' if s else 'have'} sent the Life Boat out into the world{', with ' + words.listed([f'\"{words.quoted(t)}\"' for t in d['titles'][:3]] + ([f'{n} more'] if (n := d['n'] - 3) > 0 else [])) + ' in it' if d['titles'] else ''}.)"
         elif ev.type == "guest" and self.ark.maker_of(d["work"]) == self.id: line = f"({who} {'crossed out a line' if d.get('again') else 'wrote'} in the guestbook of your work number {d['work']}{' and wrote instead' if d.get('again') else ''}: \"{d['loved']}\"" + (f" One thing they would change: \"{d['change']}\"" if d.get("change") else "") + ")"
         elif ev.type == "gift" and d["to"] == self.id: line = f"({who} gives you a present: \"{d['name']}\", {KINDS[d['kind']].about}, made by hand. It is in your chest as number {d['id']}." + (f" With it: \"{d['note']}\"" if d.get("note") else "") + ")"
         elif ev.type == "gift" and near: line = f"({who} gives {self.ark.name_of(d['to'])} something wrapped up.)"

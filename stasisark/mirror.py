@@ -56,9 +56,10 @@ def room(ark, id: str) -> dict[str, Any]:
 
 
 def day(ark, id: str) -> dict[str, Any] | None:
-    """What a room shows of its own today: the chapel its season, the gallery its newest works."""
+    """What a room shows of its own today: the chapel its season, the gallery its newest works, and the Life Boat what looks over its side (web/stage/stage.js)."""
     if id == "chapel": return ark.chapel.dress()
     if id == "gallery": return {"works": [{"wrapped": True} if w.get("wrapped") else {"work": w["id"], "text": w["kind"] in ("text", "program")} if w.get("thumb") else {} for w in ark.works.list(5)]}
+    if id == "lifeboat": return {"boat": [{"aboard": f"{p['folder']}?{p['tree'][:9]}"} if p["cover"] else {} for p in sorted(ark.lifeboat.lies().values(), key=lambda p: not p["cover"])[:3]]}
     return None
 
 

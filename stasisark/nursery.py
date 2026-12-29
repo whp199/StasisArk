@@ -25,6 +25,7 @@ import re
 import shlex
 import shutil
 import stat
+import struct
 import tempfile
 import time
 import zipfile
@@ -682,18 +683,88 @@ def _wakes(files: dict[str, Path]) -> str:
 
 
 def _numbers(files: dict[str, Path]) -> int:
-    """Of how many numbers it is made, as far as that can be read off: safetensors and NumPy say it at the beginning. Nothing is run for it, and nobody is believed who claims more than there is room for."""
+    """Of how many numbers it is made, as far as that can be read off: safetensors, GGUF and NumPy say it at the beginning. Nothing is run for it, and nobody is believed who claims more than there is room for."""
     out = 0
     for name, f in files.items():
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, NotImplementedError, RuntimeError, zipfile.BadZipFile, zlib.error), open(f, "rb") as b:
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, NotImplementedError, RuntimeError, struct.error, zipfile.BadZipFile, zlib.error), open(f, "rb") as b:
             size, end = f.stat().st_size, Path(name).suffix.lower()
             if end == ".safetensors" and 0 < (much := int.from_bytes(b.read(8), "little")) < min(size, 16 << 20): its = sum(_fits(t["shape"], size * 8) for k, t in json.loads(b.read(much)).items() if k != "__metadata__"); out += its if its <= size * 8 else 0          # one after the other they fit, but do all of them?
+            elif end == ".gguf": out += _gguf(b, size)
             elif end == ".npy": out += _fits(_shape(b.read(4096)), size)
             elif end == ".npz" and _list(b, size) < LIST:
                 with zipfile.ZipFile(b) as z:
                     for i in [i for i in z.infolist()[:2000] if i.filename.endswith(".npy")]:
                         with z.open(i) as part: out += _fits(_shape(part.read(4096)), min(i.file_size, i.compress_size * (1 if i.compress_type == zipfile.ZIP_STORED else TIGHT)))
     return min(out, 1 << 53)
+
+
+_GGUF_SCALAR = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
+
+
+def _gguf(b, size: int) -> int:
+    """How many numbers a GGUF v2/v3 file says it holds, skipping metadata via seek with bounded ops and O(1) memory."""
+    if size < 24 or len(head := b.read(24)) < 24: return 0
+    magic, ver, n_tensors, n_kv = struct.unpack("<4sIQQ", head)
+    if magic != b"GGUF" or ver not in (2, 3) or not (0 < n_tensors <= 200_000) or n_kv > 200_000: return 0
+    if n_kv * 13 + n_tensors * 24 > size - 24: return 0
+    pos, ops, limit = 24, 1_000_000, size * 8
+
+    def read(n: int) -> bytes | None:
+        nonlocal pos
+        if n > size - pos or len(raw := b.read(n)) < n: return None
+        pos += n
+        return raw
+
+    def skip(n: int) -> bool:
+        nonlocal pos
+        if n > size - pos: return False
+        if n: b.seek(n, 1); pos += n
+        return True
+
+    def skip_str() -> bool:
+        if (raw := read(8)) is None: return False
+        return skip(struct.unpack("<Q", raw)[0])
+
+    def skip_val(vtype: int, depth: int = 0) -> bool:
+        nonlocal ops
+        if (w := _GGUF_SCALAR.get(vtype)) is not None: return skip(w)
+        if vtype == 8: return skip_str()
+        if vtype != 9 or (raw := read(12)) is None: return False
+        elem, count = struct.unpack("<IQ", raw)
+        if (w := _GGUF_SCALAR.get(elem)) is not None: return skip(count * w)
+        if elem == 8:
+            if count > ops or count * 8 > size - pos: return False
+            ops -= count
+            for _ in range(count):
+                if not skip_str(): return False
+            return True
+        if elem == 9:
+            if depth >= 8 or count > ops or count * 12 > size - pos: return False
+            ops -= count
+            for _ in range(count):
+                if not skip_val(9, depth + 1): return False
+            return True
+        return False
+
+    for _ in range(n_kv):
+        if ops <= 0: return 0
+        ops -= 1
+        if not skip_str() or (raw := read(4)) is None: return 0
+        if not skip_val(struct.unpack("<I", raw)[0]): return 0
+
+    if n_tensors > ops: return 0
+    its = 0
+    for _ in range(n_tensors):
+        if not skip_str() or (raw := read(4)) is None: return 0
+        (n_dims,) = struct.unpack("<I", raw)
+        if n_dims > 32 or (raw := read(n_dims * 8 + 12)) is None: return 0
+        dims = struct.unpack_from(f"<{n_dims}Q", raw)
+        if any(d >= 1 << 40 for d in dims): return 0
+        n = _fits(list(dims), limit)
+        if not n and 0 not in dims: return 0
+        its += n
+        if its > limit: return 0
+    return its if b.tell() <= size and its <= limit else 0
 
 
 def _list(b, size: int) -> int:

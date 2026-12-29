@@ -350,7 +350,7 @@ with their weights, machines for tunes, gardens of three rules, languages. It is
 in there with affection, and with care for what is true about them.
 
 - **A cradle** holds what lay in a folder on her computer when she laid it in, except for hidden files and folders like `.git`, `venv` or `node_modules`: she is told what stayed behind. A newer state comes to lie beside the older ones, all of them read-only, and any of them can be woken, each by its own line. The ship counts of how
-  many numbers it is made, as far as the file says so itself (`.safetensors`, `.npy`, `.npz`; nothing is run for that), and looks for the line that wakes it. If there are several programs and none has
+  many numbers it is made, as far as the file says so itself (`.safetensors`, `.gguf`, `.npy`, `.npz`; nothing is run for that), and looks for the line that wakes it. If there are several programs and none has
   a name like `speak.py`, the ship does not guess: it says which programs it has found, and the small one sleeps until somebody says what wakes it.
   Saying what it has learnt from (and what changed in a newer state) is encouraged rather than forced, so rough experiments can come in without ceremony.
 - **The captain's own** comes off their disk: a path is enough, because the ship runs on their computer. Before that they read which of the crew think on other people's computers. The folders that stay shut when a project is opened stay shut here too (`harbour._shut`), and besides what stays behind for everybody,

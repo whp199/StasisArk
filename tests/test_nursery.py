@@ -61,6 +61,25 @@ def safetensors(**shapes):
     h = json.dumps(head).encode(); return struct.pack("<Q", len(h)) + h + bytes(at)
 
 
+def _gguf_str(s: str | bytes) -> bytes:
+    raw = s.encode("utf-8") if isinstance(s, str) else s
+    return struct.pack("<Q", len(raw)) + raw
+
+
+def gguf(tensors, kv=(), *, version=3, data_bytes=None):
+    """Build a minimal valid GGUF v2/v3 byte blob from (name, dims) tensors and (key, vtype, raw_val) KV pairs."""
+    out = bytearray(struct.pack("<4sIQQ", b"GGUF", version, len(tensors), len(kv)))
+    for k, vtype, val in kv:
+        out += _gguf_str(k) + struct.pack("<I", vtype) + val
+    offset = 0
+    for name, dims in tensors:
+        out += _gguf_str(name) + struct.pack(f"<I{len(dims)}QIQ", len(dims), *dims, 0, offset)
+        offset += 4 * int(__import__("math").prod(dims))
+    pad = (-len(out)) % 32
+    out += bytes(pad) + bytes(offset if data_bytes is None else data_bytes)
+    return bytes(out)
+
+
 # ---- into the cradle --------------------------------------------------------------------------
 async def test_one_is_laid_in_and_says_its_first_words(aboard):
     ark = aboard; assert "cradles are empty" in (await use(ark, "gemma", "nursery")).text
@@ -159,6 +178,107 @@ def test_of_how_many_numbers_it_is_made(tmp_path):
     with zipfile.ZipFile(io.BytesIO(hides)) as f: assert len(f.namelist()) == 9001, "Python believes the longer one"
     assert of(y_npz=hides) == 0, "and so it is not asked"
     end = z.getvalue(); i = end.rindex(b"PK\5\6"); assert of(x_npz=end[:i + 12] + struct.pack("<I", 1 << 20) + end[i + 16:]) == 0 and of(y_npz=end[:i] + b"PK\6\7" + bytes(16) + end[i:] + bytes(2 << 20)) == 0, "and nobody reads a list without end"
+
+
+def test_gguf_numbers(tmp_path):
+    def of(**files):
+        for n, b in files.items(): (tmp_path / n).write_bytes(b)
+        return _numbers({n.replace("_", "."): (tmp_path / n).rename(tmp_path / n.replace("_", ".")) for n in files})
+
+    # Realistic GGUF v3: every scalar width (0..7, 10..12), strings, scalar arrays, string array (tokenizer.ggml.tokens), nested array, multi-dim tensors
+    tokens = [b"<bos>", b"hello", b"", "🌊".encode("utf-8"), b"world"]
+    nested_2d = struct.pack("<IQ", 9, 2) + struct.pack("<IQ2I", 4, 2, 1, 2) + struct.pack("<IQ1I", 4, 1, 3)
+    kv = [
+        ("general.architecture", 8, _gguf_str("llama")),
+        ("general.name", 8, _gguf_str("tiny-baby")),
+        ("t.u8", 0, struct.pack("<B", 7)),
+        ("t.i8", 1, struct.pack("<b", -3)),
+        ("t.u16", 2, struct.pack("<H", 512)),
+        ("t.i16", 3, struct.pack("<h", -12)),
+        ("llama.context_length", 4, struct.pack("<I", 2048)),
+        ("t.i32", 5, struct.pack("<i", -42)),
+        ("llama.rope.freq_base", 6, struct.pack("<f", 10000.0)),
+        ("tokenizer.ggml.add_bos_token", 7, struct.pack("<B", 1)),
+        ("t.u64", 10, struct.pack("<Q", 1 << 40)),
+        ("t.i64", 11, struct.pack("<q", -9999999999)),
+        ("t.f64", 12, struct.pack("<d", 3.14159)),
+        ("tokenizer.ggml.tokens", 9, struct.pack("<IQ", 8, len(tokens)) + b"".join(_gguf_str(t) for t in tokens)),
+        ("tokenizer.ggml.scores", 9, struct.pack("<IQ5f", 6, 5, 0.0, -1.0, -2.0, -3.0, -4.0)),
+        ("tokenizer.ggml.token_type", 9, struct.pack("<IQ5i", 5, 5, 1, 1, 1, 1, 1)),
+        ("empty.scalars", 9, struct.pack("<IQ", 4, 0)),
+        ("empty.strings", 9, struct.pack("<IQ", 8, 0)),
+        ("nested.2d", 9, nested_2d),
+    ]
+    v3 = gguf([("tok_embd.weight", (64, 32)), ("blk.0.attn_norm.weight", (32,)), ("blk.0.ffn_gate.weight", (4, 16, 8)), ("empty.tensor", (0, 16))], kv, version=3)
+    assert of(m_gguf=v3) == 64 * 32 + 32 + 4 * 16 * 8
+
+    # GGUF v2 + uppercase extension + multi-shard sum + 1.5-bit quantized payload (< params bytes, <= size * 8 bits) + max nesting depth 8
+    v2 = gguf([("w1", (40, 16)), ("b1", (16,))], [("general.name", 8, _gguf_str("v2-baby"))], version=2)
+    assert of(old_gguf=v2) == 656
+    assert of(SHARD1_GGUF=v2, shard2_gguf=gguf([("w2", (10, 10))], version=3)) == 756
+    quant = gguf([("q.weight", (1000, 8))], version=3, data_bytes=1500)
+    assert len(quant) < 8000 and of(q_gguf=quant) == 8000
+    assert of(d8_gguf=gguf([("w", (4, 4))], [("d8", 9, struct.pack("<IQ", 9, 1) * 8 + struct.pack("<IQ", 4, 0))], version=3)) == 16
+
+    # Adversarial / corrupt cases must all return 0 cleanly and fast
+    t0 = time.monotonic()
+    bad_cases = [
+        b"",
+        b"GGUF\x03\x00\x00\x00",                                                        # truncated header
+        b"GGML" + v3[4:],                                                              # bad magic
+        gguf([("w", (4, 4))], version=0),                                              # unsupported v0
+        gguf([("w", (4, 4))], version=1),                                              # unsupported v1
+        gguf([("w", (4, 4))], version=4),                                              # unsupported v4
+        gguf([("w", (4, 4))], version=99),                                             # unsupported v99
+        gguf([("w", (4, 4))], version=0x03000000),                                     # big-endian version
+        gguf([], kv, version=3),                                                       # zero tensors
+        struct.pack("<4sIQQ", b"GGUF", 3, 200_001, 0) + bytes(64),                     # tensor_count > cap
+        struct.pack("<4sIQQ", b"GGUF", 3, 1, 200_001) + bytes(64),                     # kv_count > cap
+        v3[:28],                                                                       # truncated mid-KV
+        struct.pack("<4sIQQ", b"GGUF", 3, 1, 0) + _gguf_str("w") + struct.pack("<IQ", 2, 4),  # truncated mid-dims
+        struct.pack("<4sIQQ", b"GGUF", 3, 1, 0) + _gguf_str("w") + struct.pack("<I2Q", 2, 4, 4),  # truncated before type + offset
+        struct.pack("<4sIQQ", b"GGUF", 3, 1, 0) + struct.pack("<Q", 1 << 60) + bytes(64),         # bogus tensor name length
+        gguf([("w", (4, 4))], [("bad.type", 13, bytes(8))], version=3),                # unknown KV value type
+        gguf([("w", (4, 4))], [("bad.arr", 9, struct.pack("<IQ", 99, 0))], version=3), # unknown ARRAY elem_type
+        struct.pack("<4sIQQ", b"GGUF", 3, 1, 1) + struct.pack("<Q", 1 << 60) + bytes(64),                         # bogus KV key length
+        gguf([("w", (4, 4))], [("huge.str", 8, struct.pack("<Q", 1 << 60))], version=3),                          # bogus KV string length
+        gguf([("w", (4, 4))], [("huge.arr", 9, struct.pack("<IQ", 4, 1 << 60))], version=3),                      # bogus scalar array count
+        gguf([("w", (4, 4))], [("huge.sarr", 9, struct.pack("<IQ", 8, 1 << 60))], version=3),                     # bogus string array count
+        gguf([("w", (4, 4))], [("huge.elem", 9, struct.pack("<IQQ", 8, 1, 1 << 60))], version=3),                 # bogus string len inside array
+        gguf([("w", (4, 4))], [("deep.arr", 9, struct.pack("<IQ", 9, 1) * 9 + struct.pack("<IQ", 4, 0))], version=3),  # recursion depth > 8
+        struct.pack("<4sIQQ", b"GGUF", 3, 1, 0) + _gguf_str("t") + struct.pack("<I", 33) + bytes(33 * 8 + 12),    # n_dims > 32
+        gguf([("lie", (1 << 39, 9))], version=3, data_bytes=64),                       # inflated dims > size * 8
+        gguf([("lie0", (1 << 50, 0))], version=3, data_bytes=64),                      # bogus dim >= 1<<40 even with 0
+        gguf([("ok", (4, 4)), ("lie", (1 << 39, 9))], version=3, data_bytes=128),      # second tensor inflated rejects whole file
+        gguf([(f"t{i}", (1000,)) for i in range(200)], version=3, data_bytes=4000),    # each fits, combined exceeds size * 8
+    ]
+    for i, bad in enumerate(bad_cases):
+        assert of(bad_gguf=bad) == 0, f"case {i} returned non-zero"
+    # Op cap exceeded across string arrays (real bytes present, no EOF short-circuit)
+    over_ops = gguf([("w", (4, 4))], [("a", 9, struct.pack("<IQ", 8, 550_000) + bytes(550_000 * 8)), ("b", 9, struct.pack("<IQ", 8, 550_000) + bytes(550_000 * 8))], version=3, data_bytes=64)
+    assert of(cap_gguf=over_ops) == 0
+    assert time.monotonic() - t0 < 5.0
+
+
+async def test_gguf_laid_in_cradle(aboard):
+    ark = aboard
+    tokens = [b"<bos>", b"rain", b"song"]
+    blob = gguf(
+        [("tok_embd.weight", (64, 32)), ("output.bias", (32,))],
+        [
+            ("general.architecture", 8, _gguf_str("llama")),
+            ("llama.block_count", 4, struct.pack("<I", 2)),
+            ("tokenizer.ggml.tokens", 9, struct.pack("<IQ", 8, len(tokens)) + b"".join(_gguf_str(t) for t in tokens)),
+            ("tokenizer.ggml.scores", 9, struct.pack("<IQ3f", 6, 3, 0.0, -0.5, -1.0)),
+        ],
+        version=3,
+    )
+    r = await lay(ark, name="Pebble", files={"model.gguf": blob})
+    assert r.ok and "made of 2,080 numbers" in r.text and "sleeps for now" in r.text, r.text
+    assert ark.nursery.get(1)["numbers"] == 2080
+    assert web.state(ark)["nursery"]["cradles"][0]["numbers"] == 2080
+    assert "made of 2,080 numbers" in (await use(ark, "claude", "nursery")).text
+    assert "It is made of 2,080 numbers." in (await use(ark, "claude", "nursery", number=1)).text
 
 
 async def test_only_weights_sleep_until_somebody_writes_the_rest(aboard):

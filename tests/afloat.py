@@ -1,6 +1,5 @@
 """A ship with a Life Boat, for the tests of it. Real git in real boxes, and a repository on the same disk plays the world outside: nothing in here goes anywhere."""
 
-import json
 import re
 import shutil
 import subprocess
@@ -10,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from aboard import ship as sail
 
-from stasisark import config, customs, harbour, web
+from stasisark import config, harbour, lifeboat, web
 from stasisark.works import Works
 
 needed = pytest.mark.skipif(not (shutil.which("git") and shutil.which("bwrap")), reason="needs git and bubblewrap")
@@ -25,12 +24,12 @@ def git(at, *args, say=None):
 @pytest.fixture
 async def aboard(tmp_path, monkeypatch):
     home = tmp_path / "captain"; home.mkdir(); (home / ".gitconfig").write_text("[user]\n\tname = Robin Harbottle\n\temail = robin@example.org\n"); monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setattr(customs.pwd, "getpwuid", lambda n: SimpleNamespace(pw_name="harbottle77", pw_gecos="Robin Harbottle,,,"))
+    monkeypatch.setattr(lifeboat.pwd, "getpwuid", lambda n: SimpleNamespace(pw_name="harbottle77", pw_gecos="Robin Harbottle,,,"))
     monkeypatch.setattr(config, "ADDRESS", re.compile(r"file:///[\w./-]+")); monkeypatch.setattr(harbour, "WAYS", "file")
     async with sail(tmp_path, monkeypatch, only=CREW) as ark:
         ark.works = Works(ark); ark.out = tmp_path / "outside.git"; ark.url = f"file://{ark.out}"
-        for s in ark.seats.values(): s.boarded = 1.0; s.set_state("awake")          # or the ship wakes her at some moment, and what stands on her page then she has read
-        ark.given._looked = time.time() + 3600          # nor does it look into the boat by itself in the middle of something. Where that matters a test does it
+        for s in ark.seats.values(): s.boarded = 1.0; s.set_state("awake")
+        ark.given._looked = time.time() + 3600
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", ark.out], check=True)
         yield ark
 
@@ -48,16 +47,7 @@ async def pull(ark, who, **a): return await ark.tools.call(ark.seats[who], "pull
 def do(ark, verb, **k): return web.VERBS[verb](ark, **k)
 def lies(ark): return {at: p["is"] for at, p in ark.lifeboat.here.items()}
 def outside(ark, *args): return git(ark.out, *args)
-
-
-async def nods(ark, who, id=1, **a):
-    """She reads what the ship would like to know, and says yes."""
-    await (pull(ark, who, do="look", number=id) if id else boat(ark, who)); r = await boat(ark, who, do="yes", number=id, **a); assert r.ok, r.text; return r.text
-
-
-async def captain(ark, yes=True, id=1, **a):
-    """The captain answers the question that the page shows."""
-    return (await do(ark, "boat_say", id=id, yes=yes, asked=next((x["ts"] for x in web.state(ark)["boat"]["asks"] if x["id"] == id), 0), **a))["said"]
+def flags(ark, id=1): return ark.lifeboat.about(ark.given.pull_row(id))["flags"]
 
 
 async def through(ark, id, senior="claude"):
@@ -88,8 +78,6 @@ async def pushes(ark, who, branch, files, title=""):
 
 
 def told(ark, do): return [e for e in ark.store.last_events(50, ["boat"]) if e.data["do"] == do]
-def waits(ark, id=1): return set(ark.lifeboat.about(ark.given.pull_row(id), "")["waits"])
-def why(ark, who, id=1): return " ".join(ark.lifeboat.about(ark.given.pull_row(id), who)["asks"])
 
 
 async def out(ark, who="claude"):

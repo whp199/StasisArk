@@ -96,7 +96,7 @@ def while_away(ark, since: float) -> dict[str, Any]:
     lines = [{"date": d, "day": f"{(x := datetime.date.fromisoformat(d)):%A} {x.day} {x:%B}", "line": day_line(ark, ev)} for d, ev in days.items()]
     cards = [{"kind": "letter", "id": l["id"], "title": l["subject"], "who": None if l["secret"] else l["sender"]} for l in ark.store.rows("select * from letters where recipient='captain' and read is null and (opens is null or opens<=?) order by id desc limit 3", time.time())]
     cards += [{"kind": "pull", "id": p["id"], "title": HIDDEN.sub("", p["title"]), "who": p["who"]} for p in ark.given.pulls() if p["to"] == "captain" and p["state"] == "open" and p["updated"] >= since]
-    cards += [{"kind": "pull", "id": r["pull"], "title": HIDDEN.sub("", r["title"]), "who": r["by"], "asks": True} for r in ark.lifeboat.asked("captain") if r["pull"] and r["ts"] >= since]          # it waits for a yes of theirs
+    cards += [{"kind": "pull", "id": p["id"], "title": HIDDEN.sub("", p["title"]), "who": p["who"], "flagged": True} for p in ark.given.pulls() if p["to"] == "seniors" and p["state"] == "open" and p["updated"] >= since and ark.lifeboat.flagged(p["id"])]          # something in it needs the captain's eye
     hung = {e.data["id"]: e for e in events if e.type == "work" and not e.data.get("action") and (w := ark.works.get(e.data["id"])) and not w["stored"]}          # each once, and only what still hangs there
     cards += [{"kind": "work", "id": id, "title": e.data["title"], "who": e.who} for id, e in sorted(hung.items(), key=lambda p: -p[1].ts)]
     mine = {a["id"]: a for a in albums.shelf(ark, "captain")}

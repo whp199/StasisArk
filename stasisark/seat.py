@@ -17,7 +17,6 @@ from . import harness, memory, places, slips, words
 from .bus import Event
 from .harness import Allowance, Delta, Done, Forgotten, HarnessError, Image, Text, ToolEnd, ToolStart
 from .made import KINDS
-from .store import SHUT_IN
 
 log = logging.getLogger("ark.seat")
 QUIET = {"", ".", "..", "...", "…", "nothing", "(nothing)", "(stays quiet)", "(silence)", "no reply", "pass"}
@@ -358,9 +357,7 @@ class Seat:
             size += min(len(l), 1000)                                   # something long that was pasted into the talk is heard whole
             if size > 5000 or len(keep) >= 30: keep.append("(…and some talk before that.)"); break
             keep.append(l)
-        said = "\n".join([*reversed(typed), *reversed(keep)])
-        if "the Life Boat" in said: self.ark.lifeboat.heard(self.id, said)          # a question she has read she can say yes to
-        return said
+        return "\n".join([*reversed(typed), *reversed(keep)])
 
     def touched(self, line: str) -> None:
         """Somebody had a hand on her computer. Written down at once, so she is told whatever happens to the ship before her next turn."""
@@ -409,7 +406,7 @@ class Seat:
 
     def forget(self) -> None:
         """The day is over, and nobody will go on with its conversation. What stays of it is what she wrote down herself."""
-        self.ark.store.unsay(self.cabin); self.news = [l.replace(SHUT_IN, "something of yours") for l in self.news]; self.ark.store.set(f"taste:{self.id}", {}); self.ark.store.set(f"likes:chapel:{self.id}", False)          # nor a tally of what she opened, or of whether she prayed
+        self.ark.store.unsay(self.cabin); self.ark.store.set(f"taste:{self.id}", {}); self.ark.store.set(f"likes:chapel:{self.id}", False)          # nor a tally of what she opened, or of whether she prayed
         try: harness.forget(self.harness_dir)
         except OSError as e: log.warning("the last day of %s is not quite gone yet: %s", self.id, e)
 

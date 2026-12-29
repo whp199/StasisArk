@@ -856,22 +856,16 @@ async def pull_do(ark, id: int, do: str, text: str = "", tip: str = "", base: st
 
 # ---- the Life Boat ----------------------------------------------------------------------------
 @verb
-async def boat_propose(ark, work: int, kind: str = "", title: str = "", about: str | None = None, license: str = ""):
-    """The captain would like a piece from the gallery to go out into the world. Whose it is, she is asked."""
-    p = await ark.lifeboat.propose("captain", kind, title, about, work=work, license=license); return {"id": p["id"], "said": p["said"]}
-
-
-@verb
-async def boat_say(ark, id: int, yes: bool, text: str = "", asked: float = 0):
-    """`asked`: which question the page has shown, so that a yes is about nothing that came after it."""
-    return {"said": await ark.lifeboat.answer("captain", id, yes, text, asked)}
+async def boat_propose(ark, work: int, kind: str = "", title: str = "", about: str | None = None):
+    """The captain would like a piece from the gallery to go out into the world."""
+    p = await ark.lifeboat.propose("captain", kind, title, about, work=work); return {"id": p["id"], "said": p["said"]}
 
 
 @verb
 async def boat_look(ark):
     """What would go out now. It asks out there, so only when the captain would like to know."""
     w = await ark.lifeboat.before("captain")
-    return {"commit": w["commit"], "base": w["base"], "address": ark.lifeboat.address, "goes": w["goes"], "rest": [x["path"] for x in w["rest"]], "never": w["never"], "held": w["held"], "bytes": w["bytes"], "boat": ark.lifeboat.view()}
+    return {"commit": w["commit"], "base": w["base"], "address": ark.lifeboat.address, "goes": w["goes"], "rest": [x["path"] for x in w["rest"]], "never": w["never"], "flags": w["flags"], "bytes": w["bytes"], "boat": ark.lifeboat.view()}
 
 
 @verb

@@ -36,7 +36,7 @@ from typing import Any, Iterator
 
 from . import memory, safe
 from .paths import PACKAGE, Paths
-from .store import BEHIND, HUSHED, UNSAID
+from .store import BEHIND, HUSHED
 
 log = logging.getLogger("ark.stasis")
 HOUR, DAY = 3600, 86400
@@ -54,7 +54,7 @@ NOT_THE_PROGRAM = CACHES | {".venv", ".git", "rehearsal", "node_modules"}
 KEPT_FILES, PULLS = ("works", "photos", "enclosed", "cache/works"), "harbour"          # what the ship's memory points to. The pictures of the works as well: at an earlier day a number can be an earlier state of the same thing, and only a visit makes a new picture of it. The last one holds the history of whole projects, so only where a copy costs nothing; `open` in it is laid out again by the ship
 
 OF_TODAY = "who is null and ts >= cast(strftime('%s', 'now', 'localtime', 'start of day', 'utc') as integer)"          # slips without a name that are in no copy yet
-ALONG = {"slips": OF_TODAY, "state": "key in ('beat','gaps','settings','works:last','lifeboat:out','lifeboat:earlier','lifeboat:ready','lifeboat:away')", "usage": "1", "boat_said": "1", "boat_looks": "1"}          # what the way back does not undo: those slips, when the ship was off, what everything has cost, what the captain has set, the daily limit first of all, which numbers in the gallery are taken, how the Life Boat stands out in the world, by whom something in it came first, and who has said yes or no to what goes there
+ALONG = {"slips": OF_TODAY, "state": "key in ('beat','gaps','settings','works:last','lifeboat:out','lifeboat:earlier','lifeboat:ready')", "usage": "1"}          # what the way back does not undo: those slips, when the ship was off, what everything has cost, what the captain has set, the daily limit first of all, which numbers in the gallery are taken, and how the Life Boat stands out in the world
 
 
 class NoWay(ValueError): """It cannot be done, with a sentence for whoever asked."""
@@ -591,7 +591,7 @@ def rest(db: Path) -> None:
             except sqlite3.OperationalError as e:
                 if "no such" not in str(e): raise          # an older ship did not have every table. Anything else, and there is no copy: it would hold what was to be thrown away
         do("pragma journal_mode=memory"); do("pragma secure_delete=on")
-        do(f"delete from lines where event in (select id from events where {BEHIND})"); do(f"delete from events where {BEHIND}"); do("update shares set comment='' where json_extract(data,'$.behind')"); do(HUSHED); [do(q) for q in UNSAID]
+        do(f"delete from lines where event in (select id from events where {BEHIND})"); do(f"delete from events where {BEHIND}"); do("update shares set comment='' where json_extract(data,'$.behind')"); do(HUSHED)
         do(f"delete from slips where {OF_TODAY}")
         do("delete from state where key like 'taste:%' or key like 'likes:chapel:%' or key like 'lost:%'")
         for key, value in c.execute("select key, value from state where key like 'seat:%'").fetchall():

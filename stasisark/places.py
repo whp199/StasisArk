@@ -91,7 +91,6 @@ def fits(ark, seat, tool) -> bool:
     if not small_hands(seat): return True               # the same hands everywhere: her computer is hers wherever she stands
     if tool.group in ALWAYS or tool.name in seat.at_hand: return True
     if tool.group == "help": return True
-    if tool.group == "lifeboat" and ark.lifeboat.asked(seat.id): return True          # somebody asks for a yes of hers, and that she can give wherever she is
     here = HERE.get(kind(seat.room), set())
     if kind(seat.room) == "cabin" and seat.room != f"cabin:{seat.id}": here = {"fun"}      # not on somebody else's computer
     return tool.group in here

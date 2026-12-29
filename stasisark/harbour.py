@@ -40,8 +40,7 @@ from glob import escape, glob
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import boxd, known as _known
-from .known import JOINED, LONG, OWN, everybodys, git_name, legible, notes, prints, reads, sevens, shared, there, unpacked, views, written
+from . import boxd
 from .safe import read_beneath
 from .words import listed
 
@@ -366,8 +365,8 @@ def _system() -> tuple[str, ...]:
 
 @functools.cache
 def _inside() -> bytes:
-    """What goes into the box: by what something is known again (known.py), and the lower half of this file. git finds it there under the names of its hooks, too."""
-    return b"#!/python -I\n" + Path(_known.__file__).read_bytes() + b"\nimport json, subprocess, sys, unicodedata\nfrom glob import glob\n#" + Path(__file__).read_bytes().split(b"\n# ---- inside the box", 1)[1]
+    """What goes into the box: the lower half of this file. git finds it there under the names of its hooks, too."""
+    return b"#!/python -I\nimport json, os, re, subprocess, sys, unicodedata, zlib\nfrom glob import glob\n#" + Path(__file__).read_bytes().split(b"\n# ---- inside the box", 1)[1]
 
 
 def _paper(content: bytes) -> int:
@@ -1045,10 +1044,10 @@ class Harbour:
             draft.rename(top)
         except BaseException: await asyncio.to_thread(shutil.rmtree, draft, True); raise
 
-    async def cargo(self, b: Berth, *, tip: str = "", since: str = "", names: Iterable[str] = (), only: Iterable[str] = ()) -> dict:
-        """File by file, what would come into the ship's own repository with this commit, or without one what there is in it that is not in `since` yet, or `only` in these folders: how big it is, what kind of thing, what stands in it, and whether something in it looks like a key or is one of these `names`."""
+    async def cargo(self, b: Berth, *, tip: str = "", since: str = "", names: Iterable[str] = ()) -> dict:
+        """File by file, what would come into the ship's own repository with this commit, or without one what there is in it that is not in `since` yet: how big it is, what kind of thing, and whether something in it looks like a key, GPS metadata, or one of these `names`."""
         await self.fresh(b)
-        return await self._think(b, "cargo", {"branch": b.branch, "tip": tip, "since": since, "names": sorted(set(names)), "only": sorted(only), "secret": TOKEN}, seconds=PATIENCE)
+        return await self._think(b, "cargo", {"branch": b.branch, "tip": tip, "since": since, "names": sorted(set(names)), "secret": TOKEN}, seconds=PATIENCE)
 
     async def pieces(self, b: Berth, folders: Iterable[str], since: str = "", ever: bool = False, commit: str = "") -> dict:
         """What is in there, or in a commit, each with its card, and the same for the commit `since`. `ever`: and in `been` whatever has stood there at any time until then."""
@@ -1059,17 +1058,6 @@ class Harbour:
         """Every file of the captain's branch as it is now, or of a commit, and the name that git has for what is in it."""
         out = await self._ask(self._repo(b.slug), "ls-tree", "-r", "-z", commit or f"refs/heads/{b.branch}", seconds=PATIENCE, most=256 << 20)          # with a --format of ours git would put a name with a quote in it between quotes, whatever -z says
         return {path: head.split()[2] for head, _, path in (l.partition("\t") for l in _text(out).split("\0") if l)}
-
-    async def alike(self, b: Berth, files: Iterable[str], texts: dict[str, str], all: bool = False) -> dict:
-        """What of these the captain's branch knows, as it is now or was at any time. `same`: the files, by the name that git has for what is in one. `like`: the texts in which some of its words stand: out of which of its files, with the marks of the words, and how each of these places begins. `all`: on every branch, also what only waits to be taken in."""
-        return await self._think(b, "alike", {"branch": b.branch, "files": sorted(files), "texts": texts, "all": all}, seconds=PATIENCE)
-
-    @staticmethod
-    async def knows(top: str | Path, files: Iterable[str]) -> set[str] | None:
-        """Which of these files the captain's own repository has, on any branch and at any time, whether it is open to somebody or not. None: it cannot be asked just now, or it is not there any more."""
-        try: code, out, _ = await _git(top, "cat-file", "--batch-check=%(objectname) %(objecttype)", say="".join(f"{f}\n" for f in files).encode(), seconds=20)
-        except (_Much, OSError): return None
-        return None if code else {l.split()[0] for l in out.decode("utf-8", "replace").splitlines() if l.endswith(" blob")}
 
     async def write(self, b: Berth, what: bytes, *refs: str) -> dict[str, str]:
         """Commits that the ship has put together itself, in the words of git fast-import. They go into the ship's copy and nowhere else, over whatever stood at these refs before. Returns where these refs are then, and for each `ref^{tree}` its tree."""
@@ -1086,7 +1074,7 @@ class Harbour:
     async def _abroad(self, b: Berth, *args: str, anybody: bool = False, seconds: float = IDLE) -> tuple[int, bytes, bytes]:
         """git on its way out of the ship: from nothing, with the captain's own settings for how to get to an address and how to be let in there. No question is asked, no hook runs, no other road is taken. `anybody`: without any of that, as a stranger comes."""
         said = [] if anybody else (await _git(b.top, "config", "-z", "--get-regexp", r"^(credential|http)\."))[1].split(b"\0")
-        theirs = [(k, v if line else "true") for k, line, v in (os.fsdecode(x).partition("\n") for x in said if x)]
+        theirs = [(k, v if line else "true") for k, line, v in (os.fsdecode(x).partition("\n") for x in said if x) if not k.lower().endswith((".followredirects", ".interactive"))]          # URL-scoped overrides must not bypass STRICT redirect/prompt guards
         env = {k: os.environ[k] for k in ABROAD if k in os.environ and not (anybody and k in ("GH_TOKEN", "GITHUB_TOKEN"))} | ALONE | ({"HOME": "/nonexistent"} if anybody else {}) | {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_ALLOW_PROTOCOL": WAYS, "GCM_INTERACTIVE": "never", "GIT_CEILING_DIRECTORIES": str(b.top.parent)} | _settings([*theirs, *STRICT.items()])
         try: return await _hear(await asyncio.create_subprocess_exec("git", "-C", str(b.top), *args, stdin=PIPE, stdout=PIPE, stderr=PIPE, env=env, start_new_session=True), seconds=seconds)
         except _Much: return 128, b"", b"nothing was heard for too long"
@@ -1279,13 +1267,11 @@ HUGE = 20_000, 1 << 30                  # files and bytes: more than that is not
 BRANCHES = 200                          # of one girl in one project
 LARGE = 1 << 20                         # bytes of something that comes along and is not in the list of files
 FILE, SWELL, LEAVES = 100 << 20, 2 << 30, 100_000           # one file, a whole push when it is unpacked, and how many more files than the captain's project a branch may have
-HEAVY, READS = 50 << 20, 4 << 20        # bytes: a file that is too heavy to go out is not even opened, and so many letters of what goes out are handed on, to be compared with what was said aboard
-TEXTS, OLDER = 32 << 20, 200_000        # letters of a project in which such words are looked for, and among how many files, as they are now and as they were before
+HEAVY = 50 << 20                        # bytes: a file that is too heavy to go out is not even opened
 GOOD = re.compile(r"\w[\w.+@=-]*(?:/[\w.+@=-]+)+")          # the captain may paste such a name into a terminal
 TURNED = re.compile("[\u202a-\u202e\u2066-\u2069]")
 HIDDEN = re.compile("[\0-\x1f\x7f-\x9f\xad\u061c\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\U000e0000-\U000e0fff]")
 
-SEEN = re.compile(rb"\x89PNG|\xff\xd8\xff|GIF8|BM|\x00\x00\x01\x00|RIFF.{4}(?:WEBP|WAVE|AVI )|.{4}ftyp|ID3|\xff[\xf1-\xf3\xf9-\xfb]|OggS|fLaC|MThd|\x1aE\xdf\xa3|wOF[F2]|\x00\x01\x00\x00|OTTO|true\x00|ttcf|glTF", re.S)          # how pictures, sounds, films, letters and shapes begin: somebody can look at them, or listen
 PLACE = re.compile(rb"\x88\x25\x00\x04\x00\x00\x00\x01|\x25\x88\x04\x00\x01\x00\x00\x00|\xa9xyz|quicktime\.location|GPSL(?:at|ong)itude")          # what a camera writes into a photograph or a film when it knows where it was taken
 
 STIRS = [(re.compile(rf"(?:.*/)?(?:{names})", re.I | re.S), why) for names, why in (
@@ -1344,9 +1330,9 @@ def _nothing() -> str: return _ask("hash-object", "-t", "tree", "--stdin").decod
 def _in(old: str, new: str) -> bool: return _ask("rev-list", "-n", "1", old, "--not", new) == b""
 
 
-def _differ(old: str, new: str, *how: str, only: Iterable[str] = ()) -> list[dict]:
-    """The files that are not the same, each with the lines that come and go, in the order in which git shows them. `only`: in these folders."""
-    words = _ask("diff-tree", "-r", "-z", "--raw", "--numstat", *how, old, new, "--", *(f":(literal){at}" for at in only)).split(b"\0"); out, i = [], 0
+def _differ(old: str, new: str, *how: str) -> list[dict]:
+    """The files that are not the same, each with the lines that come and go, in the order in which git shows them."""
+    words = _ask("diff-tree", "-r", "-z", "--raw", "--numstat", *how, old, new).split(b"\0"); out, i = [], 0
     while words[i].startswith(b":"):
         was, now, a, b, kind = words[i][1:].decode().split(); two = kind[0] in "RC"
         out.append({"kind": kind[0], "was": words[i + 1], "path": words[i + 1 + two], "modes": (was, now), "blobs": (a, b)}); i += 2 + two
@@ -1482,8 +1468,28 @@ def _each(ids: list[str]):
     p.wait()
 
 
+def _legible(data: bytes) -> bool:
+    """Is it something that can be read? A letter here and there may be written in an older way."""
+    strange = lambda part: part.decode("utf-8", "replace").count("\ufffd") > 2 + len(part) // 20
+    return b"\0" not in data and not data.startswith(b"%PDF-") and not strange(data[:8000]) and not strange(data[-8000:])
+
+
+def _png_notes(data: bytes) -> bytes:
+    """Packed PNG text chunks where a camera or editor may store GPS metadata."""
+    out = []
+    for m in re.finditer(rb"(....)([zi]TXt)", data[:1 << 24], re.S) if data[:4] == b"\x89PNG" else ():
+        name, _, rest = data[m.end():m.end() + int.from_bytes(m[1])].partition(b"\0"); rest = rest[1:] if m[2] == b"zTXt" else rest[2:].split(b"\0", 2)[-1]
+        try: rest = zlib.decompressobj().decompress(rest, 1 << 22)
+        except zlib.error: pass
+        if name.startswith(b"Raw profile"):
+            try: rest += bytes.fromhex(b"".join(rest.split()[2:]).decode("ascii", "replace"))
+            except ValueError: pass
+        out.append(rest)
+    return b"\n".join(out)
+
+
 def cargo(job: dict) -> dict:
-    """What would come into the ship's own repository, or go out of it, file by file. Whose it is and whether it may, the ship decides (customs.py). Here is only said what is there."""
+    """What would come into the ship's own repository, or go out of it, file by file: size, kind, card/README text, and lightweight leak/location hints."""
     base, os.environ["GIT_ATTR_SOURCE"] = _commit(f"refs/heads/{job['branch']}"), (nothing := _nothing())
     old, new = _commit(job["since"]) if job["since"] else nothing, base
     if job["tip"]:
@@ -1492,26 +1498,19 @@ def cargo(job: dict) -> dict:
             if not _ask("merge-base", base, tip, fine=(0, 1)): raise _No("apart")
             new, collides = _merged(base, tip)
             if collides is not None: return {"collides": collides}
-    files = _differ(old, new, "--no-renames", only=job["only"]); comes = sorted({f["blobs"][1] for f in files if f["modes"][1] not in (NONE, "160000", "120000")})
+    files = _differ(old, new, "--no-renames"); comes = sorted({f["blobs"][1] for f in files if f["modes"][1] not in (NONE, "160000", "120000")})
     if len(files) > HUGE[0]: raise _No("much")
     size = dict(zip(comes, map(int, _ask("cat-file", "--batch-check=%(objectsize)", say="".join(f"{i}\n" for i in comes).encode()).split())))
-    names, key, here, room = sorted({unicodedata.normalize("NFC", n) for n in job["names"] if n}, key=len, reverse=True), re.compile(job["secret"].encode()), {}, [READS, READS]
-    said = re.compile("|".join(re.escape(n) if JOINED.search(n) else rf"(?<![^\W_]){re.escape(n)}(?![^\W_])" for n in names), re.I) if names else None
-    raw = re.compile(rb"(?<![0-9A-Za-z])(?:" + b"|".join(re.escape(n.encode(how)) for n in names if len(n) > 3 for how in ("utf-8", "utf-16-le")) + rb")(?![0-9A-Za-z])", re.I) if any(len(n) > 3 for n in names) else None          # three letters stand somewhere in every picture
-    known = {n.lower(): n for n in names}; first = {f["blobs"][1] for f in files if OWN.fullmatch(_text(f["path"]).rpartition("/")[2])}; light = sorted((i for i in comes if size[i] <= HEAVY), key=size.get)          # what a licence says has to be known, however much there is to read besides. So those have a room of their own, and one that is very long takes nothing from the rest
-    def look(data: bytes) -> dict:
-        """One file, or something that is packed into one."""
-        plain = legible(data); text = unicodedata.normalize("NFC", _text(data)) if plain else written(data) or None; more = b"" if text else notes(data)
-        hits = [m.group() for t in views(text) for m in said.finditer(t)] if text and said else [m.group().decode("utf-16-le" if b"\0" in m.group() else "utf-8", "replace") for d in (data, more) for m in raw.finditer(d)] if raw and text is None else []
-        return {"kind": "text" if plain else "seen" if SEEN.match(data) else "shut", "also": git_name(data, "sha256"), "key": bool(key.search(data)), "place": not plain and any(PLACE.search(d) for d in (data, more)), "text": text, "common": everybodys(data, text), "named": {known.get(n.lower(), n) for n in hits}}
+    names = sorted({unicodedata.normalize("NFC", n) for n in job["names"] if n}, key=len, reverse=True)
+    key = re.compile(job["secret"].encode()); known = {n.lower(): n for n in names}
+    said = re.compile("|".join(rf"(?<![^\W_]){re.escape(n)}(?![^\W_])" for n in names), re.I) if names else None
+    raw = re.compile(rb"(?<![0-9A-Za-z])(?:" + b"|".join(re.escape(n.encode(how)) for n in names if len(n) > 3 for how in ("utf-8", "utf-16-le")) + rb")(?![0-9A-Za-z])", re.I) if any(len(n) > 3 for n in names) else None
+    wanted = {f["blobs"][1] for f in files if (p := _text(f["path"])) == "README.md" or p.endswith("/card.json")}
+    light, here = sorted((i for i in comes if size[i] <= HEAVY), key=size.get), {}
     for i, data in zip(light, _each(light)):
-        it = here[i] = look(data); it["holds"] = holds = [look(x) | {"blob": git_name(x), "size": len(x)} for x in unpacked(data)] if it["kind"] == "text" else []
-        for x in holds: it["key"] |= x["key"]; it["place"] |= x["place"]; it["named"] |= x["named"]
-        for x in (it, *holds):
-            x["named"] = sorted(x["named"])
-            if x["text"]:
-                room[i in first] -= len(x["text"])
-                if room[i in first] < 0: x["text"] = None
+        plain = _legible(data); text = unicodedata.normalize("NFC", _text(data)) if plain else None; more = b"" if plain else _png_notes(data)
+        hits = [m.group() for m in said.finditer(text)] if plain and said else [m.group().decode("utf-16-le" if b"\0" in m.group() else "utf-8", "replace") for d in (data, more) for m in raw.finditer(d)] if raw and not plain else []
+        here[i] = {"kind": "text" if plain else "binary", "key": bool(key.search(data)), "place": not plain and any(PLACE.search(d) for d in (data, more)), "named": sorted({known.get(n.lower(), n) for n in hits}), **({"text": text[:64 << 10]} if plain and i in wanted else {})}
     out = []
     for f in files:
         (was, now), (gone, blob), path = f["modes"], f["blobs"], unicodedata.normalize("NFC", _text(f["path"]))
@@ -1531,7 +1530,7 @@ def pieces(job: dict) -> dict:
             elif kind == "blob" and len(steps) == 3:
                 it, name = out[where], steps[2]; it["files"] += 1; it["bytes"] += int(size)
                 if name in ("card.json", "README.md"): papers[where, "card" if name == "card.json" else "read"] = id
-                elif not it["cover"] and re.fullmatch(r"cover\.(?:jpe?g|png|webp|gif|avif|svg)", name, re.I): it["cover"] = name
+                elif not it["cover"] and re.fullmatch(r"cover\.(?:jpe?g|png|webp|gif|avif)", name, re.I): it["cover"] = name
         ids = sorted(set(papers.values())); texts = {k: v for n in range(0, len(ids), 1000) for k, v in _blobs(ids[n:n + 1000], 64 << 10).items()}
         for (where, what), id in papers.items(): out[where][what] = unicodedata.normalize("NFC", _text(texts.get(id, b"")))[:8000 if what == "read" else None]
         return out
@@ -1540,24 +1539,6 @@ def pieces(job: dict) -> dict:
     lies, there = held(here), held(since) if since and part else {}; names = job["folders"] if job["ever"] else [at for at in lies if at not in there]
     been = {"/".join(n[:2]) for n in (_text(x).split("/", 2) for x in _ask("log", "-m", "--format=", "--name-only", "--no-renames", "-z", since, "--", *names).split(b"\0")) if len(n) == 3} if since and part and names else set()
     return {"tip": here, "been": sorted(been), "front": _text(_ask("cat-file", "blob", f"{here}:README.md", fine=(0, 128))), "pieces": {at: x | {"been": at in been} for at, x in lies.items()}, "outside": there, "part": part}
-
-
-def alike(job: dict) -> dict:
-    """What of these the captain's branch knows, see Harbour.alike. git names what is new first."""
-    want, same, like, here = {f.encode() for f in job["files"]}, set(), {}, {}; which = "--branches" if job["all"] else _commit(f"refs/heads/{job['branch']}")
-    hers = {b: set().union(*map(sevens, views(t))) for b, t in job["texts"].items()}; every, room = set().union(*hers.values()), TEXTS
-    p = subprocess.Popen(["git", "rev-list", "--objects", which], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    for id, _, path in (l.rstrip(b"\n").partition(b" ") for l in p.stdout):
-        if id in want: same.add(id.decode())
-        if every and path and len(here) < OLDER: here.setdefault(id.decode(), _text(path))
-    if p.wait(): raise _No("much")
-    sizes = (l.split() for l in _ask("cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)", say="".join(f"{id}\n" for id in here).encode(), most=64 << 20).decode().splitlines())
-    light = [id for id, kind, size in sizes if kind == "blob" and 40 < int(size) <= (HEAVY if os.path.splitext(here[id])[1].lower() in LONG else LARGE)]
-    for id, data in zip(light, _each(light)):
-        if not (text := reads(here[id], data)): continue
-        if (room := room - len(text[1])) < 0: break
-        for b, some in shared(*text, hers, every).items(): like.setdefault(b, {})[id] = some
-    return {"same": sorted(same), "like": {b: [[[id, here[id], list(prints(views(job["texts"][b]), some)) if job["all"] else []] for id, some in at.items()], there(views(job["texts"][b]), set().union(*at.values()))] for b, at in like.items()}}
 
 
 def _modules(commit: str) -> None:
@@ -1633,6 +1614,6 @@ if __name__ == "__main__":
     else:
         os.mkdir("/tmp/made"); n = int(os.environ["GIT_CONFIG_COUNT"])          # whatever git makes here lies in the box, and it finds the rest next door
         os.environ |= {"GIT_OBJECT_DIRECTORY": "/tmp/made", "GIT_ALTERNATE_OBJECT_DIRECTORIES": "/repo/objects", "GIT_CONFIG_COUNT": f"{n + 1}", f"GIT_CONFIG_KEY_{n}": "core.bigFileThreshold", f"GIT_CONFIG_VALUE_{n}": "8m"}
-        try: answer = {"compare": compare, "merge": merge, "pack": pack, "cargo": cargo, "pieces": pieces, "alike": alike}[sys.argv[1]](json.load(sys.stdin))
+        try: answer = {"compare": compare, "merge": merge, "pack": pack, "cargo": cargo, "pieces": pieces}[sys.argv[1]](json.load(sys.stdin))
         except _No as no: answer = {"no": str(no)}
         print(json.dumps(answer), flush=True)

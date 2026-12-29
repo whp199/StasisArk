@@ -1003,16 +1003,6 @@ async def test_what_runs_when_the_project_is_built(yard):
     hit = lambda p: any(names.fullmatch(p) for names, _ in module.STIRS); assert [p for p in yes if not hit(p)] == [] == [p for p in no if hit(p)]
 
 
-async def test_what_a_project_knows(yard):
-    """The same file on any day, and the same words as they stand there now. A program is known by more of them, and in every file that they come from."""
-    y, h = yard, yard.harbour; line = "The lighthouse on the hill is afraid of the dark and tells nobody."; code = "def lantern(n):\n    total = 0\n    for i in range(n):\n        total = (total * 31 + i * 7) % 1009\n" + "".join(f"        if total % {k} == {k // 3}: total ^= i << {k % 7}  # and round it goes for the {k}th time\n" for k in range(3, 12)) + "    return total\n"
-    first = commit(y.top, old_txt="It was called something else then.\n"); blob = git(y.top, "rev-parse", "main:old.txt"); (y.top / "old.txt").unlink(); commit(y.top, notes_md=f"# Notes\n{line}\nAnd so on.\n", more_txt="The cat has a hat that nobody else would ever wear in the rain.\n", src__lantern_py=code); git(y.top, "checkout", "-q", "-b", "aside"); aside = (commit(y.top, side_txt="Only on a branch of its own.\n"), git(y.top, "rev-parse", "aside:side.txt"))[1]; git(y.top, "checkout", "-q", "main"); await h.fresh(y.berth)
-    got = await h.alike(y.berth, [blob, aside, "f" * 40], {"a": f"Once.\n<p>{line.upper()}</p>\nThen the cat has a hat that nobody else would ever wear, and so has the dog.", "b": code.replace("lantern", "round_about"), "c": "    for i in range(n):\n        total = 0\n", "d": "Nothing of all this."})
-    assert got["same"] == [blob], "what lies on another branch she has never seen"; (files_, some) = got["like"]["a"]; assert sorted(path for _, path, _ in files_) == ["more.txt", "notes.md"] and len(some) == 2 and some[0].startswith("THE LIGHTHOUSE ON THE HILL") and some[1].startswith("the cat has a hat")
-    assert [path for _, path, _ in got["like"]["b"][0]] == ["src/lantern.py"] and sorted(got["like"]) == ["a", "b"], "a few lines like that stand in every program"
-    assert await h.knows(y.top, [blob, aside, "f" * 40]) == {blob, aside} and await h.knows(y.tmp / "nowhere", [blob]) is None and first
-
-
 # ---- the way out ------------------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -1043,40 +1033,32 @@ async def test_a_repository_of_the_ships_own(boat):
 
 
 async def test_what_would_go_out(boat):
-    """File by file, and nothing in it is guessed: what cannot be read is said to be so."""
+    """File by file: structural kinds, leak/GPS/captain-machine hints, and card/README text."""
     y, h, b = boat, boat.harbour, boat.boat; camera = b"\xff\xd8\xff\xe1" + b"Exif\0\0MM\0*" + b"\x88\x25\x00\x04\x00\x00\x00\x01" + bytes(50)
     was = await h.take(b, await lay(y, put("art/x/old.txt", b"old\n"), put("art/x/other.txt", b"one\n")), words="x", by="x"); assert (await h.cargo(b, tip="gemma/x"))["files"] == []
-    odd = "art/x/a\u202eb.txt"; tip = await lay(y, put("art/x/plain.md", b"Dear Cap Tain,\nhello\n"), put("art/x/pic.png", b"\x89PNG\r\n\x1a\n" + bytes(99)), put("art/x/photo.jpg", camera), put("art/x/weights.bin", b"\0\1\2" + b"captain77" + b"\0"), put("art/x/key.txt", b"ghp_" + b"a1" * 18),
+    odd = "art/x/a\u202eb.txt"; tip = await lay(y, put("art/x/card.json", b'{"title":"X"}\n'), put("art/x/plain.md", b"Contact robin@example.org\n"), put("art/x/pic.png", b"\x89PNG\r\n\x1a\n" + bytes(99)), put("art/x/photo.jpg", camera), put("art/x/weights.bin", b"\0\1\2" + b"captain77" + b"\0"), put("art/x/key.txt", b"ghp_" + b"a1" * 18),
         put("art/x/captain77.txt"), put("art/x/go", b"../../x", "120000"), b"M 160000 " + b"a" * 40 + b" art/x/sub\n", b"D art/x/old.txt\n", put("art/x/other.txt", b"two\n"), put(odd), on=was.commit)
-    c = await h.cargo(b, tip=tip, names=["Cap Tain", "captain77", "Tain"]); f = {x["path"]: x for x in c["files"]}; assert c["base"] == was.commit
-    assert {p.removeprefix("art/x/"): x["kind"] for p, x in f.items()} == {"plain.md": "text", "pic.png": "seen", "photo.jpg": "seen", "weights.bin": "shut", "key.txt": "text", "captain77.txt": "text", "go": "link", "sub": "module", "old.txt": "gone", "other.txt": "text", "a\u202eb.txt": "text"}
-    assert f["art/x/plain.md"]["named"] == ["Cap Tain"] and f["art/x/weights.bin"]["named"] == ["captain77"] == f["art/x/captain77.txt"]["named"] and [p for p, x in f.items() if x.get("key")] == ["art/x/key.txt"] and [p for p, x in f.items() if x.get("place")] == ["art/x/photo.jpg"] and [p for p, x in f.items() if x["odd"]] == [odd]
-    assert f["art/x/plain.md"]["text"].startswith("Dear") and f["art/x/pic.png"]["text"] is None and f["art/x/other.txt"]["old"] == git(y.own, "rev-parse", "main:art/x/other.txt") and f["art/x/old.txt"]["blob"] == "" and f["art/x/plain.md"]["size"] == 21
+    c = await h.cargo(b, tip=tip, names=["robin@example.org", "captain77"]); f = {x["path"]: x for x in c["files"]}; assert c["base"] == was.commit
+    assert {p.removeprefix("art/x/"): x["kind"] for p, x in f.items()} == {"card.json": "text", "plain.md": "text", "pic.png": "binary", "photo.jpg": "binary", "weights.bin": "binary", "key.txt": "text", "captain77.txt": "text", "go": "link", "sub": "module", "old.txt": "gone", "other.txt": "text", "a\u202eb.txt": "text"}
+    assert f["art/x/plain.md"]["named"] == ["robin@example.org"] and f["art/x/weights.bin"]["named"] == ["captain77"] == f["art/x/captain77.txt"]["named"] and [p for p, x in f.items() if x.get("key")] == ["art/x/key.txt"] and [p for p, x in f.items() if x.get("place")] == ["art/x/photo.jpg"] and [p for p, x in f.items() if x["odd"]] == [odd]
+    assert f["art/x/card.json"]["text"] == '{"title":"X"}\n' and "text" not in f["art/x/plain.md"] and "text" not in f["art/x/pic.png"] and f["art/x/other.txt"]["old"] == git(y.own, "rev-parse", "main:art/x/other.txt") and f["art/x/old.txt"]["blob"] == "" and f["art/x/plain.md"]["size"] == 26
     assert {x["path"] for x in (await h.cargo(b, since=y.first))["files"]} == {"art/x/old.txt", "art/x/other.txt"} and {x["path"] for x in (await h.cargo(b))["files"]} == {"README.md", ".gitattributes", "art/x/old.txt", "art/x/other.txt"}, "without a commit, what is there already"
-    assert {x["path"] for x in (await h.cargo(b, only=["art/x"]))["files"]} == {"art/x/old.txt", "art/x/other.txt"} and not (await h.cargo(b, only=["art/*", "art/y"]))["files"], "and in one folder, whatever its name would mean elsewhere"
     clash = await lay(y, put("art/x/other.txt", b"three\n"), ref="refs/heads/gemma/y"); assert "art/x/other.txt" in str((await h.cargo(b, tip=clash))["collides"])
     alone = (await h.write(b, b"commit refs/heads/gemma/z\ncommitter Ark <ark@example.net> 1700000000 +0000\ndata 1\nz\n" + put("a") + b"\ndone\n", "refs/heads/gemma/z"))["refs/heads/gemma/z"]; await y.no(h.cargo(b, tip=alone), "no beginning in common")
 
 
 async def test_what_is_too_heavy_is_not_opened(boat):
-    y = boat; tip = await lay(y, put("art/x/big.bin", bytes((50 << 20) + 1)), put("art/x/long.txt", b"a line of words\n" * 300_000), put("art/x/more.txt", b"Cap Tain\n"))
-    f = {x["path"]: x for x in (await y.harbour.cargo(y.boat, tip=tip, names=["Cap Tain"]))["files"]}; assert f["art/x/big.bin"]["kind"] == "heavy" and f["art/x/big.bin"]["size"] == (50 << 20) + 1
-    assert f["art/x/long.txt"]["kind"] == "text" and f["art/x/long.txt"]["text"] is None and f["art/x/more.txt"]["named"] == ["Cap Tain"], "more to read than it hands on: that is said, and names are looked for all the same"
+    y = boat; tip = await lay(y, put("art/x/big.bin", bytes((50 << 20) + 1)), put("art/x/more.txt", b"robin@example.org\n"))
+    f = {x["path"]: x for x in (await y.harbour.cargo(y.boat, tip=tip, names=["robin@example.org"]))["files"]}; assert f["art/x/big.bin"]["kind"] == "heavy" and f["art/x/big.bin"]["size"] == (50 << 20) + 1 and f["art/x/more.txt"]["named"] == ["robin@example.org"]
 
 
 async def test_the_pieces_in_it(boat):
     y, h, b = boat, boat.harbour, boat.boat; card = json.dumps({"title": "One"}).encode()
-    a = await h.take(b, await lay(y, put("stories/one/card.json", card), put("stories/one/README.md", b"# One\n"), put("stories/one/cover.png", b"\x89PNG"), put("stories/one/deep/er/a.txt"), put("stories/loose.txt"), put("elsewhere/two/card.json", card)), words="x", by="x")
-    p = await h.pieces(b, ["stories", "art"]); one = p["pieces"]["stories/one"]; assert list(p["pieces"]) == ["stories/one"] and (one["files"], one["cover"], json.loads(one["card"])["title"], one["read"]) == (4, "cover.png", "One", "# One\n") and p["front"] == "# A boat\n" and p["tip"] == a.commit and not p["outside"]
+    a = await h.take(b, await lay(y, put("stories/one/card.json", card), put("stories/one/README.md", b"# One\n"), put("stories/one/cover.png", b"\x89PNG"), put("stories/one/deep/er/a.txt"), put("art/vec/card.json", card), put("art/vec/cover.svg", b"<svg/>"), put("stories/loose.txt"), put("elsewhere/two/card.json", card)), words="x", by="x")
+    p = await h.pieces(b, ["stories", "art"]); one = p["pieces"]["stories/one"]; assert sorted(p["pieces"]) == ["art/vec", "stories/one"] and (one["files"], one["cover"], json.loads(one["card"])["title"], one["read"]) == (4, "cover.png", "One", "# One\n") and p["pieces"]["art/vec"]["cover"] == "", "cover.svg is ignored so it never 404s on /aboard/"
+    assert p["front"] == "# A boat\n" and p["tip"] == a.commit and not p["outside"]
     p = await h.pieces(b, ["stories"], since=y.first); assert p["part"] and not p["outside"]; p = await h.pieces(b, ["stories"], since=a.commit); assert p["part"] and p["outside"]["stories/one"]["tree"] == one["tree"]; assert not (await h.pieces(b, ["stories"], since="f" * 40))["part"], "it was out there once, and is not in here any more"
     assert (await h.files(b))["stories/one/cover.png"] == git(y.own, "rev-parse", "main:stories/one/cover.png") and "stories/one/cover.png" not in await h.files(b, y.first)
-
-
-async def test_what_is_packed_into_a_file(boat):
-    """What a page carries with it in base64 is looked at like a file beside it."""
-    import base64
-    y = boat; pic = b"\x89PNG\r\n\x1a\n" + bytes(99); in_it = lambda data, kind: f"data:{kind};base64,{base64.b64encode(data).decode()}"; page = f"<img src='{in_it(pic, 'image/png')}'><script>const a = '{in_it(b'Dear Cap Tain, this is a line that only the two of us know.', 'text/plain')}'</script>"
-    f, = (await y.harbour.cargo(y.boat, tip=await lay(y, put("art/x/index.html", page.encode())), names=["Cap Tain"]))["files"]; assert [(x["kind"], x["size"]) for x in f["holds"]] == [("seen", len(pic)), ("text", 59)] and f["named"] == ["Cap Tain"] and f["holds"][0]["blob"] == git(y.own, "hash-object", "--stdin", say=pic) and "only the two of us" in f["holds"][1]["text"]
 
 
 async def test_written_over_and_forgotten(boat):
@@ -1127,6 +1109,9 @@ async def test_it_writes_over_nothing(boat, world):
 
 
 async def test_an_address_that_is_none(boat, world, monkeypatch):
-    y, h, b = boat, boat.harbour, boat.boat; lets_in(y); await y.no(h.outside(b, world.url.replace("/boat", "/moved")), "leads on to another one"); await y.no(h.outside(b, world.url.replace("/boat", "/nothing")), "no repository at that address")
+    y, h, b = boat, boat.harbour, boat.boat; lets_in(y); moved = world.url.replace("/boat", "/moved")
+    await y.no(h.outside(b, moved), "leads on to another one"); await y.no(h.outside(b, world.url.replace("/boat", "/nothing")), "no repository at that address")
+    (y.home / ".gitconfig").write_text((y.home / ".gitconfig").read_text() + f'[http "{moved}"]\n\tfollowRedirects = true\n')
+    await y.no(h.outside(b, moved), "leads on to another one")
     monkeypatch.setattr(module, "WAYS", "https"); await y.no(h.outside(b, world.url), "cannot be reached just now"); world.names.clear(); await y.no(h.send(b, f"file://{world.at}/boat.git", y.first), "cannot be reached just now"); assert not world.names and git(world.at / "boat.git", "for-each-ref") == ""
     monkeypatch.setattr(module, "WAYS", "http"); git(y.own, "push", "-q", str(world.at / "boat.git"), "main:refs/heads/trunk"); await y.no(h.outside(b, world.url), "no branch called main")

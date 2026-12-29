@@ -118,26 +118,19 @@ def test_what_the_way_back_does_not_undo(ship):
 
 
 def test_what_went_out_into_the_world_is_not_forgotten(ship):
-    """It is out there on whatever day we are. And a no that somebody has said holds, also in a memory from before anybody could say it."""
-    st = Store(ship.paths.db); st.db.execute("insert into boat_said values('gemma','abc',1,1)"); st.close(); m = ship.keep("a good day", "captain"); st = Store(ship.paths.db); st.db.execute("drop table boat_said"); st.set("x", 1); st.close(); older = ship.keep("an older ship", "captain")
-    now = lambda st: ({(r["who"], r["what"]): r["yes"] for r in st.rows("select * from boat_said")}, st.get("lifeboat:out"), st.get("works:last")); top = ship.paths.lifeboat; top.mkdir(); subprocess.run(["git", "init", "-q", "-b", "main", top], check=True); (top / "a.md").write_text("one")
-    st = Store(ship.paths.db); [st.db.execute("insert into boat_said values(?,?,?,2)", w) for w in (("gemma", "abc", 0), ("qwen", "/stories/one", 0), ("qwen", "#7", 0))]; st.set("lifeboat:out", {"commit": "c" * 40, "ts": 2}); st.set("works:last", 7); was = now(st); assert len(was[0]) == 3; st.close(); lies = tree(top)
-    for then in (m, older):
-        until = ship.back(then.name, "ship"); st = Store(ship.paths.db); assert now(st) == was and tree(top) == lies, "her last word, and what lies there. The number seven is not given again, so it still means the same"; st.close(); ship.back(until.name, "ship")
+    """It is out there on whatever day we are, and gallery numbers and the Life Boat repo do not roll back."""
+    st = Store(ship.paths.db); st.close(); m = ship.keep("a good day", "captain")
+    now = lambda st: (st.get("lifeboat:out"), st.get("lifeboat:earlier"), st.get("lifeboat:ready"), st.get("works:last"))
+    top = ship.paths.lifeboat; top.mkdir(); subprocess.run(["git", "init", "-q", "-b", "main", top], check=True); (top / "a.md").write_text("one")
+    st = Store(ship.paths.db); st.set("lifeboat:out", {"commit": "c" * 40, "ts": 2}); st.set("lifeboat:earlier", [{"address": "https://example.org/a", "folders": ["art/one"]}]); st.set("lifeboat:ready", {"commit": "d" * 40}); st.set("works:last", 7); was = now(st); st.close(); lies = tree(top)
+    until = ship.back(m.name, "ship"); st = Store(ship.paths.db); assert now(st) == was and tree(top) == lies, "what went out and gallery numbers stay monotonic"; st.close(); ship.back(until.name, "ship")
 
 
 def test_what_waited_at_the_life_boat_then(ship):
-    """What she has withdrawn since, or somebody has said no to, does not wait there again, or a senior would take it in. The captain's own projects go back as they were."""
+    """What she has withdrawn since, or was declined, does not wait there again. The captain's own projects go back as they were."""
     st = Store(ship.paths.db); ids = [st.insert("pulls", ts=float(n), who=who, whom=whom, title=str(n), state="open") for n, (who, whom) in enumerate((("gemma", "seniors"), ("qwen", "seniors"), ("neon", "seniors"), ("gemma", "captain")), 1)]; st.close(); m = ship.keep("a good day", "captain")
-    st = Store(ship.paths.db); [st.update("pulls", id, state=how, decided=by, updated=9.0) for id, how, by in zip(ids, ("withdrawn", "declined", "open", "declined"), ("gemma", "", None, "captain"))]; st.insert("pulls", ts=8.0, who="qwen", whom="seniors", title="later", state="declined"); st.close(); ship.back(m.name, "ship")
-    st = Store(ship.paths.db); assert [(r["title"], r["state"], r["decided"]) for r in st.rows("select * from pulls order by id")] == [("1", "withdrawn", "gemma"), ("2", "declined", ""), ("3", "open", None), ("4", "open", None)]; st.close()
-
-
-def test_what_was_said_behind_a_shut_door_is_in_no_copy(ship):
-    """Not even that the Life Boat has found it in something."""
-    from stasisark.store import SHUT_IN
-    st = Store(ship.paths.db); st.db.execute("insert into boat_looks(blob, ts, found, marks) values('b',1,?,'{}')", (f'{{"gemma": "{SHUT_IN}"}}',)); st.insert("boat_asks", pull=1, who="gemma", what="[]", why=f'["story.md: {SHUT_IN}"]', ts=1); st.close(); m = ship.keep()
-    with contextlib.closing(sqlite3.connect(ship.where(m, "ship") / "ark.db")) as db: assert db.execute("select found from boat_looks").fetchall() + db.execute("select why from boat_asks").fetchall() == [('{"gemma": "something of yours"}',), ('["story.md: something of yours"]',)]
+    st = Store(ship.paths.db); [st.update("pulls", id, state=how, decided=by, updated=9.0) for id, how, by in zip(ids, ("withdrawn", "declined", "open", "declined"), ("gemma", "claude", None, "captain"))]; st.insert("pulls", ts=8.0, who="qwen", whom="seniors", title="later", state="declined"); st.close(); ship.back(m.name, "ship")
+    st = Store(ship.paths.db); assert [(r["title"], r["state"], r["decided"]) for r in st.rows("select * from pulls order by id")] == [("1", "withdrawn", "gemma"), ("2", "declined", "claude"), ("3", "open", None), ("4", "open", None)]; st.close()
 
 
 def test_a_slip_without_a_name_outlasts_the_way_back(ship):

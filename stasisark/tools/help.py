@@ -61,10 +61,10 @@ async def _come(ark, helper, seat, text: str) -> None:
 
 
 def _on_screen(s, r: dict, helping: bool) -> bool:
-    """May a sister at her side see this one? What she did on her computer, and for a helper also what went wrong elsewhere. Her diary, letters, notes and presents are no part of it, also when she leafed through them on her computer, nor what the ship asks her about them."""
+    """May a sister at her side see this one? What she did on her computer, and for a helper also what went wrong elsewhere. Her diary, letters, notes and presents are no part of it, also when she leafed through them on her computer."""
     t = TOOLS.get(r["name"])
     if memory.hers(*map(str, r["args"].values()), r["text"] if r["name"] in ("shell", "background") else None) or unsaid(str(r["args"].get("command")), r["text"]) or memory.quotes(s, r["text"]): return False
-    return r["name"] == "web_search" or bool(t) and (t.group in ("computer", "web") or helping and not r["ok"] and t.group not in ("memory", "social", "feast", "help", "rest", "chapel", "mine", "photos", "lifeboat") and t.name != "give")
+    return r["name"] == "web_search" or bool(t) and (t.group in ("computer", "web") or helping and not r["ok"] and t.group not in ("memory", "social", "feast", "help", "rest", "chapel", "mine", "photos") and t.name != "give")
 
 
 @tool("sit_with", "Sit down next to a crewmate and look at her screen. If she has not turned it to you, this asks her first.", {"who": "string: her name"}, group="help")

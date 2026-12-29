@@ -9,7 +9,7 @@ import { h, icon, lend, once, voices } from './kit.js';
 import { door, girl, mine, shoulder } from './people.js';
 import { feeds, fridge, ideas, item, letters, project, projects, read, sketch, slips, table, write } from './post.js';
 import { berth, offer, pull, tell, waiting } from './harbour.js';
-import { awaits, heard, lifeboat, piece, propose, question } from './lifeboat.js';
+import { heard, lifeboat, piece, propose } from './lifeboat.js';
 import { run } from './play.js';
 import { bill, cinema, gallery, projector, radio, unseen, work } from './shows.js';
 import { album, forget, photo, photobook } from './album.js';
@@ -59,16 +59,16 @@ function arrive(room) { if (room !== 'chapel') app.vigil.end(); stage.visit(room
 const SIGN = { birthday: 'cake', ark: 'cake', newyear: 'words', kings: 'cake', christmas: 'tree', nicholas: 'gift', lucy: 'candle', hearts: 'valentine', easter: 'egg', halloween: 'pumpkin', harvest: 'leaf', lunar: 'lantern', moon: 'lantern', martin: 'lantern', fool: 'fish', meteors: 'wish', stars: 'wish', carnival: 'dress', pirate: 'dress' };
 $('#mark').addEventListener('click', () => { cards.close(); stage.overview(); });
 function pocket() {
-  const S = ship.S, now = Date.now() / 1000, mail = S.letters.filter(l => l.recipient === 'captain' && !l.read && (!l.opens || l.opens <= now)).length + (S.slips || 0), F = S.feasts, waits = F.presents.filter(p => p.mine && !p.done).length, P = waiting(ship);
+  const S = ship.S, now = Date.now() / 1000, mail = S.letters.filter(l => l.recipient === 'captain' && !l.read && (!l.opens || l.opens <= now)).length + (S.slips || 0), F = S.feasts, waits = F.presents.filter(p => p.mine && !p.done).length, P = waiting(ship), flagged = Object.keys(S.boat?.flagged || {}).length;
   const b = (label, ic, fn, more = {}) => h(`button.carry${more.mark ? '.mark' : ''}`, { type: 'button', title: label, 'aria-label': label + (more.mark ? ` (${more.mark} new)` : ''), 'aria-pressed': more.on === undefined ? null : String(more.on), onclick: fn }, icon(ic, 42, 1.6), more.mark ? h('i', null, more.mark) : null);
-  $('#mark').replaceChildren(icon('planet', 64, 1.8)); const p = $('#pocket'), old = [...p.children], at = old.indexOf(document.activeElement), from = old.indexOf(cards.open?.from); p.replaceChildren(b('The whole ship', 'ship', () => { cards.close(); stage.overview(); }), b(F.today[0]?.name || 'What day it is', F.dress.looks.map(l => SIGN[l]).find(Boolean) || 'calendar', () => feasts.today(app), { mark: waits }), b('Letters', 'letter', () => letters(app), { mark: mail }), b('The gallery', 'frame', () => gallery(app), { mark: unseen(S.works).length }), b('The idea jar', 'idea', () => ideas(app)), b('Take a photograph', 'camera', app.snap), b('The photo album', 'photo', () => album(app)), b('The logbook', 'book', () => logbook(app)), b('The radio', 'radio', () => radio(app), { on: !!S.radio.now }), S.cinema ? b(`The film: ${S.cinema.title}`, 'film', () => cinema(app)) : h('i', { hidden: true }), P.length ? b(P.length > 1 ? 'Pull requests that wait for you' : 'A pull request waits for you', 'branch', () => projects(app), { mark: P.filter(p => p.fresh).length }) : h('i', { hidden: true }), S.boat?.asks.length ? b('Something for the Life Boat needs a yes of yours', 'boat', () => lifeboat(app), { mark: S.boat.asks.length }) : h('i', { hidden: true }),
+  $('#mark').replaceChildren(icon('planet', 64, 1.8)); const p = $('#pocket'), old = [...p.children], at = old.indexOf(document.activeElement), from = old.indexOf(cards.open?.from); p.replaceChildren(b('The whole ship', 'ship', () => { cards.close(); stage.overview(); }), b(F.today[0]?.name || 'What day it is', F.dress.looks.map(l => SIGN[l]).find(Boolean) || 'calendar', () => feasts.today(app), { mark: waits }), b('Letters', 'letter', () => letters(app), { mark: mail }), b('The gallery', 'frame', () => gallery(app), { mark: unseen(S.works).length }), b('The idea jar', 'idea', () => ideas(app)), b('Take a photograph', 'camera', app.snap), b('The photo album', 'photo', () => album(app)), b('The logbook', 'book', () => logbook(app)), b('The radio', 'radio', () => radio(app), { on: !!S.radio.now }), S.cinema ? b(`The film: ${S.cinema.title}`, 'film', () => cinema(app)) : h('i', { hidden: true }), P.length ? b(P.length > 1 ? 'Pull requests that wait for you' : 'A pull request waits for you', 'branch', () => projects(app), { mark: P.filter(p => p.fresh).length }) : h('i', { hidden: true }), flagged ? b('Something for the Life Boat needs your eye', 'boat', () => lifeboat(app), { mark: flagged }) : h('i', { hidden: true }),
     b(S.quiet ? 'Wake the ship up' : 'Ask for quiet', S.quiet ? 'sun' : 'moon', () => call(S.sailed ? 'hush' : 'sail', S.sailed ? { quiet: !S.quiet } : {}).catch(e => app.toast(e.message, 'warn')), { on: S.quiet }), b(sound.voices ? 'Voices off' : 'Voices on', sound.voices ? 'sound' : 'mute', () => { sound.mute(); pocket(); }), b('The bridge', 'wheel', () => bridge(app)));
   p.children[at]?.focus({ preventScroll: true }); if (from >= 0) cards.open.from = p.children[from];          // all of them are new: the one that was in the hand, and the one an open card goes back to
 }
 
 // ---- what happens aboard ------------------------------------------------------------------------
 const seen = room => !document.hidden && (!stage.focus || stage.focus === room), about = who => [`door:${who}`, `screen:${who}`].includes(cards.open?.key);          // that card tells it by itself
-let news = [], told = new Set();          // pull requests that somebody has moved: they are told as soon as the list says for whom they are. And those that need a yes of the captain's, once they have heard of it
+let news = [];          // pull requests that somebody has moved: they are told as soon as the list says for whom they are
 function happen(ev, s) {
   const d = ev.data, S = ship.S, fresh = !ev.ts || Date.now() / 1000 - ev.ts < 20, who = ev.who;
   switch (ev.type) {
@@ -104,7 +104,7 @@ function happen(ev, s) {
     case 'chapel': stage.dress('chapel'); break;
     case 'bell': if (fresh) { stage.ring(sound.bell(d.why)); if (d.text) app.toast(d.text); } break;
     case 'radio': sound.sync(); pocket(); break;
-    case 'lists': pocket(); film.sync(); stage.dress('gallery'); stage.dress('library'); stage.dress('workshop'); stage.dress('lifeboat'); news = news.filter(e => !tell(app, e)); awaits(app, told); break;
+    case 'lists': pocket(); film.sync(); stage.dress('gallery'); stage.dress('library'); stage.dress('workshop'); stage.dress('lifeboat'); news = news.filter(e => !tell(app, e)); break;
     case 'watch': film.sync(); pocket(); if (d.action === 'over') talk.line({ ...ev, type: 'ship', data: { text: `“${d.title}” is over.` } }); else if (bill(ev)) talk.line({ ...ev, type: 'act', data: { text: bill(ev) } }); break;
     case 'cinema': if (d.embed === false) film.sync(); break;          // the player has found out that it may not show this one
     case 'link': document.body.classList.toggle('adrift', !d.on); break;
@@ -139,7 +139,7 @@ if (matchMedia('(display-mode: standalone)').matches && performance.getEntriesBy
   }, 400);
 }
 try {
-  side(); lend(stage.bank.crayon); const S = await ship.board(); document.title = S.ship; await document.fonts.ready; edges(); talk.show(null); pocket(); stage.bubbles.onletter = (id, c, n) => sound.blip(id, c, n); await stage.open(S); await stage.drawn(3000); document.body.classList.add('ready'); told = new Set(S.boat?.asks.map(question)); ship.hear(happen); for (const p of S.problems || []) app.toast(p, 'warn', null, null, 30000);
+  side(); lend(stage.bank.crayon); const S = await ship.board(); document.title = S.ship; await document.fonts.ready; edges(); talk.show(null); pocket(); stage.bubbles.onletter = (id, c, n) => sound.blip(id, c, n); await stage.open(S); await stage.drawn(3000); document.body.classList.add('ready'); ship.hear(happen); for (const p of S.problems || []) app.toast(p, 'warn', null, null, 30000);
   if (!S.sailed) hello(app); else { setTimeout(() => { if (!stage.focus) arrive(ship.S.captain.room); app.vigil.resume(); greet(); }, 1300); away(app); }
 } catch (e) { console.error(e); $('#sorry').hidden = false; $('#sorry').append(h('p', null, e.message)); }
 globalThis.ark = app;

@@ -16,10 +16,9 @@ import re
 import shutil
 import tempfile
 import unicodedata
+from collections.abc import Iterator
 from pathlib import Path
 from urllib.parse import quote, unquote
-
-from .known import elements
 
 OPEN = "Open me.html"
 ALONE = "default-src file: 'unsafe-inline' 'unsafe-eval' data: blob:; connect-src file: data: blob:; form-action 'none'; base-uri 'none'"
@@ -95,3 +94,13 @@ def alone(files: dict[str, Path], entry: str) -> str:
 
 def _safe(x) -> str: return json.dumps(x).replace("<", "\\u003c")
 def _attr(tag: str, name: str) -> str | None: return next((a or b or c for a, b, c in re.findall(rf"(?<![\w-]){name}\s*=\s*(?:\"([^\"]*)\"|'([^']*)'|([^\s\"'>]+))", tag, re.I)), None)
+
+
+def elements(page: str, *names: str) -> Iterator[tuple[int, int, int, int]]:
+    """Every script of a page, or whatever these tags are: where it begins, where what is in it begins and ends, and where it ends itself. One step after the other: a single pattern for all of it would look for the end of each of them again and again if there is none."""
+    at, never = 0, set()
+    while m := re.compile(rf"<({'|'.join(names)})\b", re.I).search(page, at):
+        at, name = m.end(), m[1].lower(); inside = page.find(">", at) + 1
+        if name in never or not inside: continue
+        if e := re.compile(rf"</{name}\s*>", re.I).search(page, inside): yield m.start(), inside, e.start(), (at := e.end())
+        else: never.add(name)

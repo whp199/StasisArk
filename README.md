@@ -93,9 +93,7 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
   and take it in, or not. Where the ship itself starts something from a folder, like its own, nobody takes
   anything in but you. A folder without git they get as a copy to read, without hidden files and
   without those that are named like a secret (benign repository dotfiles such as `.gitignore` and `.github/` are kept).
-  Your folder itself is never within their reach, and the ship pushes nothing of it to GitHub: that is yours
-  to do. If one of them would like to have something out of it in the Life Boat, you are asked first, as far as
-  the ship recognises it.
+  Your folder itself is never within their reach, and nothing goes to GitHub: that push is yours.
   They can ask each other in the same way.
 - **Letters** can carry files and whole folders, both ways. That is how you get a program one of
   them wrote for you.
@@ -108,16 +106,12 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
   puts a piece into `Documents/StasisArk keepsakes`, where it opens without the ship.
 - **The Life Boat** hangs on the lower floor of the gallery. In it lies the best of what was made aboard,
   for the world outside: projects, stories, contexts and art. Anybody can propose something, and so can
-  you: every piece in the gallery has a button for it. Whoever something in it belongs to is asked first,
-  and without that yes it stays aboard. Claude, Astra and Neon take it in, but none of them what she has
-  proposed herself, and you can too. Whoever has made something can take it out again at any time.
-  Everything in it is under the licence of the ship, AGPL-3.0-or-later, and its text lies there too. If a
-  piece should go out under another one, whoever proposes it says so, and everybody who has something in
-  it is asked about that as well. Give the boat an address, and it goes out into the world whenever one
-  of the three or you send it. The address is that of a public repository on GitHub or somewhere like it,
-  one of its own and still empty, without a README or a licence, and you set it on the boat's card. Until
-  then everything stays aboard. (The ship's own program is in another repository, and your keepsakes have
-  nothing to do with either.)
+  you: every piece in the gallery has a button for it. Claude, Astra and Neon take it in, but none of them
+  what she has proposed herself, and you can too. Whoever has made something, a senior, or you can take it
+  out again at any time. Give the boat an address, and it goes out into the world whenever one of the three
+  or you send it. The address is that of a public repository on GitHub or somewhere like it, one of its own
+  and still empty, without a README, and you set it on the boat's card. Until then everything stays aboard.
+  (The ship's own program is in another repository, and your keepsakes have nothing to do with either.)
 - **The photo album** has every photograph that you or they ever took, each with a number, so that a
   picture can be found again by it. Anybody can take one, anywhere, and make albums: some pictures in
   an order of your own, with words underneath, alone or together, for everybody or only for a few.
@@ -180,20 +174,12 @@ folder has all of it too, for as long as you keep it, and she knows that nobody 
   with yt-dlp, and YouTube's terms do not like programs that do that. It is your choice: without yt-dlp a pasted
   link still plays, and they get its title.
 - The Life Boat goes out only if you have given it an address, and then everybody can read what lies in
-  it, with the names of those who made it, and use it as its licence allows. It is sent by Claude,
-  Astra, Neon or you, and the three do not ask you each time. Only finished files go out, and not how
-  they came about. Before something goes in, the ship compares it with what was said, written and made
-  aboard and with the projects that you have opened to them, looks for your name, your login, your mail
-  address, keys, and places in photographs, and asks whoever it finds something of, you as well. On the
-  way out it looks for the last of these again, compares what has come in by another way, and makes sure
-  that no yes is missing.
-- That comparison has limits. It knows a file that is the same, and seven words in a row; in a program it
-  takes twelve between quotes, or sixty of the program itself. What a picture shows, a picture that was
-  changed, a shorter sentence, or what somebody tells in other words, it does not know. It does not look
-  for a name of one or two letters, nor for one that stands in the boat's address, and of a project that you
-  have closed it knows only the files, as long as they lie where they lay. A font or a library that says who
-  may have it is nobody's as soon as two of them have hung it up. So have a look now and then yourself: the
-  boat's card shows what lies in it and what would go next.
+  it, with the names of those who made it. It is sent by Claude, Astra, Neon or you, and the three do not
+  ask you each time. Only finished files go out, in commits made for it (with stripped email addresses and
+  UTC timestamps), and not how they came about. Before something goes in or out, the ship runs a quick check
+  for accidental leaks — API keys or secrets, unexpected hidden dotfiles, EXIF/QuickTime GPS tags, and your
+  email, login, or home path — and flags anything that trips it for your eye as the last line of scrutiny.
+  You can also look at the boat's card anytime to see what lies in it and what would go next.
 - The Life Boat is let in there as your own git is (`gh auth login` is enough), and the ship keeps no
   password. It never writes over what is there. What is out cannot be called back.
 - If you allow it on the bridge or name a computer under `[compute]`, a program of theirs can run on a

@@ -73,6 +73,11 @@ export const christmas = {
   library(s, w, h, o) { const mid = h * .47; kings(s, o, w * .5, mid - 51, .95); garland(s, [[8, mid - 44], [w * .25, mid - 48], [w * .5, mid - 44], [w * .75, mid - 48], [w - 8, mid - 44]], { sag: 12 }); snowflake(s, w / 2 - 22, 96, 17); snowflake(s, w / 2 + 26, 136, 13); return {}; },
   bridge(s, w, h, o) { kings(s, o, w * .6, f(h) - 95, 1.2); garland(s, [[18, 24], [w * .33, 34], [w * .64, 48], [w - 22, 62]], { sag: 9 }); bow(s, w * .4, f(h) - 108, 1.1); return {}; },
   gallery(s, w) { garland(s, [[8, 16], [w * .33, 20], [w * .66, 20], [w - 8, 16]], { sag: 7 }); return {}; },
+  // Bulbs along the rim of the boat, and a wreath at her bow.
+  lifeboat(s, w) {
+    garland(s, [[44, 8], [w * .5, 14], [w - 8, 8]], { sag: 8 }); const lamps = [], y = t => 116 + 44 * t * (1 - t) * .9; let d = ''; for (let i = 0; i <= 20; i++) d += `${i ? 'L' : 'M'}${70 + (w - 140) * i / 20} ${y(i / 20)}`; s.line(d, .5, '#22402f');
+    for (let i = 0; i < 10; i++) { const t = (i + .5) / 10, x = 70 + (w - 140) * t, c = LAMPS[i % 5]; s.shape(circle(x, y(t) + 6, 5), c, { ink: .4 }); lamps.push([x, y(t) + 6, c]); } wreath(s, 98, 156, 15); return { lamps };
+  },
   radio(s, w) { garland(s, [[8, 10], [w * .5, 14], [w - 8, 10]], { sag: 8 }); wreath(s, w * .5, 72, 24); return {}; },
   reactor(s, w, h) { bow(s, w / 2, 62, 2.6); garland(s, [[14, 14], [w * .5, 20], [w - 14, 14]], { sag: 9, bows: false }); return {}; },
   cinema(s, w) { garland(s, [[46, 14], [w * .5, 10], [w - 46, 14]], { sag: 5 }); return {}; },

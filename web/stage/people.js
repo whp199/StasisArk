@@ -8,7 +8,7 @@ import { FEET, G, Places, gesture, itemIn, looksOf, posture, roomy } from './pla
 import { level } from './bank.js';
 
 const SPEED = 185, tags = new Map(), tag = look => { const s = JSON.stringify(look); if (!tags.has(s)) tags.set(s, tags.size + 1); return tags.get(s); };
-const rnd = (a, b) => a + Math.random() * (b - a), STERN = new Set(['radio', 'gallery', 'reactor', 'library']);
+const rnd = (a, b) => a + Math.random() * (b - a), STERN = new Set(['radio', 'gallery', 'lifeboat', 'library', 'reactor']);
 
 // The paper she is drawn on, in her own units: wide enough for hair, wings, tails, costumes and whatever she made herself.
 function paper(L) {

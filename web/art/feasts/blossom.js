@@ -148,7 +148,7 @@ export const blossom = {
     s.shape(tail(x - 40, y, 58, -10, 4.5) + tail(x + 40, y, 58, 12, 4.5), RIBBONS[0], { ink: .55 }); s.shape(tail(x - 48, y, 44, -12, 4) + tail(x + 48, y, 46, 14, 4), RIBBONS[1], { ink: .55 }); hoop(s, x, y - 4, 48, 11, -.35, 3.49, 11, 11, 6, [0, 1, 5, 4, 1, 0]);
   },
   hull(s, P, o) {
-    // On the Ark's birthday her flags cross the sky or the keel: then the ribbons fly higher and the keel stays free.
+    // On the Ark's birthday her flags cross the sky or her belly: then the ribbons fly higher and the belly stays free.
     const w = P.width, lw = s.lineWidth, flags = (o.looks || []).includes('ark'), up = flags ? 100 : 0;
     // the tower has a maypole of its own, and the wind of the voyage takes its ribbons
     s.lineWidth = lw * .6; s.at(-20, -300, 1, 0, 1, () => {
@@ -157,7 +157,7 @@ export const blossom = {
     });
     // a wreath round the star
     hoop(s, w + 236, 142, 90, 90, 0, Math.PI * 2, 20, 21, 14, [0, 1, 5, 1, 4, 1, 0], 1);
-    // flowers along the keel, four between every two clamps, and petals in her wake
-    if (!flags) flowers(s, Array.from({ length: P.segments * 4 + 4 }, (_, i) => [-325 + i * 130, 1472, 22, [0, 1, 5, 1][i % 4]]), .9); s.shape(fallen([[-600, 350, .4, 58], [-600, 640, 2.2, 52], [-560, 900, 4, 56], [-690, 1010, 1, 50], [-570, 1060, 5.6, 54], [-600, 1330, 3, 56], [-600, 1430, 1.2, 50], [-650, 110, 2.7, 54], [-540, -70, .9, 56], [-600, -330, 4.4, 52]]), PINK, { ink: .9 }); cherry(s, [[-650, 540, 40, 1], [-640, 1200, 44, 2], [-620, -160, 42, 0]]); s.lineWidth = lw;
+    // flowers along her belly, four between every two clamps, and petals in her wake
+    if (!flags) flowers(s, Array.from({ length: P.segments * 4 }, (_, i) => [195 + i * 130, 1472, 22, [0, 1, 5, 1][i % 4]]), .9); s.shape(fallen([[-600, 350, .4, 58], [-600, 640, 2.2, 52], [-560, 900, 4, 56], [-690, 1010, 1, 50], [-570, 1060, 5.6, 54], [-600, 1330, 3, 56], [-600, 1430, 1.2, 50], [-650, 110, 2.7, 54], [-540, -70, .9, 56], [-600, -330, 4.4, 52]]), PINK, { ink: .9 }); cherry(s, [[-650, 540, 40, 1], [-640, 1200, 44, 2], [-620, -160, 42, 0]]); s.lineWidth = lw;
   },
 };

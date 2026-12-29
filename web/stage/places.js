@@ -4,7 +4,8 @@
 import { CAPTAINS, CAST } from '../art/cast.js';
 
 export const G = .56, FEET = 246;                           // world units per girl unit; how far her feet are below the middle of her head
-export const roomy = kind => (kind === 'gallery' ? .78 : 1);      // a hall for looking at things together: people are smaller in it, the pictures are not
+const HALLS = new Set(['gallery', 'lifeboat']);
+export const roomy = kind => (HALLS.has(kind) ? .78 : 1);      // a hall for looking at things together: people are smaller in it, the pictures are not
 // One look for each body she has. The Glimmer Twins have two. The captain's costume is kept with the things that were made for the captain.
 // A costume (art/costumes.js) waits at the door of the chapel, and a captain takes the cap off in there.
 export function looksOf(p) {

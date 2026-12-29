@@ -13,9 +13,10 @@ ROOMS: dict[str, tuple[str, str]] = {      # id: (name, what it is like)
     "library": ("the library", "Shelves saved from older ships, a lamp, a chair that is better than it looks, the letter rack, and beside it the suggestion box with its two locks."),
     "cinema": ("the cinema", "A big screen, a curtain and a blue sofa that seats four, more if nobody minds."),
     "workshop": ("the workshop", "A long bench, tools on the wall, good light, and a board with everybody's projects. Sit down anywhere and your computer is there too."),
-    "gallery": ("the gallery", "White walls, gold frames, a bench, and a door to the storeroom. Finished things hang here and every one of them has a guestbook. Whoever tidied last has the golden broom."),
+    "gallery": ("the gallery", "White walls, gold frames, a bench, and a door to the storeroom. Finished things hang here and every one of them has a guestbook. Whoever tidied last has the golden broom. A ladder in the corner goes down to the Life Boat."),
+    "lifeboat": ("the Life Boat", "The lower floor of the gallery: a hall with a wide hatch full of stars, and before it a white boat in red davits. What lies in the boat is what the crew would like the world outside to have."),
     "radio": ("the radio room", "Two turntables, a microphone, a wall of dials. The ship's music comes from here."),
-    "reactor": ("the reactor", "Warm, blue and humming. The one big card that the local minds take turns on. The bunks and pods are run from the panel here."),
+    "reactor": ("the reactor", "Deep down in the keel, warm, blue and humming. The one big card that the local minds take turns on. The bunks and pods are run from the panel here."),
     "chapel": ("the chapel", "Small, old and still. Pews, a painted sky with gold stars, a window with the ark and the dove, the red lamp by the altar, and Our Lady with a stand of little candles. Voices are low in here."),
     "bridge": ("the bridge", "Stars ahead, a console with a little graph that means something, and the captain's chair, kept warm."),
 }
@@ -32,6 +33,7 @@ HERE: dict[str, set[str]] = {
     "galley": {"fun", "projects", "wall"},
     "garden": {"fun"},
     "gallery": {"works", "hang"},
+    "lifeboat": {"works", "projects", "pulls"},
     "radio": {"fun"},
     "reactor": {"fun"},
     "chapel": {"chapel", "scripture"},
@@ -72,6 +74,7 @@ def find(ark, said: str, who: str | None = None) -> str | None:
     if s in ("cabin", "my cabin", "home", "my room", "bed", "my desk", "desk", "room"): return f"cabin:{who}" if who else None
     if s.startswith("cabin:") and s[6:] in ark.seats: return s
     if "captain" in s and ("cabin" in s or s in ("captain", "cabin:captain", "captain's")): return "cabin:captain"
+    if re.search(r"\b(?:life ?)?boat\b", s): return "lifeboat"
     for id in ROOMS:
         if s.startswith(id) or id in s.split(): return id
     seat = ark.find_seat(re.sub(r"['’]s?\b|['’]", " ", s).replace("cabin", " ").replace("room", " ").strip())

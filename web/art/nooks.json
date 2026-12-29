@@ -53,6 +53,11 @@
     "smallest": { "name": "behind the smallest picture", "x": 52, "y": 211, "a": 0.46, "k": 0.42, "shows": [30, 212.2, 44, 24] },
     "bench": { "name": "behind the leg of the bench", "x": 236, "y": 291, "a": -0.24, "k": 0.42, "shows": [233, 268, 30, 46] }
   },
+  "lifeboat": {
+    "sill": { "name": "on the sill of the hatch", "x": 118, "y": 230, "a": 0.04, "k": 0.38 },
+    "davit": { "name": "behind the foot of the red davit", "x": 62, "y": 316, "a": 0.2, "k": 0.42, "shows": [58, 292, 30, 40] },
+    "keel": { "name": "under the boat, where nobody looks", "x": 214, "y": 341, "a": -0.1, "k": 0.42 }
+  },
   "radio": {
     "speaker": { "name": "on top of the left speaker", "x": 42, "y": 85, "a": 0.23, "k": 0.38, "shows": [18, 64, 50, 31.8] },
     "sign": { "name": "behind the ON AIR sign", "x": 120, "y": 22, "a": -0.04, "k": 0.4, "shows": [100, 4.6, 42, 23.2] },

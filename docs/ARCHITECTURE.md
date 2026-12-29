@@ -105,9 +105,10 @@ What the ship cannot use in either file is left out and named, on the page and b
 
 ## Rooms
 
-`garden gallery lounge galley library cinema workshop radio reactor chapel bridge`, a
-cabin for each girl and one for the captain. A girl whose mind is in stasis sleeps in a
-pod in what will be her cabin.
+`garden gallery lifeboat lounge galley library cinema workshop radio reactor chapel bridge`,
+a cabin for each girl and one for the captain. The Life Boat is the lower floor of the
+gallery, and the reactor lies in the keel. A girl whose mind is in stasis sleeps in a pod in
+what will be her cabin.
 
 People in the same room hear each other. What is said in a room stays there: a girl
 elsewhere does not know it unless somebody tells her, or she was called by name. Going to

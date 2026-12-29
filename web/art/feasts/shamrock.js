@@ -1,9 +1,10 @@
 // Saint Patrick's Day. Everything that can be green is green, the painter is not finished yet, and
 // whoever stood still too long is wearing a hat. The rainbow gets up in the garden, climbs over the
-// radio tower and comes down in the reactor room, where the pot stands.
+// radio tower and comes down in the Life Boat, where the pot stands.
 
 import { INK, WHITE, box, circle, dice, mix } from '../sketch.js';
 import { FLOOR, prop } from '../parts.js';
+import { side } from '../lifeboat.js';
 import { bow } from './christmas.js';
 import { banner, dot, fluff, leaf, oval, spots } from './easter.js';
 import { crowns, glass } from './hearts.js';
@@ -30,7 +31,7 @@ export function rainbow(s, line, wide, { clear = '', pale = 0, ink = .8 } = {}) 
   const side = line.map(([x, y], i) => { const [a, b] = line[Math.max(0, i - 1)], [c, d] = line[Math.min(line.length - 1, i + 1)], l = Math.hypot(c - a, d - b) || 1, q = typeof wide === 'function' ? wide(i / (line.length - 1)) : wide; return [x, y, (b - d) / l * q, (c - a) / l * q]; }), edge = q => side.map(([x, y, u, v]) => `${n1(x + u * q)} ${n1(y + v * q)}`);
   COLOURS.forEach((c, i) => s.flat(`M${[...edge(i / 6 - .5), ...edge((i + 1) / 6 - .5).reverse()].join('L')}Z`, mix(c, '#ffffff', pale) + clear)); if (ink) s.line(`M${edge(-.5).join('L')}M${edge(.5).join('L')}`, ink);
 }
-// Its way in the ship's own units: from the meadow, left of the lemon tree, to the pot. The garden begins at 110, -324, the reactor room at -400, 358.
+// Its way in the ship's own units: from the meadow, left of the lemon tree, to the pot. The garden begins at 110, -324, the hall of the Life Boat at -400, 358.
 const way = w => { const x = 110 + w / 2 - 66; return [...curve(24, [x, 14], [x - 50, -390], [x - 300, -560], [480, -560]), ...curve(24, [480, -560], [180, -560], [-165, -300], [-165, 640]).slice(1)]; };
 
 // ---- things ---------------------------------------------------------------------------------------------
@@ -117,10 +118,11 @@ export const shamrock = {
     s.line(`M${w / 2 + 172} ${h - 25}Q${w / 2 + 173} ${h - 14} ${w / 2 + 169} ${h - 6}`, .5, DEEP); s.shape(clover(w / 2 + 172, h - 26, 11, .45, 4), PAINT, { ink: .42 });
     return { lamps };
   },
-  // Straight through two ceilings.
-  reactor(s, w, h) {
-    const F = f(h), line = way(2048).slice(24).map(([x, y]) => [x + 400, y - 358]).filter(([, y]) => y > -60 && y < F - 60); rainbow(s, [...line, [235, F - 20]], t => 96 - 44 * t * t * t, { clear: 'cc', ink: .5 }); hat(s, w / 2, 32, .62, -.1); pot(s, 235, F + 38, .92);
+  // Straight through two ceilings, and no better place for a pot of gold than a boat.
+  lifeboat(s, w) {
+    const line = way(2048).slice(24).map(([x, y]) => [x + 400, y - 358]).filter(([, y]) => y > -60 && y < 80); rainbow(s, [...line, [232, 112]], t => 96 - 40 * t * t, { clear: 'cc', ink: .5 }); pot(s, 230, 142, .74); side(s, w / 2);
   },
+  reactor(s, w) { hat(s, w / 2, 32, .62, -.1); },
   bridge(s, w, h) { s.flat(circle(w * .74, 116, 31), PAINT); hat(s, w * .4, f(h) - 102, 1.450, .07); },
   library(s, w, h) { s.flat(circle(w / 2 + 21, 137.600, 22.800), PAINT); hat(s, 312, f(h) - 51, .74, .1); },
   radio(s, w, h) {

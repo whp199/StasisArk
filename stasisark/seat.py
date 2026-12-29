@@ -32,7 +32,7 @@ FACES = {m: m for m in words.MOODS} | {w: mood for mood, said in {          # wh
     "tease": "wink winks teasing playful mischievous sly", "grin": "grins grinning amused chuckle chuckles", "worry": "worried nervous anxious concerned", "sad": "sigh sighs wistful sorry", "cross": "angry annoyed pout pouts grumpy",
     "shy": "blush blushes blushing embarrassed bashful sheepish", "focus": "focused serious determined"}.items() for w in said.split()}
 ACT = re.compile(r"^\s*\*([^*\n]{2,140})\*\s*")
-STEPS = re.compile(r"\b(?:walk|go|goe|head|run|stroll|wander|slip|return|sneak|trot|skip|shuffle|pad|climb|drift|hurrie|hurry|marche|march|tiptoe|retreat|set|leave)s?\b[^.,;*]{0,24}?\b(?:to|into|for|towards?|(?:up|down|over|back) to)\s+(?:(?:the|her|their|my|our|your)\s+)?(?:own\s+)?((?:[\w-]+['’]s\s+)?(?:%s))\b(?!\s+(?:door|window|wall))" % "|".join((*places.ROOMS, "cabin", "room")), re.I)
+STEPS = re.compile(r"\b(?:walk|go|goe|head|run|stroll|wander|slip|return|sneak|trot|skip|shuffle|pad|climb|drift|hurrie|hurry|marche|march|tiptoe|retreat|set|leave)s?\b[^.,;*]{0,24}?\b(?:to|into|for|towards?|(?:up|down|over|back) to)\s+(?:(?:the|her|their|my|our|your)\s+)?(?:own\s+)?((?:[\w-]+['’]s\s+)?(?:%s))\b(?!\s+(?:door|window|wall))" % "|".join((*places.ROOMS, "life boat", "cabin", "room")), re.I)
 UNSEEN = ("say", "react", "suggestion_box")          # on no screen that is turned to somebody: the first two are heard anyway, and whoever is seen at the box has as good as signed
 DOING = {"computer": ("typing", "at her computer"), "web": ("browsing", "browsing"), "works": ("looking", "in the gallery"), "projects": ("typing", "on a project")}
 

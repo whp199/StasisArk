@@ -129,8 +129,8 @@ export const ark = {
     const w = P.width, G = P.by.garden, C = P.by.chapel, L = '#cdbfa8', mx = G.x + G.w / 2, mast = [-338, -394], head = [mx, -486], port = [C.x - 46, C.y + C.h * .43 + 4], star_ = [C.x + C.w + 46, C.y + C.h * .43 + 4];
     s.pen([[-462, 96], [-572, 128]], 1.3, .9, '#c9822f'); s.pen([[w + 622, 640], [w + 672, 584]], 1.3, .9, '#c9822f'); hoist(s, mast, [-560, -270], [-570, 126], 'YPPAH', 2.25, L); hoist(s, star_, [w + 560, -150], [w + 672, 584], 'THANK YOU', 2.25, L);
     if (free(o, ...RIBS, 'newyear', 'kings', 'easter', 'meteors', 'martin', 'stars', 'halloween')) hat(s, w + 238, 98, 1.7, .12, RED, WHITE);
-    // something else sits on the dome today, so she wears the rest under her keel
-    if (!free(o, ...DOME)) { hoist(s, [-590, 1352], [1100, 1610], [w + 400, 1262], 'HAPPY BIRTHDAY DEAR ARK', 2.25, L); return {}; }
+    // something else sits on the dome today, so she wears the rest from her keel to her nose
+    if (!free(o, ...DOME)) { hoist(s, [30, 1462], [1200, 1610], [w + 400, 1262], 'HAPPY BIRTHDAY DEAR ARK', 2.25, L); return {}; }
     // her own colours at the top
     s.pen([[mx, -300], [mx, -628]], 1.4, 1, '#d9d3c4'); s.shape(circle(mx, -634, 9), GOLD, { ink: .8 });
     const d = `M${mx + 4} -618C${mx + 50} -640 ${mx + 88} -596 ${mx + 176} -620L${mx + 172} -516C${mx + 92} -492 ${mx + 52} -536 ${mx + 4} -514Z`; s.shape(d, NAVY, { ink: 0 }); s.clip(d, () => { s.shape(`M${mx} -640L${mx + 36} -640L${mx + 36} -480L${mx} -480Z`, RED, { ink: .4 }); s.mark(`M${mx + 40} -528C${mx + 70} -548 ${mx + 100} -506 ${mx + 180} -532`, CREAM, 3); s.shape(star(mx + 104, -572, 32, .46), GOLD, { ink: .7 }); }); s.shape(d, null, { ink: 1.1, cover: false });

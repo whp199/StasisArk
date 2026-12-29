@@ -111,7 +111,8 @@ export const fireworks = {
   radio(s, w, h, o) { pennants(s, [[6, 5], [w * .5, 9], [w - 6, 5]], flag(o), { w: 19, h: 20, gap: 6, sag: 6, ink: .6 }); return {}; },
   // First prize for the ship herself, and pennants from rib to rib along her belly.
   hull(s, P, o) {
-    const c = outside(flag(o)), w = P.width, x = w + 236, y = 142, step = w / P.segments, at = [[-404, 1486], ...Array.from({ length: P.segments + 1 }, (_, i) => [i * step, 1494]), [w + 176, 1486]]; pennants(s, at, c, { w: 58, h: 74, gap: 15, sag: 17, ink: 1.1 });
+    const c = outside(flag(o)), w = P.width, x = w + 236, y = 142, step = w / P.segments, at = [[190, 1530], ...Array.from({ length: P.segments }, (_, i) => [(i + 1) * step, 1494]), [w + 176, 1486]];          // from her keel to her nose
+    pennants(s, at, c, { w: 58, h: 74, gap: 15, sag: 17, ink: 1.1 });
     for (const q of [-1, 1]) s.shape(`M${x + q * 8} ${y + 40}L${x + q * 74} ${y + 176}L${x + q * 40} ${y + 164}L${x + q * 18} ${y + 192}L${x - q * 22} ${y + 60}Z`, c[q < 0 ? 0 : 2], { ink: 1.1 });
     fan(s, x, y, 104, c, { to: 6.283, n: 20, ink: 1.2 }); s.shape(star(x, y, 50, .46), GOLD, { ink: 1.1 }); return {};
   },

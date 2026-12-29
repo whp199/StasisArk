@@ -447,7 +447,7 @@ async def test_feet_follow_words(tmp_path, monkeypatch):
     async with ship(tmp_path, monkeypatch, {}) as ark:
         await awake(ark, "claude"); c = ark.seats["claude"]
         for act, room in (("goes back to the cabin and hangs up the coat", "cabin:claude"), ("goes to the window", None), ("looks to the garden", None), ("heads for the galley, humming", "galley"), ("tiptoes into Gemma's cabin", "cabin:gemma"),
-                          ("walks to the cinema door", None), ("sets the mug down for the captain", None), ("strolls over to the garden", "garden"), ("waves to the library", None), ("hurries up to the bridge", "bridge")): assert c.headed(act) == room, act
+                          ("walks to the cinema door", None), ("sets the mug down for the captain", None), ("strolls over to the garden", "garden"), ("waves to the library", None), ("hurries up to the bridge", "bridge"), ("climbs down to the Life Boat", "lifeboat"), ("goes to the lifeboat with a lamp", "lifeboat")): assert c.headed(act) == room, act
         assert c.headed("goes to the lounge") is None, "she is there already"
         r = await ark.tools.call(c, "act", {"what": "walks to the garden"}); assert c.room == "garden" and "You are in the garden now" in r.text
         r = await ark.tools.call(c, "act", {"what": "wakes the desk computer and sharpens a pencil"}); assert "gesture" in r.text

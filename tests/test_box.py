@@ -368,6 +368,8 @@ async def test_a_full_disk_costs_nothing(gemma):
 async def test_carrying_out_and_in(gemma, tmp_path):
     await gemma.run("mkdir -p site/img site/.git; echo page > site/index.html; echo pic > 'site/img/a b.png'; echo x > site/.git/config; echo y > site/.env; ln -s ../../../../etc/passwd site/who; ln -s /etc site/etc; mkfifo site/pipe; touch $'site/new\\nline'")
     assert await gemma.take_out("site", tmp_path / "out") == ["index.html", "who", "img/a b.png"]
+    await gemma.run("mkdir -p site/venv; echo z > site/venv/a.py"); stayed = []; assert await gemma.take_out("site", tmp_path / "again", skip=("venv",), stayed=stayed) == ["index.html", "who", "img/a b.png"]
+    assert stayed == [".env", ".git/", "etc/", "new\nline", "venv/", "pipe"], "what stays is named, so that nobody has to find out later"
     assert (tmp_path / "out/img/a b.png").read_text() == "pic\n" and "gemma" in (tmp_path / "out/who").read_text() and not (tmp_path / "out/who").is_symlink()
     assert await gemma.take_out("~/site/index.html", tmp_path / "one") == ["index.html"]
     with pytest.raises(FileNotFoundError): await gemma.take_out("nowhere", tmp_path / "two")
@@ -563,3 +565,32 @@ async def test_her_tools_reach_the_internet(gemma):
             "git": "git ls-remote https://github.com/git/git HEAD | grep -c HEAD && echo Example Domain", "uv": "uv venv -q v && uv pip install -q -p v six && v/bin/python -c 'import six; print(\"Example Domain\")'", "npm": "npm view is-odd name && echo Example Domain"}
     ways = {k: v for k, v in ways.items() if shutil.which({"python": "python3"}.get(k, k))}
     for (name, _), r in zip(ways.items(), await asyncio.gather(*(gemma.run(c, timeout=50) for c in ways.values()))): assert r.code == 0 and "Example Domain" in r.out, (name, r)
+
+
+async def test_computer_ml_env_home_mb_and_gpu_walls(tmp_path):
+    """Nursery/ephemeral computers support custom home_mb, read-only ml_env at /opt/gpu-env, and optional GPU walls."""
+    fake_env = tmp_path / "ml_env"
+    (fake_env / "bin").mkdir(parents=True)
+    (fake_env / "bin/ml_probe").write_text("#!/bin/sh\necho ML_ENV_OK\n")
+    (fake_env / "bin/ml_probe").chmod(0o755)
+    c = Computer("cradle", None, shared=None, run=tmp_path / "run", egress=None, home_mb=1024, ml_env=fake_env, gpu=True, shm_mb=512)
+    fds = []
+    try:
+        walls = c._walls(fds)
+    finally:
+        for fd in fds: os.close(fd)
+    assert "--ro-bind" in walls and "/opt/gpu-env" in walls
+    hi = walls.index("/home/cradle")
+    assert walls[hi - 3:hi + 1] == ["--size", str(1024 << 20), "--tmpfs", "/home/cradle"]
+    si = walls.index("/dev/shm")
+    assert walls[si - 3:si + 1] == ["--size", str(512 << 20), "--tmpfs", "/dev/shm"]
+    env = c._env()
+    assert env["VIRTUAL_ENV"] == "/opt/gpu-env" and env["PATH"].startswith("/opt/gpu-env/bin:")
+
+    # Run inside a real bubblewrap container (CPU mode) to confirm /opt/gpu-env is read-only & executable
+    c_run = Computer("cradle", None, shared=None, run=tmp_path / "run2", egress=None, home_mb=512, ml_env=fake_env, gpu=False)
+    try:
+        r = await c_run.run("ml_probe && echo $VIRTUAL_ENV && (touch /opt/gpu-env/nope 2>/dev/null && echo WRITABLE || echo READONLY)")
+        assert r.code == 0 and "ML_ENV_OK" in r.out and "/opt/gpu-env" in r.out and "READONLY" in r.out, r.out
+    finally:
+        await c_run.down()

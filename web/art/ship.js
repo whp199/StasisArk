@@ -1,7 +1,8 @@
 // The hull, and where every room sits in it. Cabins fill three decks, and what everybody
 // shares lies between them and in the stern: the gallery with the Life Boat on its lower
-// floor, the library, and in the keel under it the reactor. The Ark grows a segment when
-// somebody needs a bed, and there is always at least one pod free.
+// floor, the library, and in the keel under it the reactor. At the front of the lowest deck,
+// in what was once the spare chamber, is the nursery. The Ark grows a segment when somebody
+// needs a bed.
 
 import { WHITE, box, circle, star, twinkle, dice, mix, write } from './sketch.js';
 import { SEG } from './parts.js';
@@ -16,7 +17,7 @@ export function plan(seats) {
   const n = Math.max(5, Math.ceil((seats.length + 2) / 3)), w = n * SEG, rooms = [];
   const beds = [...seats.slice(0, n - 1), 'captain', ...seats.slice(n - 1)];
   const put = (id, kind, x, y, rw, rh, extra) => rooms.push({ id, kind, x: x + GAP, y: y + GAP, w: rw - GAP * 2, h: rh - GAP * 2, ...extra });
-  for (let i = 0; i < n * 3; i++) { const [y, h] = DECKS[[0, 2, 3][Math.floor(i / n)]]; put(beds[i] ? `cabin:${beds[i]}` : `pod:${i}`, 'cabin', (i % n) * SEG, y, SEG, h, { owner: beds[i] || null, seed: i + 1 }); }
+  for (let i = 0; i < n * 3; i++) { const [y, h] = DECKS[[0, 2, 3][Math.floor(i / n)]], x = (i % n) * SEG; if (i === n * 3 - 1) put('nursery', 'nursery', x, y, SEG, h); else put(beds[i] ? `cabin:${beds[i]}` : `pod:${i}`, 'cabin', x, y, SEG, h, { owner: beds[i] || null, seed: i + 1 }); }
   const [y, h] = DECKS[1], work = SEG * (n - 4);
   put('lounge', 'lounge', 0, y, SEG * 2, h); put('galley', 'galley', SEG * 2, y, SEG, h); put('workshop', 'workshop', SEG * 3, y, work, h); put('cinema', 'cinema', SEG * 3 + work, y, SEG, h);
   put('radio', 'radio', -STERN, -TOWER, STERN, TOWER); put('gallery', 'gallery', -STERN, 0, STERN, 350); put('lifeboat', 'lifeboat', -STERN, 350, STERN, 400); put('library', 'library', -STERN, 750, STERN, 700); put('reactor', 'reactor', -STERN, DEPTH, STERN, KEEL);

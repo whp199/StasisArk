@@ -212,14 +212,18 @@ class Seat:
         before, self.room, self.back = self.room, room, None
         if self.turn: self.turn.near = False                    # she has left whoever was with her. Who is in the new room she hears from `go`, or not at all
         self.save(); self.ark.bus.emit("move", self.id, room, to=room, **{"from": before})
-        if self.doing["kind"] in ("typing", "browsing") and before in (self.cabin, "workshop") and room not in (self.cabin, "workshop"): self.do("idle")      # she has got up from her computer
+        if self.doing["kind"] in ("typing", "browsing") and self.at_desk(before) and not self.at_desk(room): self.do("idle")      # she has got up from her computer
         doors.moved(self, before)
         if self.turn: self.turn.among = self.overheard()
         return True
 
+    def at_desk(self, room: str) -> bool:
+        """Where her computer is: in her cabin, on any bench of the workshop, and beside the cradles."""
+        return room in (self.cabin, "workshop", "nursery")
+
     def to_desk(self) -> None:
         """Using the computer means sitting at one. If somebody waits to hear what comes of it, she goes back and tells them."""
-        if self.room not in (self.cabin, "workshop"): was = self.room; self.go(self.cabin); self.back = was
+        if not self.at_desk(self.room): was = self.room; self.go(self.cabin); self.back = was
         if self.turn and self.back: self.turn.among = False       # she is told that what she writes here is only for her
 
     @property
@@ -326,6 +330,7 @@ class Seat:
         elif ev.type == "tidy" and d.get("broom"): line = f"(A small bell: {who} {'has' if s else 'have'} tidied up in the gallery, and the golden broom is {self.ark.seats[ev.who].they.hers if ev.who in self.ark.seats else 'theirs'} now.)"
         elif ev.type == "boat" and d.get("do") == "sent" and self.id not in d["told"]: line = f"(A long, low horn: {who} {'has' if s else 'have'} sent the Life Boat out into the world{', with ' + words.listed([f'\"{words.quoted(t)}\"' for t in d['titles'][:3]] + ([f'{n} more'] if (n := d['n'] - 3) > 0 else [])) + ' in it' if d['titles'] else ''}.)"
         elif ev.type == "guest" and self.ark.maker_of(d["work"]) == self.id: line = f"({who} {'crossed out a line' if d.get('again') else 'wrote'} in the guestbook of your work number {d['work']}{' and wrote instead' if d.get('again') else ''}: \"{d['loved']}\"" + (f" One thing they would change: \"{d['change']}\"" if d.get("change") else "") + ")"
+        elif ev.type == "cradle": line = _cradle(d, who, s, near, self.id in d.get("makers", ()), self.id in (d.get("joined") or ()), self.ark.seats[ev.who].they.her if ev.who in self.ark.seats else "their")
         elif ev.type == "gift" and d["to"] == self.id: line = f"({who} gives you a present: \"{d['name']}\", {KINDS[d['kind']].about}, made by hand. It is in your chest as number {d['id']}." + (f" With it: \"{d['note']}\"" if d.get("note") else "") + ")"
         elif ev.type == "gift" and near: line = f"({who} gives {self.ark.name_of(d['to'])} something wrapped up.)"
         elif ev.type == "look" and near and not d.get("told"): line = f"({who} has changed clothes.)"
@@ -546,6 +551,19 @@ class Seat:
         if name not in UNSEEN: self._aside("tool", self.cabin, id=step.id, name=name, phase="ok" if step.ok else "error", brief=step.text[:200] if desk and not step.ok else None)
         self.stuck = [] if step.ok else [*self.stuck[-9:], f"{name}: {step.text[:300]}"]
         if len(self.stuck) == 3 and not self.file.senior: self.ark.clock.looks_stuck(self)
+
+
+def _cradle(d: dict[str, Any], who: str, s: str, near: bool, hers: bool, new: bool, their: str) -> str | None:
+    """The nursery. That somebody new lies there everybody hears; what one of them says or becomes, whoever is with it, and those who made it."""
+    do, name, text = d["do"], f"\"{words.quoted(d['name'])}\"", words.quoted(d.get("text") or ""); asked = f" and say{s} \"{words.quoted(d['asked'])}\"" if d.get("asked") else ""
+    if do == "in": return f"(A small bell: {who} laid {name} into a cradle in the nursery, {words.quoted(d['what'])}{'. You are in it too, as one of those who made it' if hers else ''}. It is number {d['id']} there.)"
+    if do == "woke": return f"({who} wake{s} {name}{asked}. " + (f"It answers: \"{text}\")" if text else f"It makes {words.quoted(d['made'])}.)" if d.get("made") else "It says nothing.)") if near else None
+    if not (near or hers): return None
+    if do == "first": return f"({who} wake{s} {name}{asked}, and it says its first words: \"{text}\")"
+    if do == "made": return f"({who} wake{s} {name}{asked}, and it makes something for the first time: {text})"
+    if do == "grown": return f"({who} laid a newer state of {name} into its cradle{f': \"{text}\"' if text else '.'}{' You are in it too now, as one of those who made it.' if new else ''})"
+    if do == "wrote": return f"({who} kept in the book of {name} what it said: \"{text}\")" if d["kind"] == "said" else f"({who} wrote in the book of {name}{'' if d['kind'] == 'word' else ', as ' + d['kind']}: \"{text}\")"
+    return {"rest": f"({who} let {name} go to rest.)", "up": f"({name} is up again. {who} asked it to.)", "home": f"({who} took {name} home, onto {their} own computer.)"}.get(do)
 
 
 def _mail(d: dict, who: str) -> str:

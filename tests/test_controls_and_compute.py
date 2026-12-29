@@ -524,3 +524,87 @@ elif cmd == "stop":
         await task
 
 
+def test_nursery_and_colab_download_config(tmp_path):
+    paths = Paths(tmp_path / "data", tmp_path / "config").make()
+    (paths.config / "ark.toml").write_text('[nursery]\nenv = "~/venvs/nursery"\n')
+    cfg = Config(paths)
+    assert cfg["nursery_gpu"] == "auto" and cfg["nursery_state_mb"] == 2048 and cfg["nursery_memory_gb"] == 16
+    assert cfg["nursery_cpu_pct"] == 800 and cfg["nursery_home_mb"] == 2048 and cfg["nursery_wake_seconds"] == 300
+    assert cfg["nursery_made_mb"] == 64 and cfg["colab_download_mb"] == 1024
+    assert cfg["nursery"] == {"env": "~/venvs/nursery"} and not cfg.problems
+
+    good = {"nursery_gpu": "off", "nursery_state_mb": 4096, "nursery_memory_gb": 32, "nursery_cpu_pct": 1200,
+            "nursery_home_mb": 4096, "nursery_wake_seconds": 600, "nursery_made_mb": 128, "colab_download_mb": 2048}
+    assert fit(good) == good
+    bad = {"nursery_gpu": "always", "nursery_state_mb": 10, "nursery_memory_gb": 0, "nursery_wake_seconds": 5, "colab_download_mb": 10}
+    assert fit(bad) == {}
+
+
+async def test_reactor_compute_shift_accepts_captain(gpu_ship):
+    ship_ = gpu_ship
+    ship_.reactor.open()
+    async with ship_.reactor.compute_shift("captain", "nursery: Pip"):
+        assert ship_.reactor.holder == "captain"
+        assert "GPU compute (nursery: Pip)" in ship_.reactor.status["why"]
+    assert ship_.reactor.holder is None
+
+
+async def test_gpu_run_cradle_bridge_local_and_colab(gpu_ship, tmp_path, monkeypatch):
+    import shutil, sys, tarfile
+    ship_ = gpu_ship
+    dipsy = ship_.seats["dipsy"]
+    cradle_dir = ship_.paths.nursery / "1/1"
+    cradle_dir.mkdir(parents=True)
+    (cradle_dir / "weights.txt").write_text("w=42")
+    ship_.nursery = SimpleNamespace(
+        top=ship_.paths.nursery,
+        _one=lambda id: {"id": 1, "name": "Pip", "state": 1} if id == 1 else (_ for _ in ()).throw(ValueError("no cradle")),
+        states=lambda id: [1] if id == 1 else [],
+    )
+
+    # 1. Local GPU bwrap mounts cradle read-only at /cradle
+    if shutil.which("bwrap"):
+        out = await ship_.compute._exec_local_bwrap(
+            dipsy,
+            "cat /cradle/weights.txt && (touch /cradle/x 2>/dev/null && echo WRITABLE || echo READONLY)",
+            timeout=20, env_path="", devs=compute._nvidia_devices(), proc_holder=[None], was_interrupted=lambda: False,
+            cradle_dir=cradle_dir,
+        )
+        assert "w=42" in out and "READONLY" in out, out
+
+    # 2. Colab syncs cradle out and pulls results into a fresh ~/from-the-nursery/pip-run folder with colab_download_mb cap
+    pack_seen = []
+    out_tar_src = tmp_path / "cradle_out.tar.gz"
+    res = tmp_path / "trained.txt"; res.write_text("epoch=2")
+    with tarfile.open(out_tar_src, "w:gz") as tf:
+        tf.add(res, arcname="trained.txt")
+
+    fake_colab = tmp_path / "fake_colab_cradle.py"
+    pack_log = tmp_path / "pack_script.txt"
+    fake_colab.write_text(f"""#!{sys.executable}
+import shutil, sys
+args = sys.argv[1:]
+i = 0
+while i < len(args) and args[i].startswith("--"): i += 2
+cmd = args[i] if i < len(args) else ""
+if cmd == "exec":
+    body = open(args[-1]).read()
+    if "_ark_out.tar.gz" in body: open({str(pack_log)!r}, "w").write(body)
+    print("COLAB_CRADLE_OK")
+elif cmd == "download":
+    shutil.copyfile({str(out_tar_src)!r}, args[-1])
+else:
+    print("OK")
+""")
+    fake_colab.chmod(0o755)
+    monkeypatch.setattr(compute, "_find_colab", lambda: str(fake_colab))
+    ship_.config.values["colab_compute"] = "auto"
+    ship_.config.values["colab_download_mb"] = 1536
+
+    out = await ship_.compute.run(dipsy, "python3 train.py", where="colab", cradle=1)
+    assert "COLAB_CRADLE_OK" in out and "Outputs saved to ~/from-the-nursery/pip-run" in out, out
+    assert (dipsy.home / "from-the-nursery/pip-run/trained.txt").read_text() == "epoch=2"
+    assert not (cradle_dir / "trained.txt").exists(), "read-only cradle on disk is never modified"
+    assert str(1536 << 20) in pack_log.read_text()
+
+

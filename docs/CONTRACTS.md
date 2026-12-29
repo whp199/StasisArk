@@ -49,7 +49,7 @@ same list, so an allowed host cannot be used as a disguise, and a line that goes
 `boxd.py` runs inside the box with `python3 -I`; standard library only.
 
 ```python
-@dataclass Ran:  code: int | None; out: str; seconds: float; timed_out: bool; cwd: str
+@dataclass Ran:  code: int | None; out: str; seconds: float; timed_out: bool; cwd: str; note: str      # note: what the ship itself has written under `out`
 @dataclass Job:  id: int; name: str; command: str; started: float; running: bool; code: int | None
 class ComputerError(OSError)                         # a plain sentence; an OSError so that code that deals with files deals with it too (it lives in browser.py)
 
@@ -67,7 +67,7 @@ class Computer:                                      # person: her name, for git
     async def read(self, path: str, limit: int = 8 << 20) -> bytes      # at most the first `limit` bytes; FileNotFoundError, IsADirectoryError as usual
     async def write(self, path: str, data: bytes, *, append: bool = False) -> None
     async def ls(self, path: str = "~") -> list[Entry]
-    async def take_out(self, path: str, dest: Path, *, limit: int = 64 << 20, skip=(), whole: bool = True) -> list[str]   # copy a file or what is in a folder into dest; returns relative names
+    async def take_out(self, path: str, dest: Path, *, limit: int = 64 << 20, skip=(), whole: bool = True, stayed: list | None = None) -> list[str]   # copy a file or what is in a folder into dest; returns relative names
     async def bring_in(self, src: Path, path: str) -> None
     async def screen(self) -> bytes                  # JPEG of her whole display (browser or any program with a window)
     def path(self, path: str) -> str                 # the same place as a whole path inside her box
@@ -79,7 +79,7 @@ async def self_check() -> list[tuple[str, bool, str]]                    # for t
 - Every method that needs the computer switches it on first. If it goes off in the middle, `run` returns with a sentence in `out` and `code=None`;
   the others raise `ComputerError`. When a command failed because the door refused something, or because the memory was full, the last line of
   `out` says so. A command of more than 100 KB is not run; `run` answers with a sentence that says to put it in a file.
-- `take_out` leaves hidden things and links to folders at home; a link to a file becomes that file. Too much raises `ComputerError`, and so does her whole home when `whole` is false (the gallery and letters: her diary lies in it).
+- `take_out` leaves hidden things and links to folders at home; a link to a file becomes that file. Too much raises `ComputerError`, and so does her whole home when `whole` is false (the gallery and letters: her diary lies in it). Into `stayed` go the names of what did not come along, a hundred at most.
 
 - `run` is `bash -c` with stdout and stderr together, `TERM=dumb`, `CI=1`, no colours; `cd` sticks between calls; output over
   60 KB keeps its first and last part with a line saying what was cut; the whole process group dies on timeout.
@@ -290,7 +290,7 @@ class Given:                                                                  # 
 Every refusal is a `harbour.NotNow` with a sentence. A file that the captain has simply laid there exactly as it would come in is in nobody's way: git's index hears of it, the file is not touched, and `undo` leaves it lying there (`Taken.same`: how it stood in the index before). It is in the way as ever if anything of it is staged, if a file or a folder of its name comes or goes as well (on some disks `README` and `readme` are one file), if a `.gitattributes` that counts for it changes, or if git does not look at the whole folder. The way back needs the same branch in the same folder. If git was told that only since then, the undo is left to the captain. Whoever is concerned hears of everything in her news; the captain sees it on the board. A request
 that waits follows its branch: a push is in it at once, and a deleted branch withdraws it. A push that the ship has missed, because she went off or the request was settled just then, is in it as soon as she starts or it is opened again. Whoever has no right to the project any more sees nothing of it, not even in her own request.
 
-`egress.Aboard(make)` is a web application that only the proxy can call, by a pair of sockets. `ABOARD` names the two places. For `git.ark` alone a `POST` goes through, and its body
+`egress.Aboard(make)` is a web application that only the proxy can call, by a pair of sockets. `ABOARD` names the places. For `git.ark` alone a `POST` goes through, and its body
 is read to the end that its head names and sent on in our own words, so that a second request hidden behind it, with somebody else's name on it, goes nowhere.
 
 ## lifeboat.py
@@ -315,6 +315,25 @@ class LifeBoat:                                                               # 
 A number in the gallery is given only once (`works:last`), also after the ship has gone back to an earlier day, because it may stand on a card in the boat. A piece of 64 MB is the most that the ship carries over by itself, 200 MB the most that comes in with one request, and 50 MB the most for a single file.
 
 `harbour.py` has the hands for it. In a box without a network, like everything else in there: `cargo` (file by file, size/kind, card/README text, secret/GPS/captain-machine hints), `pieces` (what lies there, with its cards, raster cover, and `been`), `write` (commits via `git fast-import`). And with a network: `outside` (where `main` stands at that address) and `send`. `_abroad` starts git from nothing, with the captain's `credential.*` and `http.*` (filtering out URL-scoped `followRedirects` and `interactive` overrides) and none of their other settings.
+
+## nursery.py
+
+```python
+class Nursery:                                                                # ark.nursery
+    awake: dict | None;  def awake_ids(self) -> set[int]                      # active wakes; GPU wakes serialize cleanly while lightweight CPU wakes may overlap (up to 3)
+    async def lay_in(self, who, path, name, what, learnt_from="", wakes_with="", wish="", makers=(), child_of=(), cradle=None, changed="") -> dict   # a copy out of her computer, or for "captain" off their own disk; with `cradle` a newer state, by one of its makers. `stayed` (capped at 100): what did not come along. `runs`: the programs in it, if nobody has said which one wakes it. `up`: it was at rest until now. `anew`: another line wakes it than before
+    async def wake(self, who, id, asked="", seconds=30, state=None, gpu="auto") -> Woke   # n (which waking), said, more, made {name: bytes}, left, picture, code, late, trouble (stderr), first, stumbled, on_gpu; 2-tier local GPU coordination (VRAM fast-path when headroom allows, `reactor.compute_shift` fallback)
+    def tend(self, who, id, kind, text, how="", n=None) -> dict               # measured (how encouraged), noticed, guessed, word, or said: what it told `who` last. With `n` only if that was the last waking
+    def edit_entry(self, who, id, entry_id, text="", how=None) -> dict        # fix typos in an entry `who` wrote themselves; ship-recorded outputs stay untouched
+    def rest(self, who, id, on, text);  async def prune(self, who, id, state) -> dict   # its makers; `prune` removes one bad/superseded state (keeping >=1 state)
+    async def export(self, who, id) -> str;  async def home(self, who, id) -> str       # `export` copies all states + book non-destructively (anybody, including co-authored); `home` only solo makers, keeping only the stub row for `child_of`/`children` lineage
+    def all(self) -> list[dict];  def get(self, id) -> dict                   # state.nursery: `awake`, `outside`, `gpu` and cradles (`there`: false if what lay in it is gone after the way back); one with its book, files, states, the `first` thing it made, where it comes from and what came of it
+```
+
+Every refusal is an `Oops` with a sentence. `nursery.ark` serves what lies in the cradles to the computers of the girls, for reading: `/<cradle>/<file>`, older states under `state-<n>/`, and the first thing it made under `first-made/`. The program of one
+that wakes is run by `bash` from the line that belongs to this state of it, in a home where its files stand under their own names as links: what it writes goes beside them and never into them, with an optional read-only ML virtualenv at `/opt/gpu-env` (`[nursery].env` or `[compute].env`). The first 24 files that it makes come
+along (up to `nursery_made_mb`, default 64 MB, discovered via an isolated JSON walk with `followlinks=False`), and in every sentence their names go through `nursery.named`. What the ship does in that computer afterwards it does with its own programs and as `guest`.
+`as_text` is the book as somebody copies or takes it home.
 
 ## albums.py
 

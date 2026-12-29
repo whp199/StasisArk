@@ -10,6 +10,7 @@ import { cabin } from './cabin.js';
 import { inFrame } from './made.js';
 import { chapel, pews } from './chapel.js';
 import { ladder, lifeboat } from './lifeboat.js';
+import { cradles, nursery } from './nursery.js';
 
 // ---- shared rooms -----------------------------------------------------------
 function lounge(s, w, h) {
@@ -159,6 +160,6 @@ export function garden(s, w, h, _, o = {}) {
   return { spots: { seat: [{ x: w * .63 + 36, y: h - 4, pose: 'sit' }, { x: w * .63 + 96, y: h - 4, pose: 'sit' }], stand: [-126, 128, -214, 214, -304, 300, -394, 390, -640, 700, -760, 820].map((x, i) => ({ x: w * .5 + x, y: h - 8 - (i % 3) * 3 })), captain: { x: w * .5 + 6, y: h - 16 } }, screens: {}, floor: h };
 }
 
-export const ROOMS = { cabin, lounge, galley, cinema, workshop, gallery, lifeboat, reactor, library, radio: radioRoom, bridge, garden, chapel };
+export const ROOMS = { cabin, lounge, galley, cinema, workshop, gallery, lifeboat, reactor, library, radio: radioRoom, bridge, nursery, garden, chapel };
 export const OPEN = new Set(['garden', 'chapel']);                                  // these are no boxes and draw their own outline
-export const FRONT = { sofa: sofaBack, table: lowTable, railing, decks, pews };           // furniture that stands before the people
+export const FRONT = { sofa: sofaBack, table: lowTable, railing, decks, pews, cradles };           // furniture that stands before the people

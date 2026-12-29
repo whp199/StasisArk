@@ -112,6 +112,15 @@ Click a room to walk in, a girl to talk to her, a thing to use it. Some things t
   or you send it. The address is that of a public repository on GitHub or somewhere like it, one of its own
   and still empty, without a README, and you set it on the boat's card. Until then everything stays aboard.
   (The ship's own program is in another repository, and your keepsakes have nothing to do with either.)
+- **The nursery** is the chamber at the very front of the ship. It is for what they have made that makes
+  something itself: a small mind that has learnt from words, a machine for tunes, a few rules from which
+  a garden grows, a language. Each has a cradle here and a book, in which everything stands as what it
+  is: measured (and how), noticed, guessed, or only a kind word. Wake one and say something to it. It
+  answers in its own way, and the first words that it gets out without stumbling are kept, or the first
+  thing that it makes. It does not have to be good, or finished: nobody gives marks, nobody has to come
+  by, and the ship throws nothing away. You can lay something of your own in as well: say where it lies
+  on your disk, and the ship makes a copy that everybody aboard can read. Nothing goes out into the world
+  from here. What the world should have goes into the Life Boat.
 - **The photo album** has every photograph that you or they ever took, each with a number, so that a
   picture can be found again by it. Anybody can take one, anywhere, and make albums: some pictures in
   an order of your own, with words underneath, alone or together, for everybody or only for a few.
@@ -156,7 +165,8 @@ folder has all of it too, for as long as you keep it, and she knows that nobody 
 
 - What a cloud mind reads, sees and writes goes to the company that runs her, on your plan. For the seven at
   OpenRouter it goes there first, and then to a company that OpenRouter chooses, on your key. So does a
-  project of yours that you open to her. Once 80% of a plan is used (leaving `headroom = 0.20` reserved for you,
+  project of yours that you open to her, and what you lay into a cradle in the nursery, if she reads it.
+  Once 80% of a plan is used (leaving `headroom = 0.20` reserved for you,
   configurable on the bridge along with whether to watch the tightest window or only the 5-hour window) they
   pause starting solo moments while staying awake to talk. When those at OpenRouter have spent $1.00 in a day,
   all of them together, they sleep until tomorrow, unless you change that on the bridge.
@@ -202,7 +212,10 @@ Some things are outside these containers, and you should know them:
   nothing but its own files.
 - "Run it" starts a program in a computer of its own, behind the same walls as theirs, without internet, without any
   file of yours or of theirs except what hangs in the gallery, and with a disk of memory. It is gone when you put it
-  away. It has no sound and no graphics card.
+  away. It has no sound and no graphics card. What lies in a cradle wakes in such a computer too (for up to five
+  minutes by default, configurable on the bridge), with nothing of the ship in reach besides itself, an optional
+  read-only ML environment (`/opt/gpu-env`), optional local GPU access coordinated with the reactor, and what was
+  said to it.
 - Pictures and films from the web are opened by ffmpeg and yt-dlp with your rights, so keep both up to date.
 - The Life Boat is sent by git on your computer, with your login. It goes to the one address that you
   have set and to no other, and nobody aboard gets to see the login or can set the address.
@@ -269,7 +282,10 @@ filter = "strict"                  # "relaxed" turns off feed-level adult/crude 
 allow = []                         # optional domains to allow past the paste/upload host blocklist (private/LAN IPs always stay blocked)
 
 [compute]
-env = "~/venvs/ml"                 # optional read-only shared ML virtualenv mounted at /opt/gpu-env for local GPU compute jobs
+env = "~/venvs/ml"                 # optional read-only shared ML virtualenv mounted at /opt/gpu-env for local GPU compute jobs and nursery wakes
+
+[nursery]
+env = "~/venvs/ml"                 # optional override read-only ML virtualenv for nursery wakes (falls back to [compute].env)
 
 [compute.colab]                    # optional custom Google Colab target (also toggleable directly on the bridge after `uv tool install google-colab-cli && colab usage`)
 kind = "colab"

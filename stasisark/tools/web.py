@@ -11,7 +11,7 @@ from . import Oops, Result, tool
 from .computer import goes_dark, machine, quote
 
 SEARCH = "https://html.duckduckgo.com/html/?q="
-OWN = re.compile(r"(?:https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)|http://(?:gallery|git)\.ark(?:[/?#]|$)|file://)", re.I)                # what she wrote and serves herself, what her sisters hung, and what the ship says about the captain's projects
+OWN = re.compile(r"(?:https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)|http://(?:gallery|git|nursery)\.ark(?:[/?#]|$)|file://)", re.I)                # what she wrote and serves herself, what her sisters hung or laid into a cradle, and what the ship says about the captain's projects
 
 
 async def browser(ctx): return (await machine(ctx)).browser
@@ -40,7 +40,7 @@ async def browse(ctx, where):
         c, path = await machine(ctx), unquote(m[1])
         if (await c.run(f"[ -e {quote(path)} ]", timeout=10)).code: raise Oops(f"There is no file {path} on your computer.")
         goes_dark(ctx, c, path); return told(ctx, await c.browser.open_file(path))
-    if m := re.match(r"^(?:https?://)?((?:gallery|git)\.ark(?:[/?#].*)?)$", where, re.I): where = "http://" + m[1]                 # the ship's own
+    if m := re.match(r"^(?:https?://)?((?:gallery|git|nursery)\.ark(?:[/?#].*)?)$", where, re.I): where = "http://" + m[1]                 # the ship's own
     if re.match(r"^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?([/?#]|$)", where, re.I): where = "http://" + where            # a server of her own
     if not re.match(r"^https?://", where): where = "https://" + where if re.match(r"^[\w.-]+\.[a-z]{2,}(?:[/:?#]|$)", where, re.I) else SEARCH + quote_plus(where)
     return told(ctx, await (await browser(ctx)).open(where))

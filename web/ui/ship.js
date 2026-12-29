@@ -2,7 +2,7 @@
 // events, and the verbs the captain has.
 
 const token = document.querySelector('meta[name=ark]').content;
-const LISTS = ['doors', 'table', 'notes', 'works', 'storeroom', 'projects', 'ideas', 'slips', 'letters', 'photos', 'albums', 'spent', 'feasts', 'given', 'pulls', 'boat'], STALE = new Set(['work', 'tidy', 'guest', 'note', 'letter', 'suggest', 'slip', 'project', 'photo', 'album', 'gift', 'share', 'given', 'pull', 'boat']);
+const LISTS = ['doors', 'table', 'notes', 'works', 'storeroom', 'projects', 'ideas', 'slips', 'letters', 'photos', 'albums', 'spent', 'feasts', 'given', 'pulls', 'boat', 'nursery'], STALE = new Set(['work', 'tidy', 'guest', 'note', 'letter', 'suggest', 'slip', 'project', 'photo', 'album', 'gift', 'share', 'given', 'pull', 'boat', 'cradle']);
 
 export async function call(verb, args = {}) {
   let r; try { r = await fetch(`/api/${verb}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ark': token }, body: JSON.stringify(args) }); } catch { throw Object.assign(new Error('The ship does not answer.'), { away: true }); }
@@ -61,9 +61,10 @@ export class Ship {
       case 'candle': if (S.chapel) S.chapel.burning.unshift({ id: d.id, ts: ev.ts, who: ev.who, text: d.text || null }); break;
       case 'chapel': S.chapel = d; break;
       case 'feasts': S.feasts = d; break;
+      case 'cradle': if (S.nursery && ['wakes', 'sleeps'].includes(d.do)) S.nursery.awake = d.do === 'wakes' ? d.id : null; break;
       case 'settings': { const { captain, ...rest } = d; Object.assign(S.settings, rest); if (d.ship) S.ship = d.ship; break; }
     }
-    if (['door', 'move', 'captain'].includes(ev.type)) this.#veil(); if (STALE.has(ev.type)) this.fresh(); this.#tell(ev, s);
+    if (['door', 'move', 'captain'].includes(ev.type)) this.#veil(); if (STALE.has(ev.type) && (ev.id || ev.type !== 'cradle')) this.fresh(); this.#tell(ev, s);
   }
   #tell(ev, s) { for (const fn of [...this.ears]) try { fn(ev, s); } catch (e) { console.error(ev.type, e); } }
   // Lists are short and the ship is next door: ask again when one of them changed.

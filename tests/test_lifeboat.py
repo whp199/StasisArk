@@ -467,3 +467,17 @@ async def test_concurrent_proposes(aboard):
     ark = aboard; ids = [hang(ark, "gemma", f"N{n}", {"index.html": f"<p>{n}</p>"}) for n in range(5)]
     rs = await asyncio.gather(*(boat(ark, "gemma", do="propose", number=i) for i in ids))
     assert all(r.ok for r in rs) and len({r.text[:16] for r in rs}) == 5 and len(await ark.given.harbour.branches(ark.given._berth(ark.lifeboat.row()), "gemma")) == 5
+
+
+async def test_cradle_and_book_can_be_proposed_cleanly_to_lifeboat(aboard):
+    """A cradle's code and its book (including notes from crewmates) can be proposed to the Life Boat and taken in under the normal 2-person rule without forensic friction."""
+    ark = aboard
+    desk(ark, "gemma", {"speak.py": "print('hello from the cradle')\n"})
+    r = await ark.tools.call(ark.seats["gemma"], "lay_in_cradle", dict(path="~/it", name="Pip", what="a small echo", learnt_from="three lines of mine"))
+    assert r.ok, r.text
+    ark.nursery.tend("claude", 1, "word", "Sleep well and wake up with the tide tomorrow morning.")
+    desk(ark, "gemma", {"speak.py": "print('hello from the cradle')\n", "book.md": ark.nursery.as_text(1)})
+    r = await boat(ark, "gemma", do="propose", path="~/it", kind="project", title="Pip", about="A small echo from the nursery.")
+    assert r.ok and "needs the captain's eye" not in r.text, r.text
+    await through(ark, 1)
+    assert lies(ark) == {"projects/pip": "new"} and "Sleep well" in (ark.paths.lifeboat / "projects/pip/book.md").read_text()

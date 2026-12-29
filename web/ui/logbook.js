@@ -6,6 +6,7 @@ import { Lines } from './talk.js';
 import { happened } from './feasts.js';
 import { round, those } from './post.js';
 import { develop } from './album.js';
+import { tale } from './nursery.js';
 import { shape } from '../stage/picture.js';
 
 const cap = t => t[0].toUpperCase() + t.slice(1), PAUSE = 900;                      // seconds of silence after which a room begins a new scene
@@ -32,6 +33,7 @@ function told(ship, { type, who, data: d }) {
     case 'candle': return `lights a candle${d.text ? ` for ${d.text}` : ''}.`;
     case 'project': return d.action === 'start' ? `starts something new: “${d.title}”.` : `finishes “${d.title}”.`;
     case 'boat': return d.do === 'out' ? `takes “${d.title}” out of the Life Boat again.` : `sends the Life Boat out into the world${d.titles.length ? `, with ${listed([...d.titles.slice(0, 5).map(t => `“${t}”`), ...(d.n > 5 ? [`${d.n - 5} more`] : [])])}` : ''}.`;
+    case 'cradle': return tale(ship, d, who);
     case 'pull': { const on = d.to === 'seniors' ? 'the Life Boat' : d.on; return d.do === 'undone' ? `takes “${d.title}” out of ${on} again.` : d.do === 'taken' ? (d.how === 'hand' ? `has “${d.title}” in ${on} now.` : `takes “${d.title}” into ${on}${d.how === 'branch' ? ', as a branch' : ''}.`) : `asks ${d.to === 'captain' ? 'you' : n(d.to)} to take something into ${on}: “${d.title}”.`; }
     case 'album': return `makes a photo album: “${d.title}”.`;
     case 'letter': return `writes to you: “${d.subject}”`;

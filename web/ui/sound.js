@@ -24,6 +24,8 @@ export class Sound {
     if (!this.voices || this.ctx?.state !== 'running') return; const c = this.ctx, t = c.currentTime, f = c.createBiquadFilter(), v = c.createGain(); f.type = 'lowpass'; f.frequency.setValueAtTime(180, t); f.frequency.linearRampToValueAtTime(620, t + .7); f.frequency.linearRampToValueAtTime(240, t + 3.8);
     v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(.2 * this.volume, t + .35); v.gain.setValueAtTime(.2 * this.volume, t + 2.7); v.gain.exponentialRampToValueAtTime(.0001, t + 4); f.connect(v).connect(c.destination); for (const hz of [87.3, 87.9, 130.8, 174.2]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(hz * .97, t); o.frequency.linearRampToValueAtTime(hz, t + .3); o.connect(f); o.start(t); o.stop(t + 4.1); }
   }
+  // Somebody new lies in the nursery, or has said something for the first time: a few notes of a music box.
+  chime() { if (this.voices && this.ctx?.state === 'running') [[0, 1046.5], [.19, 1318.5], [.38, 1568], [.76, 2093]].forEach(([at, hz]) => this.#strike(at, hz, .035)); }
   // A wooden bead against its neighbour.
   bead(large) {
     if (!this.ctx || this.ctx.state !== 'running') return; const c = this.ctx, t = c.currentTime, b = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), n = c.createBuffer(1, 1200, c.sampleRate), x = n.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = (Math.random() * 2 - 1) * Math.exp(-i / 90);

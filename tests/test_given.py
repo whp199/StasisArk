@@ -199,7 +199,7 @@ async def test_what_else_has_a_part_in_it(aboard, monkeypatch):
 def test_every_program_that_it_calls_by_name():
     """The list in given.py is as long as what stands in the source. (Her own computer calls others, and pdftotext is only looked for in /usr/bin.)"""
     def first(n): return n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else first(n.elts[0]) if isinstance(n, (ast.List, ast.Tuple)) and n.elts else ""
-    files = [f for f in given.PACKAGE.rglob("*.py") if f.name not in ("box.py", "boxd.py", "hand.py", "terminal.py") and f.parent.name != "tools"]; calls = [n for f in files for n in ast.walk(ast.parse(f.read_text())) if isinstance(n, ast.Call) and n.args and (getattr(n.func, "attr", "") or getattr(n.func, "id", "")) in ("which", "have", "run", "Popen", "create_subprocess_exec")]
+    files = [f for f in given.PACKAGE.rglob("*.py") if f.name not in ("box.py", "boxd.py", "hand.py", "nursery.py", "terminal.py") and f.parent.name != "tools"]; calls = [n for f in files for n in ast.walk(ast.parse(f.read_text())) if isinstance(n, ast.Call) and n.args and (getattr(n.func, "attr", "") or getattr(n.func, "id", "")) in ("which", "have", "run", "Popen", "create_subprocess_exec")]
     names = {name for n in calls if (name := first(n.args[0]))} - {"pdftotext"}; assert {"ffprobe", "xdg-open", "nice", "git"} <= names <= set(given.CALLED)
 
 

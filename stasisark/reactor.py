@@ -284,13 +284,16 @@ class Reactor:
 
     @contextlib.asynccontextmanager
     async def compute_shift(self, seat, label: str = "compute", cancel: Callable[[], Awaitable[None]] | None = None):
-        """Hold the card for an isolated GPU compute job, unloading any Ark-loaded model while it runs."""
+        """Hold the card for an isolated GPU compute job, unloading any Ark-loaded model while it runs. Accepts a Seat or a string such as 'captain'."""
         if why := self._shut(): raise ReactorBusy(why)
         if not (self.opened or self.mode == "auto"): raise ReactorBusy("The reactor is cold. Ask the captain to press start on the reactor first.")
-        reentered = self.holder == seat.id
-        ep = self.ark.config.endpoints.get(seat.file.mind.endpoint or "")
-        restore = seat.file.mind if reentered and ep and ep.gpu else None
-        await self._arrive(seat.id, None)
+        who = seat.id if hasattr(seat, "id") else str(seat)
+        who_name = seat.name if hasattr(seat, "name") else self.ark.name_of(who)
+        reentered = self.holder == who
+        mind = seat.file.mind if hasattr(seat, "file") else None
+        ep = self.ark.config.endpoints.get(mind.endpoint or "") if mind else None
+        restore = mind if reentered and ep and ep.gpu else None
+        await self._arrive(who, None)
         try:
             async with self._lock:
                 await self._look()
@@ -302,7 +305,7 @@ class Reactor:
                     if theirs and e and e.kind != "lmstudio":
                         raise ReactorBusy(f"{SERVERS[e.kind]} is keeping {theirs.id} for somebody else, and the ship does not push it out.")
                 if self.ours:
-                    self._changing, self.note = True, f"Clearing the card for {seat.name} …"
+                    self._changing, self.note = True, f"Clearing the card for {who_name} …"
                     try:
                         await self._unload()
                         for _ in range(20):
@@ -317,7 +320,7 @@ class Reactor:
                     raise ReactorBusy("The ship cannot see how full the card is, because nvidia-smi does not answer. So it does not start GPU compute.")
                 if self.card.load >= WORKING and time.time() - self.worked > 15:
                     raise ReactorBusy("Something else is keeping the card busy. Try again when it is free.")
-            self.note, self._cancel_holder = f"{seat.name}: GPU compute ({label})", cancel
+            self.note, self._cancel_holder = f"{who_name}: GPU compute ({label})", cancel
             try: yield
             finally:
                 self._cancel_holder, self.note, self.worked, self.seen_at = None, "", time.time(), 0.0

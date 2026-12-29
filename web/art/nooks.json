@@ -74,6 +74,12 @@
     "glass": { "name": "behind the glass of the reactor", "x": 226, "y": 274, "a": -0.05, "k": 0.42, "shows": [202, 248, 41.6, 38] },
     "top": { "name": "on top of the reactor", "x": 196, "y": 24, "a": 0.04, "k": 0.42, "shows": [174, 4.6, 44, 24] }
   },
+  "nursery": {
+    "giraffe": { "name": "between the horns of the giraffe", "x": 27, "y": 48, "a": 0.03, "k": 0.36 },
+    "books": { "name": "on top of the books about small ones", "x": 142, "y": 64, "a": 0.24, "k": 0.37, "shows": [118, 40, 48, 34] },
+    "sill": { "name": "on the sill of the window that looks ahead", "x": 366, "y": 157, "a": -0.03, "k": 0.38 },
+    "cushion": { "name": "behind the cushion of the rocking chair", "x": 455, "y": 207, "a": 0.05, "k": 0.4, "shows": [434, 180, 44, 29.4] }
+  },
   "cinema": {
     "left": { "name": "behind the red cloth left of the screen", "x": 44, "y": 284, "a": -0.24, "k": 0.42, "shows": [42.6, 260, 30, 48] },
     "right": { "name": "under the red cloth right of the screen", "x": 484, "y": 331, "a": 0.03, "k": 0.42, "shows": [460, 315, 48, 40] },

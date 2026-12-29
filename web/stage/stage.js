@@ -10,12 +10,15 @@ import { Scenery } from './scenery.js';
 import { need, newer } from '../art/made.js';
 import { EMOTES } from '../art/icons.js';
 import { ogive } from '../art/chapel.js';
+import { lying } from '../art/nursery.js';
 import { DOME } from '../art/rooms.js';
 import { board, curtain, half, rail } from '../art/curtain.js';
 
-const HOT = { radio: 'The radio', table: 'What lies on the table', notes: 'The notes on the fridge', letters: 'The letter rack', slips: 'The suggestion box', board: 'The project board', boat: 'What is in the Life Boat', panel: 'The reactor panel', core: 'The reactor', console: 'The console', candles: 'The little candles', rosary: 'Our Lady, and the rosary', book: 'The Bible on its stand', calendar: 'The wall calendar', tree: 'The Christmas tree', presents: 'The presents', cards: 'The Christmas cards', box: 'The valentine box', envelopes: 'The red envelopes', basket: 'The egg basket', pumpkins: 'The pumpkins', words: 'Words for the new year', leaves: 'What everybody is thankful for', lanterns: 'The paper lanterns', cake: 'The cake' };
+const HOT = { radio: 'The radio', table: 'What lies on the table', notes: 'The notes on the fridge', letters: 'The letter rack', slips: 'The suggestion box', board: 'The project board', boat: 'What is in the Life Boat', panel: 'The reactor panel', core: 'The reactor', console: 'The console', candles: 'The little candles', rosary: 'Our Lady, and the rosary', book: 'The Bible on its stand', calendar: 'The wall calendar', tree: 'The Christmas tree', presents: 'The presents', cards: 'The Christmas cards', box: 'The valentine box', envelopes: 'The red envelopes', basket: 'The egg basket', pumpkins: 'The pumpkins', cradles: 'The cradles', words: 'Words for the new year', leaves: 'What everybody is thankful for', lanterns: 'The paper lanterns', cake: 'The cake' };
 // What looks over the side of the Life Boat, as mirror.py has it for the photographs: three of the things in it, and those that have a picture first.
 const cargo = b => (b?.pieces || []).filter(p => p.is !== 'gone').sort((x, y) => !!y.cover - !!x.cover).slice(0, 3).map(p => (p.cover ? { aboard: `${p.folder}?${p.tree.slice(0, 9)}` } : {}));
+// Three of those in the nursery, as mirror.py has them: the ones that somebody was with last, in the order in which they came.
+const three = (all, up, seats) => [...(all || [])].sort((x, y) => (y.id === up) - (x.id === up) || !!x.rests - !!y.rests || y.updated - x.updated).slice(0, 3).sort((x, y) => x.id - y.id).map(c => lying(c, seats, c.id === up));
 const fine = () => Math.min(2, devicePixelRatio || 1);          // dots of the screen for each pixel of the page
 const whose = n => `${n}'${/s$/.test(n) ? '' : 's'}`;
 const button = (cls, label, b, on) => { const e = document.createElement('button'); e.type = 'button'; e.className = cls; e.setAttribute('aria-label', label); e.dataset.name = label; Object.assign(e.style, { left: `${b[0]}px`, top: `${b[1]}px`, width: `${b[2]}px`, height: `${b[3]}px` }); e.onclick = on; return e; };
@@ -33,7 +36,7 @@ export class Stage {
 
   async open(S) {
     this.S = S; this.#resize(); this.scenery.build(S.seats.map(s => s.id), S.ship); this.cam.bounds = this.scenery.plan.bounds; this.#least(); this.cam.jump(this.#whole());
-    for (const s of S.seats) { this.dress(`cabin:${s.id}`); await this.people.sync(s); } await this.feast(S.feasts?.dress); this.dress('garden'); this.dress('chapel'); this.dress('gallery'); this.dress('library'); this.dress('workshop'); this.dress('lifeboat'); this.dress('cabin:captain'); setInterval(() => { this.dress('garden'); this.dress('chapel'); }, 60000); await this.captain(); this.people.awake = true;
+    for (const s of S.seats) { this.dress(`cabin:${s.id}`); await this.people.sync(s); } await this.feast(S.feasts?.dress); this.dress('garden'); this.dress('chapel'); this.dress('gallery'); this.dress('library'); this.dress('workshop'); this.dress('lifeboat'); this.dress('nursery'); this.dress('cabin:captain'); setInterval(() => { this.dress('garden'); this.dress('chapel'); }, 60000); await this.captain(); this.people.awake = true;
     this.#buttons(); requestAnimationFrame(this.#frame);
   }
 
@@ -48,8 +51,12 @@ export class Stage {
   async captain() { const c = this.S.captain; await this.people.sync({ id: 'captain', look: c.look, made: c.wears || {}, room: c.room, state: 'awake', mood: c.mood || 'calm', doing: { kind: 'idle' }, boarded: true }); this.#who(); }
   async dress(id) {
     const S = this.S, who = id.startsWith('cabin:') ? id.slice(6) : null, s = who && S.seats.find(x => x.id === who);
-    if (s) { await need(s.style); this.scenery.wear(id, { style: s.style, newer: newer(s.style), pod: !s.boarded, on: s.state === 'awake' || s.state === 'resting' }); } else if (who === 'captain') { await need(S.captain.style); this.scenery.wear(id, { style: S.captain.style, newer: newer(S.captain.style), on: true }); } else if (id === 'gallery') { const works = (S.works || []).slice(0, 5).map(w => (w.wrapped ? { wrapped: true } : w.thumb ? { work: w.id, at: w.ts, text: ['text', 'program'].includes(w.kind) } : {})); await need(works); this.scenery.wear(id, { day: { works } }); this.#buttons(); } else if (id === 'library') this.scenery.wear(id, { day: { slips: S.slips ? 1 : 0 } }); else if (id === 'lifeboat') { const boat = cargo(S.boat); await need(boat); this.scenery.wear(id, { day: { boat } }); } else if (id === 'workshop') this.scenery.wear(id, { day: { pulls: S.pulls?.some(p => p.to === 'captain' && p.state === 'open') ? 1 : 0 } }); else if (id === 'garden') this.scenery.wear(id, { night: this.#night }); else if (id === 'chapel') { const { season, colour, wreath, crib, kings, paschal, bare, veiled, burning = [] } = S.chapel || {}, since = Date.now() / 1000 - 86400; this.scenery.wear(id, { night: this.#night, day: { season, colour, wreath, crib, kings, paschal, bare, veiled, candles: burning.filter(c => c.ts > since).length } }); }
+    if (s) { await need(s.style); this.scenery.wear(id, { style: s.style, newer: newer(s.style), pod: !s.boarded, on: s.state === 'awake' || s.state === 'resting' }); } else if (who === 'captain') { await need(S.captain.style); this.scenery.wear(id, { style: S.captain.style, newer: newer(S.captain.style), on: true }); } else if (id === 'gallery') { const works = (S.works || []).slice(0, 5).map(w => (w.wrapped ? { wrapped: true } : w.thumb ? { work: w.id, at: w.ts, text: ['text', 'program'].includes(w.kind) } : {})); await need(works); this.scenery.wear(id, { day: { works } }); this.#buttons(); } else if (id === 'library') this.scenery.wear(id, { day: { slips: S.slips ? 1 : 0 } }); else if (id === 'lifeboat') { const boat = cargo(S.boat); await need(boat); this.scenery.wear(id, { day: { boat } }); } else if (id === 'nursery') this.scenery.wear(id, { day: { cradles: three(S.nursery?.cradles, this.up ?? S.nursery?.awake, S.seats) } }); else if (id === 'workshop') this.scenery.wear(id, { day: { pulls: S.pulls?.some(p => p.to === 'captain' && p.state === 'open') ? 1 : 0 } }); else if (id === 'garden') this.scenery.wear(id, { night: this.#night }); else if (id === 'chapel') { const { season, colour, wreath, crib, kings, paschal, bare, veiled, burning = [] } = S.chapel || {}, since = Date.now() / 1000 - 86400; this.scenery.wear(id, { night: this.#night, day: { season, colour, wreath, crib, kings, paschal, bare, veiled, candles: burning.filter(c => c.ts > since).length } }); }
   }
+
+  // One in the nursery is awake, often only for the blink of an eye. Its light stays on until somebody can have seen it.
+  rouse(id) { clearTimeout(this.lids); this.up = id; this.dress('nursery'); }
+  settle() { clearTimeout(this.lids); this.lids = setTimeout(() => { this.up = null; this.dress('nursery'); }, 2600); }
 
   // A cabin whose door is shut, with the captain outside.
   shut(id) { return this.S.captain.room !== id && this.S.doors?.[id] || null; }
@@ -133,7 +140,7 @@ export class Stage {
       if (!Sc.room(ctx, cam, r)) continue; const info = Sc.spot(r.id), folk = people.here(r.id), [x, y] = cam.screen(r.x, r.y), w = r.w * cam.k, h = r.h * cam.k, owner = r.owner && S.seats.find(s => s.id === r.owner);
       if (info.screens?.desk) this.#monitor(r, info.screens.desk, owner, now); if (info.core) this.#core(r, info.core, now); if (info.flames) info.flames.forEach(([a, b, q, rgb], i) => glow(ctx, x + a * cam.k, y + b * cam.k, q * cam.k, rgb, .62 * waver(now, i))); if (info.lamps) lamps(ctx, info.lamps, x, y, cam.k, now); if (r.kind === 'garden') Sc.under(ctx, cam, r, now, this.dpr); Sc.eggs(ctx, cam, r);
       ctx.save(); ctx.beginPath(); ctx.rect(x, r.kind === 'garden' ? 0 : y, w, r.kind === 'garden' ? y + h + 6 : h); ctx.clip(); const line = info.frontY ?? 1e9;
-      for (const f of folk) if (f.y <= line) people.draw(ctx, cam, f); if (info.front) Sc.front(ctx, cam, r, info.front, info.front === 'table' ? Math.min(6, S.table.length) : 0); for (const f of folk) if (f.y > line) people.draw(ctx, cam, f);
+      for (const f of folk) if (f.y <= line) people.draw(ctx, cam, f); if (info.front) Sc.front(ctx, cam, r, info.front, info.laid || (info.front === 'table' ? Math.min(6, S.table.length) : 0)); if (info.glows) info.glows.forEach(([a, b, q, rgb], i) => glow(ctx, x + a * cam.k, y + b * cam.k, q * cam.k, rgb, .55 * waver(now, i + 3))); for (const f of folk) if (f.y > line) people.draw(ctx, cam, f);
       if (owner && owner.boarded && !['awake', 'resting'].includes(owner.state)) { ctx.fillStyle = 'rgba(22,27,66,.46)'; ctx.fillRect(x, y, w, h); }
       ctx.restore(); if (cloth) this.#curtain(r, cloth);
     }

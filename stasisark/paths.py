@@ -24,6 +24,7 @@ class Paths:
         self.photos = self.data / "photos"
         self.enclosed = self.data / "enclosed"              # what lies in letters
         self.lifeboat = self.data / "lifeboat"              # what may go out into the world (lifeboat.py). It is made when somebody first asks for it
+        self.nursery = self.data / "nursery"                # what makes something itself, and its cradle (nursery.py)
         self.cache = self.data / "cache"
         self.logs = self.data / "logs"
         self.run = self.data / "run"
@@ -34,7 +35,7 @@ class Paths:
     def make(self) -> "Paths":
         if ((p := self.projects).is_symlink() or p.exists()) and not (p.is_dir() and p.resolve().is_relative_to(p.parent.resolve())):
             p.rename(p.with_name(f"projects-{time.strftime('%Y%m%d-%H%M%S')}"))          # it lies where the girls can move things about, and whatever one of them put in its place must not keep the ship from starting
-        for d in (self.data, self.config, self.projects, self.library, self.works, self.photos, self.enclosed, self.cache, self.logs, self.run):
+        for d in (self.data, self.config, self.projects, self.library, self.works, self.photos, self.enclosed, self.nursery, self.cache, self.logs, self.run):
             d.mkdir(parents=True, exist_ok=True)
         for d in (self.data, self.config, self.run):
             d.chmod(0o700)

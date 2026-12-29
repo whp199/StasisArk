@@ -170,10 +170,14 @@ const tests = {
   async 'every room has a place of its own, whoever moves in'() {
     const { plan } = await import('../web/art/ship.js');
     for (let n = 0; n <= 24; n++) {
-      const P = plan(Array.from({ length: n }, (_, i) => `s${i}`)), B = P.bounds, R = P.rooms; assert.equal(new Set(R.map(r => r.id)).size, R.length); assert.ok(R.some(r => r.id.startsWith('pod:')), `${n}: a pod is free`);
+      const P = plan(Array.from({ length: n }, (_, i) => `s${i}`)), B = P.bounds, R = P.rooms; assert.equal(new Set(R.map(r => r.id)).size, R.length); for (let i = 0; i < n; i++) assert.ok(P.by[`cabin:s${i}`], `s${i} of ${n} has no bed`); assert.ok(P.by['cabin:captain']);
       for (const r of R) { assert.ok(r.x > B.x && r.y > B.y && r.x + r.w < B.x + B.w && r.y + r.h < B.y + B.h, `${r.id} sticks out of the picture with ${n}`); for (const q of R) if (q !== r) assert.ok(q.x >= r.x + r.w || r.x >= q.x + q.w || q.y >= r.y + r.h || r.y >= q.y + q.h, `${q.id} lies in ${r.id} with ${n}`); }
       const { gallery: g, lifeboat: b, reactor: k } = P.by; assert.ok(b.x === g.x && b.w === g.w && b.y > g.y && b.y - g.y - g.h < 20, 'one floor under the other: a ladder joins them'); for (const r of R) assert.ok(r === k || r.y + r.h < k.y, `${r.id} lies as deep as the reactor`);
     }
+  },
+  // It was once the last free chamber. Whoever comes aboard gets a new one, and the nursery stays where the ship is going.
+  async 'the nursery lies at the front of the lowest deck'() {
+    const { plan } = await import('../web/art/ship.js'); for (let n = 0; n <= 24; n++) { const { by: { nursery: at }, rooms } = plan(Array.from({ length: n }, (_, i) => `s${i}`)), deck = rooms.filter(r => r.kind === 'cabin' || r === at), low = Math.max(...deck.map(r => r.y)); assert.equal(at.y, low); assert.ok(deck.every(r => r.y < low || r === at || r.x < at.x), `with ${n}`); }
   },
   'the ship and the page know the same rooms'() {
     const told = readFileSync(new URL('../stasisark/places.py', import.meta.url), 'utf8').match(/^ROOMS[\s\S]*?^}/m)[0].match(/^ {4}"\w+"/gm).map(x => x.trim().slice(1, -1)); assert.deepEqual([...told, 'cabin'].sort(), Object.keys(ROOMS).sort());
@@ -197,6 +201,17 @@ const tests = {
   async 'what looks over the side of the Life Boat lies in it'() {
     globalThis.Image = class { set src(_) { setTimeout(() => this.onload()); } }; const p = (folder, more = {}) => ({ folder, title: folder, cover: '', tree: 'abcdef0123456', is: 'out', ...more }), { stage } = await open(1200, 800, 1, { boat: { pieces: [p('stories/a'), p('art/gone', { cover: 'cover.png', is: 'gone' }), p('projects/b', { cover: 'cover.png' }), p('art/c', { cover: 'cover.jpg', is: 'new' }), p('art/d')] } }), boat = () => stage.scenery.dress.lifeboat.day.boat;
     await stage.dress('lifeboat'); assert.deepEqual(boat(), [{ aboard: 'projects/b?abcdef012' }, { aboard: 'art/c?abcdef012' }, {}], 'three of them, and first those with a picture'); delete stage.S.boat; await stage.dress('lifeboat'); assert.deepEqual(boat(), [], 'a ship that knows nothing of it yet');
+  },
+  async 'a name on a cradle can be read, however long it is'() {
+    const { plate } = await import('../web/art/nursery.js'); assert.deepEqual(['Pip', 'Do-Re-Mo', 'Tiny Moon', 'Three-rule garden', 'The one that hums at night', 'Zeroes and ones and nothing but these', 'Grandmotherclock', ' '].map(plate), [['Pip'], ['Do-Re-Mo'], ['Tiny Moon'], ['Three-rule', 'garden'], ['The one that', 'hums at nig…'], ['Zeroes and…', 'nothing but…'], ['Grandmother…'], [' ']]);
+    const { write } = await import('../web/art/sketch.js'); let stroked = 0, filled = 0; const sk = { lineWidth: 1, ink: { save() {}, restore() {}, translate() {}, scale() {}, stroke() { stroked++; }, fillText() { filled++; } } };
+    write(sk, 'Grandmother…', 0, 0, 10); assert.equal(stroked, 12, 'ellipsis uses the stroke glyph, not faint fillText'); assert.equal(filled, 0);
+  },
+  async 'three of the cradles stand in the nursery, and the one that is awake among them'() {
+    const c = (id, updated, more = {}) => ({ id, name: `N${id}`, makers: ['qwen'], rests: false, updated, ...more }), seats = [{ id: 'qwen', color: '#123456' }], { stage } = await open(1200, 800, 1, { nursery: { awake: null, cradles: [c(1, 9), c(2, 3), c(3, 99, { rests: true }), c(4, 5), c(5, 7, { makers: ['qwen', 'captain', 'gone'] })] } }), there = () => stage.scenery.dress.nursery.day.cradles, names = () => there().map(x => x.name); stage.S.seats = seats;
+    await stage.dress('nursery'); assert.deepEqual(names(), ['N1', 'N4', 'N5'], 'those that somebody was with last, each in its old place'); assert.deepEqual(there()[2].colours, ['#123456', '#2b3c70', '#9a93a8']); assert.ok(there().every(x => !x.up)); stage.rouse(2); assert.deepEqual(there().map(x => [x.name, x.up]), [['N1', false], ['N2', true], ['N5', false]], 'nobody wakes behind a curtain');
+    const real = globalThis.setTimeout, later = []; globalThis.setTimeout = (f, ms) => { later.push([f, ms]); return later.length; }; stage.settle(); globalThis.setTimeout = real; assert.equal(there()[1].up, true, 'it was awake for a tenth of a second, and nobody would have seen its light'); assert.ok(later[0][1] >= 2000); later[0][0](); assert.deepEqual(names(), ['N1', 'N4', 'N5']);
+    delete stage.S.nursery; await stage.dress('nursery'); assert.deepEqual(there(), [], 'a ship that knows nothing of it yet');
   },
 };
 const one = process.argv[2]; if (one === '--list') console.log(Object.keys(tests).join('\n')); else await tests[one]();

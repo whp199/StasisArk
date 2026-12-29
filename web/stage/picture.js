@@ -55,7 +55,7 @@ export async function draw(canvas, scene, crayon = new Crayon()) {
       if ([info.spots.pod, info.spots.pod2].includes(spot)) { girl(x, y - 6 * K, g * .82, look, { mood: 'sleep' }); return paint(s => { s.move(x, y + 14 * K, K); frost(s, 0, 0); }, line, { grain: K * 1.4 }); }
       ctx.save(); if (spot.clip) { ctx.beginPath(); ctx.rect(OX, OY, r.w * K, r.h * K); ctx.clip(); } girl(x, y, g, look, o); ctx.restore();
     };
-    const line2 = info.frontY ?? 1e9; all.filter(a => a.spot.y <= line2).forEach(draw); if (info.front) paint(s => { s.move(OX, OY, K); FRONT[info.front](s, r.w, r.h, 0); }, line, { grain: Math.max(.75, K * 1.45) }); all.filter(a => a.spot.y > line2).forEach(draw);
+    const line2 = info.frontY ?? 1e9; all.filter(a => a.spot.y <= line2).forEach(draw); if (info.front) paint(s => { s.move(OX, OY, K); FRONT[info.front](s, r.w, r.h, info.laid || 0); }, line, { grain: Math.max(.75, K * 1.45) }); all.filter(a => a.spot.y > line2).forEach(draw);
   }
 
   // A page of the album: some photographs glued side by side, each with its number and what somebody wrote underneath.

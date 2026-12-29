@@ -62,6 +62,8 @@ WILD = [
     "Take a tool you use every day and write the heart of it yourself.",
     "Find something slow on your computer and make it a hundred times faster.",
     "Begin something that will take you longer than a day, and put it on the board. (start_project)",
+    "Make something that makes something itself: a rhyme, a tune, a garden, from chance and a few rules. If it is worth looking after, it can have a cradle in the nursery. (lay_in_cradle)",
+    "Teach a few thousand numbers to go on writing where a sentence stops. See how little is enough, and what it gets wrong. (lay_in_cradle)",
 ]
 SITTING = [
     "a page that does one silly thing", "four lines of verse", "a drawing made of code", "a tiny game for one particular crewmate", "a game for the terminal made of letters", "a tune made of nothing but numbers",
@@ -88,6 +90,7 @@ SMALL = [
     "A page in your diary that is not about today. Nobody reads it but you. (diary)",
     "A plan, a list or a half-thought, written down where nobody looks. (write_file)",
     "The Life Boat, down in the gallery. Is there something aboard that the whole world should have, yours or somebody else's? (lifeboat)",
+    "The nursery, at the front of the lowest deck. Is there somebody in it who would like to hear a word from you, or something of yours that belongs into a cradle? (nursery)",
     "The suggestion box. What would you like the ship to have, or what squeaks? (suggestion_box)",
 ]
 REST = [
@@ -126,11 +129,13 @@ def _own(ark, seat, rng) -> str | None:
         p = rng.choice(mine)
         last = ark.store.row("select text, who from project_log where project=? order by id desc limit 1", p["id"])
         return f"Your project \"{p['title']}\", last touched {words.ago(p['updated'])}." + (f" The last note says: \"{words.quoted(last['text'][:160])}\"" if last else "") + f" It is in /ark/shared/projects/{p['slug']}."
+    if (small := [c for c in ark.nursery.all() if seat.id in c["makers"] and not c["rests"]]) and rng.random() < .4:
+        c = rng.choice(small); return f"\"{words.quoted(c['name'])}\" lies in the nursery, {words.quoted(c['what'])}, and you made it." + (f" In its book {ark.name_of(c['last']['who'])} wrote{'' if c['last']['kind'] == 'word' else ', as ' + c['last']['kind']}: \"{words.quoted(c['last']['text'][:160])}\"" if c["last"] and c["last"]["who"] != seat.id and c["last"]["kind"] in ("measured", "noticed", "guessed", "word") else "") + f" (nursery {c['id']})"
     try: files = [e for e in safe.tree(seat.home, limit=400) if e.kind == "file" and not any(p.startswith(".") for p in e.path.split("/")) and e.path not in ("me.md", "notes.md", "promises.md") and not e.path.startswith(("diary/", "people/"))]
     except OSError: files = []
     if files:
         f = max(files, key=lambda e: e.mtime)
-        if f.path.startswith("from-"): return f"~/{f.path} came with a letter, and is yours to use."
+        if f.path.startswith("from-"): return f"~/{f.path} came {'out of the nursery' if f.path.startswith('from-the-nursery/') else 'with a letter'}, and is yours to use."
         return f"~/{f.path} is as you left it {words.ago(f.mtime)}."
     return "Your desk is empty. Something for one sitting would fit on it: {}, {}, {}. So would something that takes you a week.".format(*rng.sample(SITTING, 3))
 

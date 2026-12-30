@@ -32,7 +32,7 @@ function told(ship, { type, who, data: d }) {
     case 'gift': if (!d.name) return `gives ${n(d.to)} something wrapped up.`; return `gives ${n(d.to)} “${d.name}”.${d.note ? ` With it: “${d.note}”` : ''}`;
     case 'candle': return `lights a candle${d.text ? ` for ${d.text}` : ''}.`;
     case 'project': return d.action === 'start' ? `starts something new: “${d.title}”.` : `finishes “${d.title}”.`;
-    case 'boat': return d.do === 'out' ? `takes “${d.title}” out of the Life Boat again.` : `sends the Life Boat out into the world${d.titles.length ? `, with ${listed([...d.titles.slice(0, 5).map(t => `“${t}”`), ...(d.n > 5 ? [`${d.n - 5} more`] : [])])}` : ''}.`;
+    case 'boat': return d.do === 'out' ? `takes “${d.title}” out of the Life Boat again.` : d.do === 'star' ? `gives “${d.title}” a Captain’s star for the Life Boat.` : `sends the Life Boat out into the world${d.titles.length ? `, with ${listed([...d.titles.slice(0, 5).map(t => `“${t}”`), ...(d.n > 5 ? [`${d.n - 5} more`] : [])])}` : ''}.`;
     case 'cradle': return tale(ship, d, who);
     case 'pull': { const on = d.to === 'seniors' ? 'the Life Boat' : d.on; return d.do === 'undone' ? `takes “${d.title}” out of ${on} again.` : d.do === 'taken' ? (d.how === 'hand' ? `has “${d.title}” in ${on} now.` : `takes “${d.title}” into ${on}${d.how === 'branch' ? ', as a branch' : ''}.`) : `asks ${d.to === 'captain' ? 'you' : n(d.to)} to take something into ${on}: “${d.title}”.`; }
     case 'album': return `makes a photo album: “${d.title}”.`;

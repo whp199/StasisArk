@@ -83,6 +83,7 @@ def _what(files: dict[str, Path]) -> tuple[str, str]:
 class Works:
     def __init__(self, ark):
         self.ark, self.cache, self._inside = ark, ark.paths.cache / "works", Aboard(lambda: snap.shelf(self._open, NAME, self._front))
+        self._starred_told: set[tuple[str, int]] = set()
         self.cache.mkdir(parents=True, exist_ok=True)
         for left in ark.paths.works.glob(".new-*"): shutil.rmtree(left, ignore_errors=True)       # the ship went off in the middle
         ark.store.set("works:last", self._last())
@@ -235,6 +236,67 @@ class Works:
         """How tidy it is: how much rests in the storeroom, who has the golden broom, and when the captain asked last."""
         return {"n": self.ark.store.row("select count(*) n from works where stored is not null")["n"], "broom": self.ark.store.get("broom"), "asked": self.ark.store.get("tidy:asked")}
 
+    # ---- Captain's star -------------------------------------------------------------
+    def star(self, *, work: int | None = None, project: int | None = None, on: bool | None = None) -> dict:
+        """A Captain's star: a quiet nod that a piece or a project belongs in the Life Boat. Toggles if `on` is None."""
+        if (work is None) == (project is None): raise Oops("Say one work or one project.")
+        st = self.ark.store
+        called = getattr(self.ark.captain, "Called", "The captain")
+        seniors = {s.id for s in self.ark.seats.values() if s.file.senior}
+
+        def tell(who: str, line: str) -> None:
+            if (s := self.ark.seats.get(who)) and getattr(s, "boarded", None) and hasattr(s, "news"):
+                s.news.append(f"{words.clock()} ({line})")
+                if hasattr(s, "save"): s.save()
+
+        if work is not None:
+            self.unwrap()
+            if not (w := self._row(work)): raise Oops(f"Nothing in the gallery has the number {work}.")
+            if self._wrapped(w): raise Oops("It is still wrapped. Once it opens, you can star it.")
+            want, was = (not w["starred"]) if on is None else bool(on), bool(w["starred"])
+            now = (time.time() if want else None) if want != was else w["starred"]
+            if want != was:
+                st.update("works", work, starred=now)
+                key = ("work", work); already = key in self._starred_told
+                if want:
+                    title = words.quoted(w["title"])
+                    if not already:
+                        self._starred_told.add(key)
+                        maker = self.ark.name_of(w["who"])
+                        for who in {w["who"]} | seniors:
+                            if who == w["who"]:
+                                tell(who, f"{called} put a Captain's star on your \"{title}\" in the gallery (number {work}), thinking it might belong in the Life Boat. If you think so too: `lifeboat` with do: propose, number: {work}. No rush, and entirely up to you.")
+                            else:
+                                tell(who, f"{called} put a Captain's star on \"{title}\" by {maker} in the gallery (number {work}), thinking it might belong in the Life Boat (`lifeboat` with do: propose, number: {work}).")
+                    self.ark.bus.emit("boat", "captain", "gallery", live=already, do="star", work=work, title=w["title"], starred=now)
+                else:
+                    self.ark.bus.emit("boat", "captain", "gallery", live=True, do="unstar", work=work)
+            return {"work": work, "starred": now, "title": w["title"]}
+
+        if not (p := st.row("select * from projects where id=?", project)): raise Oops(f"There is no project {project}.")
+        want, was = (not p["starred"]) if on is None else bool(on), bool(p["starred"])
+        now = (time.time() if want else None) if want != was else p["starred"]
+        if want != was:
+            st.update("projects", project, starred=now)
+            key = ("project", project); already = key in self._starred_told
+            if want:
+                title = words.quoted(p["title"])
+                if not already:
+                    self._starred_told.add(key)
+                    makers = ({p["owner"]} | self._members(project)) & set(self.ark.seats)
+                    by = words.listed([self.ark.name_of(m) for m in dict.fromkeys([p["owner"], *sorted(self._members(project))])])
+                    hung = [x["id"] for x in self.list(9999, project=project, stored=None)]
+                    hint = f" (gallery {', '.join(map(str, hung[:6]))}; `lifeboat` with do: propose)" if hung else f" (in /ark/shared/projects/{p['slug']}; `lifeboat` with do: propose)"
+                    for who in makers | seniors:
+                        if who in makers:
+                            tell(who, f"{called} put a Captain's star on your project \"{title}\" (number {project}), thinking it might belong in the Life Boat{hint}. No rush, and entirely up to you.")
+                        else:
+                            tell(who, f"{called} put a Captain's star on the project \"{title}\" (number {project}), by {by}, thinking it might belong in the Life Boat{hint}.")
+                self.ark.bus.emit("boat", "captain", "gallery", live=already, do="star", project=project, title=p["title"], starred=now)
+            else:
+                self.ark.bus.emit("boat", "captain", "gallery", live=True, do="unstar", project=project)
+        return {"project": project, "starred": now, "title": p["title"]}
+
     # ---- wrapping -----------------------------------------------------------------
     def _wrapped(self, w: dict) -> bool: return bool(w["sealed"]) and not self.ark.store.get(f"opened:{w['id']}")
 
@@ -257,7 +319,7 @@ class Works:
         """What everybody may know. Of a wrapped thing that is the wrapping, except for its maker."""
         shut = self._wrapped(w)
         out = {**{k: v for k, v in w.items() if k != "hung_for"}, "path": f"/{w['id']}/", "wrapped": shut, "sealed": w["sealed"] if shut else None, "opens": (w["sealed"] if w["sealed"] == "together" else when(w["sealed"])) if shut else None}
-        return out if not shut or viewer == w["who"] else {**out, "title": WRAPPED, "project": None, "note": None, "kind": "wrapped", "entry": None, "path": None, "thumb": None, "bytes": 0}
+        return out if not shut or viewer == w["who"] else {**out, "title": WRAPPED, "project": None, "note": None, "kind": "wrapped", "entry": None, "path": None, "thumb": None, "bytes": 0, "starred": None}
 
     def list(self, limit: int = 60, who: str | None = None, before: int = 1 << 60, project: int | None = None, stored: bool | None = False) -> list[dict]:
         """What hangs on the wall, the highest number first. With `stored` what rests in the storeroom instead, and with None both. Of a project only what is not wrapped any more."""
@@ -305,6 +367,10 @@ class Works:
         if w["project"] and (p := st.row("select id, title from projects where id=?", w["project"])):
             others = [str(x["id"]) for x in reversed(self.list(9999, project=p["id"], stored=None)) if x["id"] != id]
             out[0] += f" It belongs to the project \"{words.quoted(p['title'])}\" (number {p['id']})" + (f", like {words.listed(others[-20:])} in here." if others else ".")
+        if w.get("starred") and not shut:
+            boat = getattr(self.ark, "lifeboat", None)
+            in_boat = bool(boat and any(x.get("work") == id for x in boat.lies().values()))
+            out[0] += " It carries a Captain's star (already in the Life Boat)." if in_boat else f" It carries a Captain's star for the Life Boat (`lifeboat` do: propose, number: {id})."
         if w["note"]: out.append(f"The card says: \"{words.quoted(w['note'])}\"")
         out.append(about)
         pages = st.rows("select * from guestbook where work=? order by id", id)
@@ -361,10 +427,10 @@ class Works:
     async def close(self) -> None: await self._inside.close()
 
     def _front(self, who: str) -> str:
-        one = lambda w: f'<li value="{w["id"]}"><a href="/{w["id"]}/">{escape(w["title"])}</a>, {CALLED[w["kind"]]} by {escape(self.ark.name_of(w["who"]))}' + (f"<br>{escape(w['note'])}" if w["note"] else "")
+        one = lambda w: f'<li value="{w["id"]}"><a href="/{w["id"]}/">{escape(w["title"])}</a>{" ★" if w.get("starred") else ""}, {CALLED[w["kind"]]} by {escape(self.ark.name_of(w["who"]))}' + (f"<br>{escape(w['note'])}" if w["note"] else "")
         shown = lambda of, **how: "<ol>" + "".join(one(w) for w in of if not w["wrapped"]) + "</ol>"
         sets, alone = together(self.ark, self.list(200)); rest = self.list(200, stored=True)
-        return '<!doctype html><meta charset="utf-8"><title>The gallery</title><h1>The gallery</h1>' + shown(alone) + "".join(f"<h2>{escape(p['title'])}</h2>{shown(of)}" for p, of in sets) + (f"<h2>In the storeroom</h2>{shown(rest)}" if rest else "")
+        return '<!doctype html><meta charset="utf-8"><title>The gallery</title><h1>The gallery</h1>' + shown(alone) + "".join(f"<h2>{escape(p['title'])}{' ★' if p.get('starred') else ''}</h2>{shown(of)}" for p, of in sets) + (f"<h2>In the storeroom</h2>{shown(rest)}" if rest else "")
 
     def _open(self, id: int, who: str) -> tuple[str, dict[str, Path]] | None:
         self.unwrap()

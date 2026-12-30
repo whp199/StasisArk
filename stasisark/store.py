@@ -28,10 +28,10 @@ create table if not exists state(key text primary key, value text not null);
 create table if not exists letters(id integer primary key, ts real, sender text, recipient text, subject text, body text, opens real, read real, reply_to integer, card integer, secret integer default 0, inside text);
 create table if not exists notes(id integer primary key, ts real, who text, text text, off real);
 create table if not exists shares(id integer primary key, ts real, who text, kind text, title text, url text, image text, comment text, data text);
-create table if not exists projects(id integer primary key, slug text unique, title text, about text, owner text, status text, created real, updated real);
+create table if not exists projects(id integer primary key, slug text unique, title text, about text, owner text, status text, created real, updated real, starred real);
 create table if not exists members(project integer, who text, primary key(project, who));
 create table if not exists project_log(id integer primary key, project integer, ts real, who text, text text);
-create table if not exists works(id integer primary key, ts real, who text, project integer, title text, note text, kind text, entry text, thumb text, sealed text, bytes integer, stored real, hung_for integer);          -- stored: since when it rests in the storeroom and not on the wall. hung_for: if it was put to another project since, the one it was hung for (0: none; below zero: it counts there only once it is back)
+create table if not exists works(id integer primary key, ts real, who text, project integer, title text, note text, kind text, entry text, thumb text, sealed text, bytes integer, stored real, hung_for integer, starred real);          -- stored: since when it rests in the storeroom and not on the wall. hung_for: if it was put to another project since, the one it was hung for (0: none; below zero: it counts there only once it is back). starred: Captain's star for the Life Boat
 create table if not exists guestbook(id integer primary key, work integer, ts real, who text, loved text, change text, crossed text);   -- crossed: what stood there before
 create table if not exists diary(id integer primary key, ts real, who text, day text, summary text, text text);
 create table if not exists memories(id integer primary key, ts real, who text, about text, text text, source text, sure integer, event integer, gone real, history real);          -- history: since when it is over for her. It stays word for word, and comes to her only when she looks for it

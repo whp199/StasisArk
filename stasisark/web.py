@@ -405,6 +405,12 @@ async def sign(ark, id: int, loved: str, change: str | None = None): ark.works.s
 
 
 @verb
+async def star(ark, work: int | None = None, project: int | None = None, on: bool | None = None):
+    """A Captain's star: a quiet nod that a piece or a project belongs in the Life Boat."""
+    return ark.works.star(work=work, project=project, on=on)
+
+
+@verb
 async def item(ark, id: int):
     i, less = ark.finds.get(id) if ark.finds.for_captain(id) else None, ""
     if not i: raise No("That has been cleared away.")

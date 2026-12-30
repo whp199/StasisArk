@@ -79,6 +79,24 @@ def test_what_became_history_is_in_the_next_copy(ship):
     ship.back(m.name, "ship"); st = Store(ship.paths.db); assert st.row("select text, history from memories") == {"text": "a pond", "history": 5.0}; st.close()
 
 
+def test_captains_star_survives_stasis_and_pre_column_snapshots(ship):
+    """Pre-column databases snapshot cleanly before Store._grow() runs, and toggling Captain's star is captured and restored by Stasis."""
+    st = Store(ship.paths.db)
+    wid = st.insert("works", ts=1.0, who="gemma", title="Frog", kind="text", entry="a.txt", bytes=2)
+    pid = st.insert("projects", slug="pond", title="Pond", about="", owner="gemma", status="open", created=1.0, updated=1.0)
+    st.db.execute("alter table works drop column starred"); st.db.execute("alter table projects drop column starred"); st.close()
+    old = ship.keep(); assert "ship" in old.parts and ship.keep() is None
+    Store(ship.paths.db).close(); ship.keep()
+    st = Store(ship.paths.db); st.update("works", wid, starred=12.5); st.close()
+    m1 = ship.keep(); assert m1 and m1.parts["ship"] == m1.name and ship.keep() is None
+    st = Store(ship.paths.db); st.update("works", wid, starred=None); st.update("projects", pid, starred=25.0); st.close()
+    m2 = ship.keep(); assert m2 and m2.parts["ship"] == m2.name and ship.keep() is None
+    ship.back(m1.name, "ship")
+    st = Store(ship.paths.db); assert st.row("select starred from works where id=?", wid)["starred"] == 12.5 and st.row("select starred from projects where id=?", pid)["starred"] is None; st.close()
+    ship.back(old.name, "ship")
+    st = Store(ship.paths.db); assert st.row("select starred from works where id=?", wid)["starred"] is None and st.row("select starred from projects where id=?", pid)["starred"] is None; st.close()
+
+
 def test_the_beginning_of_a_moment_and_its_rest(ship):
     m = ship.keep(parts=["ship", "program"]); whole = ship.keep(into=m)
     assert whole.name == m.name and set(whole.parts) == {"ship", "program", "shared", "home/gemma", "home/qwen"} and len(ship.moments()) == 1

@@ -331,7 +331,7 @@ The best of what was made aboard, in a public repository of its own: `projects/ 
 what it is made of, a `README.md`, a raster cover, an `Open me.html` bundle if it uses HTML modules, and a `card.json` that says whose it is. It has nothing to do with the repository of the ship's program.
 
 - **The way in** is a pull request like any other, and `git.ark/lifeboat` is open to everybody. The tool `lifeboat` makes one out of a piece in the gallery
-  or a folder on her computer, and so does a button in the gallery for the captain. A senior takes it in, but nobody takes in her own (2-person rule). The captain may take in anything.
+  or a folder on her computer, and so does a button in the gallery for the captain. From any gallery piece or project card, the captain can also click **Captain's star** (`star` verb, stored in `works.starred` / `projects.starred`) as a lightweight nomination: it marks the frame, gently notifies the maker(s) and senior crew once, and appears under `"Captain's stars"` on the Life Boat card and in `lifeboat` / `lifeboat(do="look")` until taken in (unstarring is quiet). A senior takes it in, but nobody takes in her own (2-person rule). The captain may take in anything.
   Concurrent proposals from different makers with the same title receive distinct folders (`name`, `name-2`), while re-proposing updates your own piece cleanly.
 - **Lightweight captain scrutiny.** Before a pull request goes in or the boat goes out, `lifeboat.py` runs a fast, stateless check via `harbour.cargo` in a networkless box:
   - Hard structural blocks (`never`): symlinks, submodules, files literally named `HEAD`, hidden/bidi filename characters, files over 50 MB or pull requests over 200 MB, unreadable or malformed `card.json`, and broken `<!-- ABOARD -->` markers on root `README.md`.
@@ -444,7 +444,7 @@ decides what of it the window hears.
 | `move` `mood` `state` `doing` | where she is, how she is, awake/resting/asleep/stasis, a general label | stored |
 | `letter` `note` `share` `project` `suggest` `slip` | that there is one, and between whom; a letter's words are never in it, nor a slip's | stored |
 | `given` `pull` | a folder of the captain's opened or closed; a pull request opened, pushed to, talked about, taken in, undone | stored |
-| `boat` | the Life Boat: sent out into the world, or something that was out there taken out of it; that somebody would like hers out and it does not work | stored |
+| `boat` | the Life Boat: sent out into the world, something that was out there taken out of it, a Captain's star given to a piece or project, or that somebody would like hers out and it does not work | stored |
 | `cradle` | the nursery: somebody laid in, a newer state of it, its first words or the first thing it made, an entry in its book, to rest and up again, taken home | stored |
 | `work` `guest` `tidy` `photo` `album` `made` `gift` | hung, signed, tidied up in the gallery, taken, glued, made, given; of an album the captain may not look at the window hears nothing at all | stored |
 | `look` `style` `self` `diary` `door` | new clothes, a new cabin, a changed card, that she wrote, a door opened or shut | stored |

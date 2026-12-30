@@ -49,18 +49,42 @@ async def _all(ctx) -> str:
     for top, title in TITLES.items():
         if some := [p for at, p in boat.here.items() if at.startswith(f"{top}/")]: out.append(f"{title}:\n" + "\n".join(f"- {_called(p)}: {is_[p['is']]}" for p in some[:MANY]) + (f"\n- and {len(some) - MANY} more" if len(some) > MANY else ""))
     if open := _waiting(ctx): out.append(open)
+    if stars := _starred(ctx): out.append(stars)
     out.append(f"How it goes: `lifeboat` with do: propose and the number of something in the gallery, or with a path, a kind and a title. A senior who has not proposed it herself takes it in, or the captain. With git it is `git clone http://git.ark/{g['slug']}`, one folder for each piece ({', '.join(f'{t}/its-name' for t in CALLED)}) with a card.json like the others, and a pull request." + (" You and the other seniors look after it. do: look shows what would go out now, and do: send with that commit sends it." if me.file.senior else ""))
     return "\n\n".join(out)
 
 
 async def _look(ctx) -> str:
-    """What would go out now, plus any open Life Boat pull requests waiting to go in."""
-    boat, me = ctx.ark.lifeboat, ctx.seat; open_ = _waiting(ctx)
-    if not boat.address and open_:
+    """What would go out now, plus any open Life Boat pull requests and Captain's stars."""
+    boat, me = ctx.ark.lifeboat, ctx.seat; extra = "\n\n".join(filter(None, (_waiting(ctx), _starred(ctx))))
+    if not boat.address and extra:
         msg = "The Life Boat has no address any more, so nothing goes out. What was sent before may still be out there. Only the captain can give it a new one." if boat.been_out() else "The Life Boat has no address out there yet, so everything stays aboard. Only the captain can give it one."
-        return f"{msg}\n\n{open_}"
+        return f"{msg}\n\n{extra}"
     text = _goes(await boat.before(me.id), me)
-    return f"{text}\n\n{open_}" if open_ else text
+    return f"{text}\n\n{extra}" if extra else text
+
+
+def _starred(ctx) -> str:
+    """Starred gallery works and projects not yet in the Life Boat."""
+    boat, name = ctx.ark.lifeboat, ctx.ark.name_of
+    stars = boat.starred()
+    lines = []
+    for w in stars["works"]:
+        who = "you" if w["who"] == ctx.seat.id else name(w["who"])
+        status = f", proposed in pull request {w['pull']}" if w["pull"] else f" (`lifeboat do: propose, number: {w['id']}`)"
+        lines.append(f"- Gallery {w['id']}. \"{words.quoted(w['title'])}\" by {who}{status}")
+    for p in stars["projects"]:
+        by = words.listed(["you" if m == ctx.seat.id else name(m) for m in p["with"]])
+        if p["works"]:
+            ids = ", ".join(f"{w['id']} \"{words.quoted(w['title'])}\"" + (f" (pull request {w['pull']})" if w["pull"] else "") for w in p["works"][:6])
+            more = f" and {len(p['works']) - 6} more" if len(p["works"]) > 6 else ""
+            unproposed = [w["id"] for w in p["works"] if not w["pull"]]
+            hint = f" (`lifeboat do: propose, number: {unproposed[0]}`)" if unproposed else ""
+            lines.append(f"- Project {p['id']}. \"{words.quoted(p['title'])}\" by {by} — gallery {ids}{more}{hint}")
+        else:
+            lines.append(f"- Project {p['id']}. \"{words.quoted(p['title'])}\" by {by} — in /ark/shared/projects/{p['slug']} (`lifeboat do: propose, path: /ark/shared/projects/{p['slug']}`)")
+    if not lines: return ""
+    return "Captain's stars (nominated for the Life Boat):\n" + "\n".join(lines[:20]) + (f"\n- and {len(lines) - 20} more" if len(lines) > 20 else "")
 
 
 def _waiting(ctx) -> str:

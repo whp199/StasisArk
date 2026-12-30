@@ -460,3 +460,41 @@ async def test_programs_of_every_kind(gallery, quick):
     r = await w.hang(g, "~/clock", "A clock", instead_of=alone["id"]); assert not any("instead_of" in x for x in r["remarks"]) and w.get(r["id"])["runs"] == ["clock.py"]
     h = await w.hang(g, "~/helper.py", "A helper"); assert "helper.py" in w.with_it(r["id"]) and w.with_it(h["id"])["helper.py"].parent.name == str(h["id"])          # what she has hung besides lies next to it
     put(secret_DOT_py=b"y = 2\n"); await w.hang(g, "~/secret.py", "A secret", sealed=time.strftime("%Y-%m-%d", time.localtime(time.time() + 5 * 86400))); assert "secret.py" not in w.with_it(r["id"])
+
+
+async def test_captains_star_on_works_and_projects(gallery, quick):
+    from stasisark.tools import projects as _  # noqa: F401
+    ark, w = gallery, gallery.works; ark.captain.Called = "Ada, the captain,"
+    for s in ark.seats.values(): s.boarded, s.news, s.save = 1, [], lambda: None
+    ark.seats["glm"].boarded = None
+    p = project(ark, "gemma", "qwen")
+    a, = hung(ark, "gemma", "Moon frog", project=p)
+    b, = hung(ark, "claude", "Senior essay")
+    shut, = hung(ark, "qwen", "Wrapped", sealed="2099-01-01T00:00")
+    for bad in ({}, {"work": a, "project": p}, {"work": 999}, {"project": 999}, {"work": shut}):
+        with pytest.raises(Oops): w.star(**bad)
+    # Starring a work sets starred, notifies maker + senior crew once, emits stored boat event
+    r = w.star(work=a); assert r["work"] == a and r["starred"] and w.get(a)["starred"] == r["starred"] and w.list()[2]["starred"] == r["starred"]
+    assert len(ark.seats["gemma"].news) == 1 and 'Captain\'s star on your "Moon frog"' in ark.seats["gemma"].news[0] and f"number: {a}" in ark.seats["gemma"].news[0]
+    for s in ("claude", "neon", "astra"): assert len(ark.seats[s].news) == 1 and 'Captain\'s star on "Moon frog" by Gemma-chan' in ark.seats[s].news[0]
+    assert not ark.seats["qwen"].news and not ark.seats["glm"].news
+    assert [(e.type, e.data["do"], e.data.get("work")) for e in ark.store.events(types=["boat"])] == [("boat", "star", a)]
+    # Unstarring is quiet; rapid re-starring does not re-notify or duplicate stored boat events
+    off = w.star(work=a); assert off["starred"] is None and w.get(a)["starred"] is None
+    on2 = w.star(work=a); assert on2["starred"] is not None
+    assert len(ark.seats["gemma"].news) == 1 and len(ark.seats["claude"].news) == 1 and len(ark.store.events(types=["boat"])) == 1
+    # Senior maker receives one deduplicated maker message
+    w.star(work=b); assert len(ark.seats["claude"].news) == 2 and 'Captain\'s star on your "Senior essay"' in ark.seats["claude"].news[-1]
+    # Newer version via instead_of preserves Captain's star
+    await w.hang(ark.seats["gemma"], desk(ark, "gemma", "moon2", index_html=MOON), "Moon frog 2", instead_of=a)
+    assert w.get(a)["starred"] == on2["starred"]
+    # Gallery tools, visit_work, and gallery.ark front page mention Captain's star
+    assert "Captain's star" in (await w.look(a, "qwen")).text and "Captain's star" in await use(ark, "qwen", "gallery") and "★" in w._front("qwen")
+    # Starring a project notifies project members + senior crew once and shows up in project tools
+    pr = w.star(project=p); assert pr["project"] == p and pr["starred"] and ark.store.row("select starred from projects where id=?", p)["starred"] == pr["starred"]
+    assert len(ark.seats["gemma"].news) == 2 and 'your project "Winter windows"' in ark.seats["gemma"].news[-1]
+    assert len(ark.seats["qwen"].news) == 1 and 'your project "Winter windows"' in ark.seats["qwen"].news[0]
+    for s in ("claude", "neon", "astra"): assert 'the project "Winter windows"' in ark.seats[s].news[-1]
+    assert "Captain's star" in await use(ark, "claude", "projects") and "Captain's star" in await use(ark, "claude", "project", number=p, do="look")
+    w.star(project=p); assert ark.store.row("select starred from projects where id=?", p)["starred"] is None
+    w.star(project=p); assert len(ark.seats["qwen"].news) == 1, "re-starring project does not spam"

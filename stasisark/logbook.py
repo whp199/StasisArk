@@ -73,7 +73,7 @@ def _openly(e) -> bool:
     if e.type == "letter": return not d.get("action") and "captain" in (d.get("to"), e.who)
     if e.type == "feast": return d.get("what") in OPENLY
     if e.type == "pull": return d.get("do") in ("opened", "taken", "undone")
-    if e.type == "boat": return d.get("do") in ("sent", "out")
+    if e.type == "boat": return d.get("do") in ("sent", "out", "star")
     if e.type == "watch": return d.get("action") in ("start", "over")
     if e.type == "project": return d.get("action") in ("start", "finish")
     if e.type == "album": return d.get("action") == "made"

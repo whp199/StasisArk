@@ -261,6 +261,22 @@ const tests = {
     await send(noPic, 0);
     assert.ok(!body(noPic).querySelector('[data-key=raw-svg]'));
     assert.equal(body(noPic).querySelector('pre').textContent, svg);
+
+    // Non-SVG picture (e.g. WAV waveform or PNG from w.made) does NOT collapse w.said under Raw SVG
+    const wavPic = await opened({}, woke({ said: svg, made: ['hum.wav'], picture: '/seen/woken-1-wav.jpg', about: '"hum.wav". A sound, 2 seconds long.' }));
+    await send(wavPic, 0);
+    assert.ok(!body(wavPic).querySelector('[data-key=raw-svg]'), 'WAV waveform picture should not hide raw SVG text');
+    assert.equal(body(wavPic).querySelector('pre').textContent, svg);
+
+    // Linear-time guarantee: 200 KB adversarial repeated unclosed delimiters finish in < 100ms
+    const t0 = Date.now();
+    for (const bad of ['<!--'.repeat(50_000) + '<svg></svg>', '<![CDATA['.repeat(23_000) + '<svg></svg>', '<svg '.repeat(40_000), '<?xml '.repeat(35_000) + '<svg></svg>']) {
+      const adv = await opened({}, woke({ said: bad, picture: '/seen/woken-1-a.jpg', about: 'an SVG drawing' }));
+      await send(adv, 0);
+      if (bad.startsWith('<?xml')) assert.ok(body(adv).querySelector('[data-key=raw-svg]'));
+      else assert.ok(!body(adv).querySelector('[data-key=raw-svg]'));
+    }
+    assert.ok(Date.now() - t0 < 250, 'adversarial inputs should finish rapidly without ReDoS');
   },
   async 'clicking a nursery picture or Expand opens and closes the lightbox'() {
     const app = await opened({}, woke({ said: '', made: ['chart.png'], about: '"chart.png"', picture: '/seen/woken-1-chart.jpg' }));

@@ -1041,11 +1041,23 @@ def test_inline_svg_extraction_and_normalization():
     nested = '<svg width="100" height="100"><svg x="10"><rect width="20" height="20"/></svg><circle cx="50" cy="50" r="5"/></svg>'
     assert extract(f"<!-- <svg> fake -->\n{nested}\ntail") == nested
 
-    # Non-SVG prose, self-closing <svg/>, unclosed/truncated <svg>, oversized SVG
+    # Non-SVG prose, self-closing <svg/>, unclosed/truncated <svg>, unclosed comment, oversized SVG
     assert extract("plain words") == ""
     assert extract("Usage: prints <svg/> to stdout") == ""
     assert extract("<svg width='100'><circle cx='50'") == ""
+    assert extract("<!-- unclosed <svg><circle/></svg>") == ""
     assert extract("<svg>" + "a" * (nursery.SVG_CAP + 100) + "</svg>") == ""
+
+    # _normalize_svg rejects leading comments and does not false-match data-xmlns=
+    assert norm("<!-- comment --><svg><circle/></svg>") == ""
+    dx = norm('<svg data-xmlns="fake" data-xmlns:xlink="fake"><use xlink:href="#a"/></svg>')
+    assert ' xmlns="http://www.w3.org/2000/svg"' in dx and ' xmlns:xlink="http://www.w3.org/1999/xlink"' in dx
+
+    # Linear-time guarantee: 200 KB adversarial repeated unclosed delimiters finish in < 0.1s
+    t0 = time.monotonic()
+    for bad in ("<!--" * 50_000 + "<svg></svg>", "<![CDATA[" * 23_000 + "<svg></svg>", "<svg " * 40_000):
+        assert extract(bad) == ""
+    assert time.monotonic() - t0 < 0.1
 
 
 async def test_inline_svg_stdout_and_book_render(aboard):
@@ -1154,4 +1166,9 @@ print('<svg width="120" height="120"><circle cx="60" cy="60" r="40" fill="#c93f3
     # 6. Taking cradle 1 home cleans up its book-rendered cached JPEG
     await use(ark, "gemma", "tend_cradle", number=1, do="home")
     assert not book_pic.exists()
+
+    # 7. Symlinked /tmp/out on a timed-out wake is consistently ignored (not followed)
+    await lay(ark, name="SymOut", files={"main.sh": "rm -f /tmp/out && ln -s /etc/hostname /tmp/out\nsleep 30\n"})
+    w_sym = await ark.nursery.wake("claude", 6, seconds=1)
+    assert w_sym.late and w_sym.said == "" and w_sym.svg == ""
 

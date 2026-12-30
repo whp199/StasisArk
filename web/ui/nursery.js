@@ -20,25 +20,42 @@ const STAYS = 'What could be a key by its name does not come along, nor what the
 // What each of them answered last, as long as the page is open: its card may be put away before it has thought of something.
 const LAST = new WeakMap(), last = ship => LAST.get(ship) || LAST.set(ship, new Map()).get(ship);
 const numbers = n => (n ? `made of ${n.toLocaleString('en-GB')} numbers` : null);
-const SVG_TOK = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(\/?)svg(?=[\s/>])(?:[^"'>/]|\/(?!>)|"[^"]*"|'[^']*')*(\/?)>/gi;
+function scanTagEnd(s, i) {
+  let q = '';
+  for (; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === q) q = ''; } else if (c === '"' || c === "'") q = c; else if (c === '>') return i;
+  }
+  return -1;
+}
 function splitSvg(text, allowTruncated = false) {
-  const s = String(text ?? ''); if (!/<svg(?=[\s/>])/i.test(s)) return null;
-  SVG_TOK.lastIndex = 0; let depth = 0, start = -1, end = -1, m;
-  while ((m = SVG_TOK.exec(s))) {
-    const [, closing, selfClosing] = m; if (closing === undefined) continue;
-    if (closing) { if (depth > 0 && --depth === 0) { end = m.index + m[0].length; break; } }
-    else if (!selfClosing) { if (depth === 0) start = m.index; depth++; }
+  const s = String(text ?? ''), n = s.length; let pos = 0, depth = 0, start = -1, end = -1;
+  while ((pos = s.indexOf('<', pos)) >= 0) {
+    if (s.startsWith('<!--', pos)) { const e = s.indexOf('-->', pos + 4); if (e < 0) break; pos = e + 3; continue; }
+    if (s.startsWith('<![CDATA[', pos)) { const e = s.indexOf(']]>', pos + 9); if (e < 0) break; pos = e + 3; continue; }
+    const head = s.slice(pos, pos + 5).toLowerCase();
+    if (head.startsWith('<svg') && pos + 4 < n && ' \t\r\n/>'.includes(s[pos + 4])) {
+      const e = scanTagEnd(s, pos + 4); if (e < 0) break;
+      if (s[e - 1] !== '/') { if (depth === 0) start = pos; depth++; }
+      pos = e + 1;
+    } else if (head === '</svg' && pos + 5 < n && ' \t\r\n>'.includes(s[pos + 5])) {
+      const e = s.indexOf('>', pos + 5); if (e < 0) break;
+      if (depth > 0 && --depth === 0) { end = e + 1; break; }
+      pos = e + 1;
+    } else pos++;
   }
   if (start < 0) return null;
   const complete = end > start; if (!complete && !allowTruncated) return null;
-  let rawStart = start; const decl = s.slice(0, start).match(/<\?xml[\s\S]*?\?>\s*$/i); if (decl) rawStart -= decl[0].length;
-  return { before: s.slice(0, rawStart).trim(), raw: s.slice(rawStart, complete ? end : s.length).trim(), after: complete ? s.slice(end).trim() : '', complete };
+  let rawStart = start; const lead = s.slice(0, start).trimEnd();
+  if (lead.endsWith('?>')) { const xi = lead.toLowerCase().lastIndexOf('<?xml'); if (xi >= 0 && !lead.slice(xi + 5, -2).includes('?>')) rawStart = xi; }
+  return { before: s.slice(0, rawStart).trim(), raw: s.slice(rawStart, complete ? end : n).trim(), after: complete ? s.slice(end).trim() : '', complete };
 }
+const svgPicture = w => !!w.picture && (w.about === 'an SVG drawing' || /\.svg["”]?$/i.test(w.about || ''));
 // Full-window lightbox for any darkroom-rendered nursery picture (never raw untrusted SVG in the DOM).
 let lightbox = null;
 function expand(src, alt, title = '') {
   lightbox?.close(); const from = document.activeElement;
-  const close = () => { if (!lightbox || lightbox.el !== overlay) return; lightbox = null; document.removeEventListener?.('keydown', onKey, true); overlay.remove(); if (from?.focus) from.focus({ preventScroll: true }); };
+  const close = () => { if (!lightbox || lightbox.el !== overlay) return; lightbox = null; document.removeEventListener?.('keydown', onKey, true); overlay.remove(); if (from?.isConnected) from.focus?.({ preventScroll: true }); };
   const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } };
   const shut = h('button.tool.close', { type: 'button', title: 'Close', 'aria-label': 'Close', 'data-key': 'lightbox-close', onclick: close }, icon('close', 22));
   const sheet = h('div.lightbox-sheet.paper', { onclick: e => e.stopPropagation() }, h('header', null, h('h3', null, bare(title || 'Rendering')), shut), h('div.lightbox-stage', null, h('img', { src, alt })));
@@ -102,7 +119,7 @@ export function small(app, id, o, came = null) {
   const saveEdit = () => at.run('edit', async () => { const cur = editing; if (!cur) return; await call('cradle_edit', { id, entry: cur.id, text: cur.text.trim(), ...(cur.hasHow ? { how: cur.how.trim() } : {}) }); editing = null; ship.fresh(0); });
   // What it answered, in its own words, and what it has made.
   const answer = (w, shown, name) => {
-    const svg = w.picture && w.said ? splitSvg(w.said, true) : null;
+    const svg = svgPicture(w) && w.said ? splitSvg(w.said, true) : null;
     const print = w.picture ? (w.print ??= pictureView(w.picture, w.about, name, { onload: show })) : null;
     return h('div.note', { role: 'status' }, w.asked ? h('p.quiet.asked', null, 'You said: ', lines(w.asked)) : null,
       svg ? [svg.before ? h('pre', null, lines(svg.before)) : null, print, svg.after ? h('pre', null, lines(svg.after)) : null,

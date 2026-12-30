@@ -173,7 +173,7 @@ class LifeBoat:
     def starred(self) -> dict[str, list[dict[str, Any]]]:
         """Starred gallery works and projects not yet in the Life Boat, with any open Life Boat PR numbers."""
         st = self.ark.store
-        wrapped = self.ark.works._wrapped if self.ark.works else (lambda w: bool(w["sealed"]) and not st.get(f"opened:{w['id']}"))
+        wrapped = getattr(self.ark.works, "_wrapped", None) or (lambda w: bool(w["sealed"]) and not st.get(f"opened:{w['id']}"))
         aboard = {p["work"] for p in self.lies().values() if p.get("work")}
         proposed: dict[int, int] = {}
         if g := self.row():

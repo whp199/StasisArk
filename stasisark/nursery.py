@@ -104,10 +104,9 @@ FIRST = "first"                         # the folder beside its states in which 
 BOOK = "book.md"                        # so its book is called when it goes home
 CUT = re.compile(r"\n\[\.\.\. [\d,]+ bytes in the middle are left out \.\.\.\]\n")          # boxd.py writes that where it has left something out
 SVG_CAP = 2 << 20                       # max raw stdout bytes inspected for an inline <svg>...</svg>
-_SVG_TOK = re.compile(r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<(/?)svg(?=[\s/>])(?:[^\"'>/]|/(?!>)|\"[^\"]*\"|'[^']*')*(/?)>", re.I | re.S)
-_SVG_XMLNS = re.compile(r"\bxmlns\s*=", re.I)
-_SVG_XLINK = re.compile(r"\bxlink:", re.I)
-_SVG_XMLNS_XLINK = re.compile(r"\bxmlns:xlink\s*=", re.I)
+_SVG_XMLNS = re.compile(r"(?<=\s)xmlns\s*=", re.I)
+_SVG_XLINK = re.compile(r"(?<=\s)xlink:", re.I)
+_SVG_XMLNS_XLINK = re.compile(r"(?<=\s)xmlns:xlink\s*=", re.I)
 WOKEN = "woken-"                        # so the names of those files begin that are only for the captain's page, until it wakes again or the ship starts (ark.keep)
 MAX_STAYED = 100                        # cap on listed excluded names, matching boxd.py
 
@@ -443,21 +442,22 @@ class Nursery:
                 timeout=seconds, guest=True,
             )
             if r.code is None and not r.timed_out: raise ComputerError(r.out)
-            all_, got_raw, raw_svg_text = r.out.removesuffix(r.note), False, ""
+            async def read_out(limit: int) -> bytes:
+                if (await box.run(OURS + "[ -f /tmp/out -a ! -L /tmp/out ]", timeout=5, guest=True)).code != 0: return b""
+                return await box.read("/tmp/out", limit=limit)
+            all_, got_raw = r.out.removesuffix(r.note), False
             if r.timed_out and not all_:
-                try: raw = await box.read("/tmp/out", limit=SVG_CAP + 1)
+                try: raw = await read_out(SVG_CAP + 1)
                 except OSError: all_ = (await box.run(OURS + "[ -f /tmp/out -a ! -L /tmp/out ] && head -c 65536 /tmp/out", timeout=5, guest=True)).out
                 else:
                     over, said = len(raw) > SVG_CAP, plain(raw[:SVG_CAP]).strip()
-                    w.said, w.more = said[:SAID], over or len(said) > SAID
-                    raw_svg_text, got_raw = said, True
+                    w.said, w.more, w.svg, got_raw = said[:SAID], over or len(said) > SAID, _extract_svg(said), True
             if not got_raw:
                 said = all_[:m.start() if (m := CUT.search(all_)) else None].strip()
-                w.said, w.more = said[:SAID], bool(m) or len(said) > SAID
-                raw_svg_text = said
-                if m and not _extract_svg(raw_svg_text):
-                    with contextlib.suppress(OSError): raw_svg_text = plain(await box.read("/tmp/out", limit=SVG_CAP))
-            w.svg = _extract_svg(raw_svg_text)
+                w.said, w.more, w.svg = said[:SAID], bool(m) or len(said) > SAID, _extract_svg(said)
+                if m and not w.svg:
+                    with contextlib.suppress(OSError):
+                        if raw := await read_out(SVG_CAP): w.svg = _extract_svg(plain(raw))
             w.seconds, w.code, w.late = r.seconds, r.code, r.timed_out
             w.trouble = "\n".join(filter(None, ((await box.run(OURS + "tail -c 3000 /tmp/trouble", timeout=10, guest=True)).out.strip(), r.note)))
             there = await box.run(FOUND, timeout=10, guest=True); size = 0
@@ -703,37 +703,63 @@ def _onto_disk(name: str, lies: dict[str, Path], book: str) -> Path:
         return new.rename(to)
 
 
+def _scan_tag_end(text: str, i: int) -> int:
+    """Index of closing '>' for an XML tag, skipping single/double quoted attribute values, or -1 if unclosed."""
+    n, q = len(text), ""
+    while i < n:
+        c = text[i]
+        if q:
+            if c == q: q = ""
+        elif c in ('"', "'"): q = c
+        elif c == ">": return i
+        i += 1
+    return -1
+
+
 def _extract_svg(text: str) -> str:
-    """Extract the first complete balanced <svg ...>...</svg> block from text, up to SVG_CAP."""
-    if not text or "<svg" not in text.lower(): return ""
+    """Extract the first complete balanced <svg ...>...</svg> block in strict O(N) linear time, up to SVG_CAP."""
+    if not text: return ""
     if len(text) > SVG_CAP: text = text[:SVG_CAP]
-    depth, start = 0, -1
-    for m in _SVG_TOK.finditer(text):
-        closing, self_closing = m.group(1), m.group(2)
-        if closing is None: continue
-        if closing:
+    n, pos, depth, start = len(text), 0, 0, -1
+    while (pos := text.find("<", pos)) >= 0:
+        if text.startswith("<!--", pos):
+            if (end := text.find("-->", pos + 4)) < 0: break
+            pos = end + 3; continue
+        if text.startswith("<![CDATA[", pos):
+            if (end := text.find("]]>", pos + 9)) < 0: break
+            pos = end + 3; continue
+        head = text[pos:pos + 5].lower()
+        if head.startswith("<svg") and pos + 4 < n and text[pos + 4] in " \t\r\n/>":
+            if (end := _scan_tag_end(text, pos + 4)) < 0: break
+            if text[end - 1] != "/":
+                if depth == 0: start = pos
+                depth += 1
+            pos = end + 1
+        elif head == "</svg" and pos + 5 < n and text[pos + 5] in " \t\r\n>":
+            if (end := text.find(">", pos + 5)) < 0: break
             if depth > 0:
                 depth -= 1
                 if depth == 0:
-                    out = text[start:m.end()]
+                    out = text[start:end + 1]
                     return out if len(out.encode("utf-8", "replace")) <= SVG_CAP else ""
-        elif not self_closing:
-            if depth == 0: start = m.start()
-            depth += 1
+            pos = end + 1
+        else:
+            pos += 1
     return ""
 
 
 def _normalize_svg(svg: str) -> str:
-    """Ensure a complete <svg ...>...</svg> carries the SVG namespace(s) so Chrome renders it cleanly as an image."""
+    """Ensure a complete <svg ...>...</svg> starts with an opening <svg> tag and carries SVG namespace(s)."""
     svg = svg.strip()
     if not svg or len(svg.encode("utf-8", "replace")) > SVG_CAP: return ""
-    m = _SVG_TOK.match(svg)
-    if not m or m.group(1) or m.group(2): return ""
-    open_tag, add = m.group(0), ""
+    if len(svg) < 5 or svg[:4].lower() != "<svg" or svg[4] not in " \t\r\n/>": return ""
+    end = _scan_tag_end(svg, 4)
+    if end < 0 or svg[end - 1] == "/": return ""
+    open_tag, add = svg[:end + 1], ""
     if not _SVG_XMLNS.search(open_tag): add += ' xmlns="http://www.w3.org/2000/svg"'
     if _SVG_XLINK.search(svg) and not _SVG_XMLNS_XLINK.search(open_tag): add += ' xmlns:xlink="http://www.w3.org/1999/xlink"'
     if add: open_tag = open_tag[:4] + add + open_tag[4:]
-    return open_tag + svg[m.end():]
+    return open_tag + svg[end + 1:]
 
 
 def _field(who: str, key: str) -> str: return "" if who == "captain" else f" ({key})"          # on the captain's page none of them is called that

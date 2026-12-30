@@ -170,5 +170,73 @@ const tests = {
   async 'and a piece says where it belongs'() {
     const app = aboard({ reply: (v, { id }) => ({ ...HERS.find(w => w.id === id), guests: [], stored: id === 8 ? 5 : null }) }); await work(app, 8); assert.match(body(app).textContent, /from “The Lantern Walk”.*It rests in the storeroom/); await work(app, 9); assert.doesNotMatch(body(app).textContent, /from “|storeroom/);
   },
+  async 'a Captain’s star marks a piece and a project, and filters the wall'() {
+    kept.delete('gallery'); const now = Date.now() / 1000;
+    const W = HERS.map((w, i) => ({ ...w, ts: now - [60, 120, 180, 9e4, 9e5][i], starred: i === 0 ? 500 : null }));
+    let workStar = 500, projStar = null;
+    const app = aboard({
+      works: W,
+      more: { boat: { pieces: [], stars: { works: [], projects: [] } } },
+      reply: (v, a) => {
+        if (v === 'star') {
+          if (a.work) { workStar = workStar ? null : 600; return { work: a.work, starred: workStar, title: 'Ants' }; }
+          projStar = projStar ? null : 700; return { project: a.project, starred: projStar, title: WALK.title };
+        }
+        if (v === 'work') return { ...W.find(w => w.id === a.id), starred: a.id === 9 ? workStar : null, guests: [], text: 'Once.' };
+        if (v === 'project') return { ...WALK, starred: projStar, log: [], works: W.filter(w => w.project === 1) };
+        return {};
+      },
+    });
+    // Gallery wall: starred piece has both `.star` and `.new` badges, and `Starred, 1` filter chip works
+    await gallery(app);
+    assert.equal(body(app).querySelectorAll('.frame .star').length, 1);
+    assert.equal(body(app).querySelectorAll('.frame .new').length, 2);
+    assert.ok(button(app, /Starred, 1$/));
+    await button(app, /Starred, 1$/).fire('click'); assert.deepEqual(names(app), ['Ants']); assert.equal(button(app, /Starred, 1$/).attrs['aria-pressed'], 'true');
+
+    // Piece card: Captain's star toggles in place without reloading iframe.work, alongside `Into the Life Boat`
+    await work(app, 9);
+    const starB = () => body(app).querySelector('button.star'), frameEl = body(app).querySelector('iframe.work'), workCallsBefore = app.did.filter(d => d[0] === 'work').length;
+    assert.ok(frameEl);
+    assert.equal(starB().textContent, 'Starred for the Life Boat'); assert.equal(starB().attrs['aria-pressed'], 'true');
+    assert.ok(button(app, /^Into the Life Boat$/), 'direct Life Boat link stays');
+    await starB().fire('click'); await soon();
+    assert.deepEqual(app.did.find(d => d[0] === 'star'), ['star', { work: 9 }]);
+    assert.equal(starB().textContent, 'Captain’s star'); assert.equal(starB().attrs['aria-pressed'], 'false'); assert.ok(!starB().disabled); assert.equal(app.signs.length, 0, 'unstarring is quiet');
+    assert.equal(body(app).querySelector('iframe.work'), frameEl, 'interactive iframe is not reloaded');
+    assert.equal(app.did.filter(d => d[0] === 'work').length, workCallsBefore, 'no redundant work rebuild');
+    await starB().fire('click'); await soon();
+    assert.equal(starB().textContent, 'Starred for the Life Boat'); assert.equal(starB().attrs['aria-pressed'], 'true'); assert.ok(!starB().disabled); assert.match(app.signs[0][0], /Starred “Ants” for the Life Boat/);
+    app.hear({ type: 'boat', data: { do: 'unstar', work: 9 } }); await soon();
+    assert.equal(starB().textContent, 'Captain’s star'); assert.equal(body(app).querySelector('iframe.work'), frameEl, 'SSE star update also keeps iframe intact');
+    app.hear({ type: 'boat', data: { do: 'star', work: 9 } }); await soon();
+    assert.equal(starB().textContent, 'Starred for the Life Boat');
+
+    // Piece already in the Life Boat: omits star button when unstarred, allows unstarring when previously starred
+    app.ship.S.boat.pieces = [{ folder: 'projects/ants', work: 9, is: 'out' }];
+    workStar = null; await work(app, 9); assert.equal(starB(), null, 'no star button for unstarred piece already in Life Boat');
+    workStar = 600; await work(app, 9); assert.ok(starB());
+    await starB().fire('click'); await soon(); assert.ok(starB().up.hidden, 'unstarring an aboard piece hides the star row');
+    app.ship.S.boat.pieces = []; W[0].starred = workStar = 600;
+
+    // Project card: Captain's star toggles in place even while typing in "Leave them a note…"
+    await project(app, 1);
+    const pen = body(app).querySelector('input'), projCallsBefore = app.did.filter(d => d[0] === 'project').length;
+    pen.value = 'Draft note in progress';
+    assert.equal(starB().textContent, 'Captain’s star'); assert.equal(starB().attrs['aria-pressed'], 'false');
+    await starB().fire('click'); await soon();
+    assert.deepEqual(app.did.filter(d => d[0] === 'star').at(-1), ['star', { project: 1 }]);
+    assert.equal(starB().textContent, 'Starred for the Life Boat'); assert.equal(starB().attrs['aria-pressed'], 'true'); assert.ok(!starB().disabled);
+    assert.equal(pen.value, 'Draft note in progress', 'draft note stays untouched');
+    assert.equal(app.did.filter(d => d[0] === 'project').length, projCallsBefore, 'no rebuild while typing');
+    assert.equal(app.ship.S.projects[0].starred, 700);
+    await gallery(app);
+    assert.equal(body(app).querySelectorAll('.frame .star').length, 2, 'piece frame and starred project stack both carry stars');
+    assert.ok(button(app, /Starred, 4$/), 'starred piece plus 3 pieces in starred project');
+    // Without any starred items, the Starred filter chip is hidden
+    W.forEach(w => { w.starred = null; }); app.ship.S.projects.forEach(p => { p.starred = null; });
+    await gallery(app); assert.equal(button(app, /Starred,/), undefined);
+    kept.delete('gallery');
+  },
 };
 const name = process.argv[2]; if (name === '--list') console.log(Object.keys(tests).join('\n')); else await tests[name]();

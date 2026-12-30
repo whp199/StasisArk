@@ -52,8 +52,25 @@ export function lifeboat(app, o) {
   function build(card) {
     if (!card.set) { card.set = true; relist(card, app, build); } const B = ship.S.boat; if (!B) return h('p.quiet', null, OLD); if (goes && !at.busy && !same(B)) { goes = null; stale = true; }
     const P = (ship.S.pulls || []).filter(p => p.to === 'seniors'), open = P.filter(p => p.state === 'open'), done = P.filter(p => p.state !== 'open'), lies = B.pieces.filter(p => p.is !== 'gone'), shown = card.body.querySelector('details.done')?.open, elders = ship.S.seats.filter(s => ['senior', 'older'].includes(s.kin)).map(s => s.name);
+    const stars = B.stars || { works: [], projects: [] }, starWorks = stars.works || [], starProjects = stars.projects || [];
+    const starWork = w => h('li.pair', null,
+      h('button.found', { type: 'button', 'data-key': `star work ${w.id}`, onclick: once(() => app.open('work', w.id, { back: true })) },
+        w.thumb ? h('img', { src: `/thumb/${w.id}?${Math.round(w.ts)}`, alt: '', loading: 'lazy' }) : icon('frame', 40),
+        h('span', null, h('b', null, bare(w.title)), h('small', null, [ship.name(w.who), w.stored ? 'in the storeroom' : null, w.pull ? 'proposed' : null].filter(Boolean).join(' · ')))),
+      w.pull ? h('button', { type: 'button', onclick: once(() => pull(app, w.pull, { back: true })) }, 'Proposed')
+        : h('button', { type: 'button', onclick: once(() => propose(app, w, { back: true })) }, 'Into the Life Boat'));
+    const starProject = p => {
+      const members = p.with?.length ? p.with : [p.owner], solo = p.works?.length === 1 ? p.works[0] : null;
+      return h('li.pair', null,
+        h('button.project', { type: 'button', 'data-key': `star project ${p.id}`, onclick: once(() => app.open('project', p.id, { back: true })) },
+          h('span.crew', null, members.slice(0, 4).map(m => face(ship, m, 32))),
+          h('span', null, h('b', null, bare(p.title)), h('small', null, ['Project', listed(members.map(m => ship.name(m))), p.works?.length ? `${p.works.length} in the gallery` : 'not in the gallery yet'].filter(Boolean).join(' · ')))),
+        solo ? (solo.pull ? h('button', { type: 'button', onclick: once(() => pull(app, solo.pull, { back: true })) }, 'Proposed') : h('button', { type: 'button', onclick: once(() => propose(app, solo, { back: true })) }, 'Into the Life Boat'))
+          : h('button', { type: 'button', onclick: once(() => app.open('project', p.id, { back: true })) }, 'Open project'));
+    };
     return [h('div.from', null, icon('boat', 76), h('p', null, `The best of what was made aboard, for everybody outside. Anybody can propose something, and so can you: in the gallery every piece has a button for it. ${elders.length ? `${listed(elders)} of the senior crew take${elders.length > 1 ? '' : 's'} it in` : 'The senior crew takes it in'} (never their own alone), and from here it goes out into the world.`)),
       open.length ? h('section', null, h('h3', null, 'Would like to go in'), h('ul.plain', null, open.map(p => slip(app, p, note(B, p.id))))) : null,
+      (starWorks.length || starProjects.length) ? h('section.stars', null, h('h3', null, icon('star', 20), 'Captain’s stars'), h('ul.plain', null, [...starWorks.map(starWork), ...starProjects.map(starProject)])) : null,
       h('section', null, h('h3', null, 'What lies in it'), lies.length ? h('ul.wall', null, Object.keys(TOPS).flatMap(t => lies.filter(p => p.folder.startsWith(`${t}/`))).map(one)) : h('p.quiet', null, 'Nothing yet.')),
       h('section', null, h('h3', null, 'Out into the world'), B.address ? h('p', null, 'Its address is ', link(web(B.address)), '. ', B.out ? `Last sent off ${B.out.by ? `by ${name(B.out.by)}, ` : ''}${when(B.out.ts)}.` : 'Nothing has gone there yet.') : h('p', null, B.been ? 'It has no address any more, so nothing more goes out. What was sent before is still out there.' : 'It has no address yet, so everything in it stays aboard.'), said ? h('p.quiet', null, said) : null, at.sorry('look', 'send', 'address', 'none'),
         B.address && !other ? [goes ? parcel(goes) : stale ? h('p.quiet', { role: 'status' }, 'Something has changed since you looked.') : null, h('div.row.after', null, at.once('look', goes ? 'Look again' : 'Look what would go out', 'The ship looks out there…', async () => { const { boat, ...w } = await call('boat_look'); ship.S.boat = boat; goes = { ...w, out: boat.out?.commit || '' }; stale = false; ship.fresh(0); }), h('button', { type: 'button', onclick: () => { other = true; again(); } }, 'Another address'))] : address(B)),

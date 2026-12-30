@@ -36,7 +36,7 @@ JAR = 12
 async def projects(ctx):
     st, name = ctx.ark.store, ctx.ark.name_of
     rows = st.rows("select * from projects where status in ('open','paused') order by status, updated desc limit 20")
-    out = [f"{p['id']}. \"{p['title']}\" by {words.listed([name(w) for w in _who(ctx, p['id'])])}, {p['status']}, touched {words.ago(p['updated'])}. {p['about'][:200]}" for p in rows]
+    out = [f"{p['id']}. \"{p['title']}\" by {words.listed([name(w) for w in _who(ctx, p['id'])])}, {p['status']}, touched {words.ago(p['updated'])}" + (" [Captain's star]" if p.get("starred") else "") + f". {p['about'][:200]}" for p in rows]
     if done := st.rows("select title from projects where status='finished' order by updated desc limit 6"): out.append("Finished lately: " + ", ".join(f"\"{p['title']}\"" for p in done) + ".")
     ideas = [i for i in st.rows("select * from ideas where done is null and (to_whom is null or to_whom='' or to_whom=?) order by id desc", ctx.seat.id) if ctx.seat.id not in takers(i)]
     ideas.sort(key=lambda i: (not i["to_whom"], bool(i["taken"])))          # what is meant for her, then what nobody has yet, and of those the newest first
@@ -70,7 +70,7 @@ async def project(ctx, number, do, note=None):
     mine = seat.id in _who(ctx, number)
     if do == "look":
         log = st.rows("select * from project_log where project=? order by id desc limit 10", number)
-        return f"\"{p['title']}\" ({p['status']}), with {words.listed([ark.name_of(w) for w in _who(ctx, number)])}. {p['about']}\nFolder: /ark/shared/projects/{p['slug']}" + ("\nLog:\n" + "\n".join(f"- {ark.name_of(l['who'])}, {words.ago(l['ts'])}: {words.quoted(l['text'])}" for l in reversed(log)) if log else "") + ("\nIn the gallery: " + ", ".join(f"{w['id']} \"{w['title']}\" by {ark.name_of(w['who'])}{' (in the storeroom)' if w['stored'] else ''}" for w in hung) + "." if (hung := ark.works.list(40, project=number, stored=None)) else "")
+        return f"\"{p['title']}\" ({p['status']}), with {words.listed([ark.name_of(w) for w in _who(ctx, number)])}. {p['about']}\nFolder: /ark/shared/projects/{p['slug']}" + ("\nIt carries a Captain's star for the Life Boat." if p.get("starred") else "") + ("\nLog:\n" + "\n".join(f"- {ark.name_of(l['who'])}, {words.ago(l['ts'])}: {words.quoted(l['text'])}" for l in reversed(log)) if log else "") + ("\nIn the gallery: " + ", ".join(f"{w['id']} \"{w['title']}\" by {ark.name_of(w['who'])}" + (" [Captain's star]" if w.get("starred") else "") + (" (in the storeroom)" if w["stored"] else "") for w in hung) + "." if (hung := ark.works.list(40, project=number, stored=None)) else "")
     if do != "join" and not mine: raise Oops("You are not part of this one yet. Join first, or just tell them what you think.")
     if do == "note" and not note: raise Oops("What should the note say?")
     if do == "join" and not mine: st.insert("members", project=number, who=seat.id)

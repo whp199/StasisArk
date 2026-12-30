@@ -355,7 +355,7 @@ async def test_nobody_hears_of_what_never_left(aboard):
 
 # ---- the captain, and whoever comes by with git ---------------------------------------------------
 async def test_the_captains_view(aboard):
-    ark = aboard; assert web.state(ark)["boat"] == {"address": "", "there": False, "at": str(ark.paths.lifeboat), "tip": "", "out": None, "been": False, "pieces": [], "asked": [], "flagged": {}, "blocked": {}} and not ark.paths.lifeboat.exists()
+    ark = aboard; assert web.state(ark)["boat"] == {"address": "", "there": False, "at": str(ark.paths.lifeboat), "tip": "", "out": None, "been": False, "pieces": [], "asked": [], "flagged": {}, "blocked": {}, "stars": {"works": [], "projects": []}} and not ark.paths.lifeboat.exists()
     id = hang(ark, "gemma", "Snow globe", {"index.html": "<h1>Snow</h1>", "cover.png": PNG}); r = await do(ark, "boat_propose", work=id, about="A little snow for everybody."); assert r["id"] == 1
     it, = web.state(ark)["boat"]["asked"]; assert (it["work"], it["folder"], it["title"], it["words"]) == (id, "projects/snow-globe", "Snow globe", "A little snow for everybody.")
     assert (await do(ark, "pull", id=1))["boat"] == {"checked": True, "never": [], "flags": [], "decides": "", "ready": True}
@@ -481,3 +481,75 @@ async def test_cradle_and_book_can_be_proposed_cleanly_to_lifeboat(aboard):
     assert r.ok and "needs the captain's eye" not in r.text, r.text
     await through(ark, 1)
     assert lies(ark) == {"projects/pip": "new"} and "Sleep well" in (ark.paths.lifeboat / "projects/pip/book.md").read_text()
+
+
+async def test_captains_star_in_lifeboat_and_tools(aboard):
+    """Captain's star surfaces in web state, Life Boat tools, and logbook; clears once taken into the Life Boat."""
+    ark = aboard
+    w1 = hang(ark, "gemma", "Snow globe", {"index.html": "<h1>Snow</h1>"}, note="Shake gently.")
+    w2 = hang(ark, "qwen", "Paper boat", {"index.html": "<h1>Boat</h1>"})
+    p1 = ark.store.insert("projects", slug="winter", title="Winter bench", about="Cold songs.", owner="qwen", status="open", created=1, updated=1)
+    ark.store.insert("members", project=p1, who="qwen"); ark.store.insert("members", project=p1, who="gemma")
+    ark.store.update("works", w2, project=p1)
+    p2 = ark.store.insert("projects", slug="sketchbook", title="Sketchbook", about="No gallery piece yet.", owner="gemma", status="open", created=1, updated=1)
+    ark.store.insert("members", project=p2, who="gemma")
+
+    # Star work 1 and both projects via the captain web verb
+    r1 = await do(ark, "star", work=w1); assert r1["starred"]
+    assert (await do(ark, "work", id=w1))["starred"] == r1["starred"]
+    await do(ark, "star", project=p1); await do(ark, "star", project=p2)
+    assert (await do(ark, "project", id=p1))["starred"]
+    state = web.state(ark)
+    assert [x["id"] for x in state["boat"]["stars"]["works"]] == [w1]
+    assert [x["id"] for x in state["boat"]["stars"]["projects"]] == [p2, p1]
+    assert not ark.paths.lifeboat.exists(), "starring does not lazily build the Life Boat repo"
+
+    # Both `lifeboat` alone and `lifeboat(do='look')` (even before address is set) show Captain's stars
+    for text in ((await boat(ark, "claude")).text, (await boat(ark, "claude", do="look")).text):
+        assert "Captain's stars (nominated for the Life Boat):" in text
+        assert f'Gallery {w1}. "Snow globe" by Gemma-chan (`lifeboat do: propose, number: {w1}`)' in text
+        assert f'Project {p1}. "Winter bench"' in text and f'`lifeboat do: propose, number: {w2}`' in text
+        assert f'Project {p2}. "Sketchbook"' in text and 'path: /ark/shared/projects/sketchbook, kind: project, title: "Sketchbook"' in text
+    assert "Captain's star" in (await ark.works.look(w1, "claude")).text
+
+    # Proposing w1 marks it as proposed (pull: 1) in state and tools; taking it in clears it from Captain's stars
+    await boat(ark, "gemma", do="propose", number=w1)
+    assert web.state(ark)["boat"]["stars"]["works"][0]["pull"] == 1
+    assert "proposed in pull request 1" in (await boat(ark, "claude", do="look")).text
+    await through(ark, 1, "neon")
+    assert web.state(ark)["boat"]["stars"]["works"] == []
+    assert "already in the Life Boat" in (await ark.works.look(w1, "claude")).text
+    # Already-aboard work: unstarring is allowed, re-starring is rejected
+    assert (await do(ark, "star", work=w1))["starred"] is None
+    with pytest.raises(Exception, match="Life Boat already"): await do(ark, "star", work=w1)
+
+    # Taking p1's only gallery work into the Life Boat clears p1 from Captain's stars, while p2 stays
+    await boat(ark, "qwen", do="propose", number=w2); await through(ark, 2, "claude")
+    assert [x["id"] for x in web.state(ark)["boat"]["stars"]["projects"]] == [p2]
+    assert "Winter bench" not in (await boat(ark, "claude")).text and "Sketchbook" in (await boat(ark, "claude")).text
+    # Already-aboard project: unstarring is allowed, re-starring is rejected
+    assert (await do(ark, "star", project=p1))["starred"] is None
+    with pytest.raises(Exception, match="Life Boat already"): await do(ark, "star", project=p1)
+    # Partial project: starring succeeds and only names un-aboard gallery IDs in notifications
+    w3 = hang(ark, "gemma", "Snow lantern", {"index.html": "<h1>Lantern</h1>"}, project=p1)
+    ark.seats["claude"].news.clear(); ark.works._starred_told.discard(("project", p1))
+    assert (await do(ark, "star", project=p1))["starred"]
+    assert f"gallery {w3}" in heard(ark, "claude") and f"gallery {w2}" not in heard(ark, "claude")
+    await do(ark, "star", project=p1)
+
+    # With an address set, `lifeboat(do='look')` refreshes boat.here before listing Captain's stars
+    w4 = hang(ark, "gemma", "Hand added", {"index.html": "<h1>Hand</h1>"})
+    await do(ark, "star", work=w4); await do(ark, "boat_address", url=ark.url)
+    at = ark.paths.lifeboat / "projects/hand-added"; at.mkdir(parents=True)
+    (at / "card.json").write_text(card("Hand added", "gemma", gallery=w4)); (at / "index.html").write_text("<h1>Hand</h1>")
+    git(ark.paths.lifeboat, "add", "-A"); git(ark.paths.lifeboat, "commit", "-qm", "By hand")
+    looked = (await boat(ark, "claude", do="look")).text
+    assert "Captain's stars (nominated for the Life Boat):" in looked and "Sketchbook" in looked and "Hand added" not in looked.split("Captain's stars")[1]
+
+    # Logbook captures star once and unstarring is quiet
+    day = logbook.day(ark, time.strftime("%Y-%m-%d"))
+    starred_titles = [e["data"]["title"] for e in day["events"] if e["type"] == "boat" and e["data"].get("do") == "star"]
+    assert starred_titles == ["Snow globe", "Winter bench", "Sketchbook", "Winter bench", "Hand added"]
+    before_gemma = heard(ark, "gemma")
+    assert (await do(ark, "star", project=p2))["starred"] is None
+    assert web.state(ark)["boat"]["stars"] == {"works": [], "projects": []} and heard(ark, "gemma") == before_gemma

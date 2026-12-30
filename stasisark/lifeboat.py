@@ -170,13 +170,36 @@ class LifeBoat:
     def flagged(self, id: int) -> bool:
         return bool((e := self._checked.get(id)) and e["flags"] and e["base"] == self.tip and (p := self.ark.given.pull_row(id)) and e["tip"] == p["tip"])
 
+    def starred(self) -> dict[str, list[dict[str, Any]]]:
+        """Starred gallery works and projects not yet in the Life Boat, with any open Life Boat PR numbers."""
+        st = self.ark.store
+        wrapped = self.ark.works._wrapped if self.ark.works else (lambda w: bool(w["sealed"]) and not st.get(f"opened:{w['id']}"))
+        aboard = {p["work"] for p in self.lies().values() if p.get("work")}
+        proposed: dict[int, int] = {}
+        if g := self.row():
+            for p in self.ark.given._asked_for(g["id"]):
+                for c in self._cards_of(p["id"]):
+                    if c["work"]: proposed[c["work"]] = p["id"]
+        works = []
+        for w in st.rows("select * from works where starred is not null order by starred desc, id desc"):
+            if wrapped(w) or w["id"] in aboard: continue
+            works.append({"id": w["id"], "title": w["title"], "who": w["who"], "kind": w["kind"], "note": w["note"] or "", "thumb": w["thumb"], "ts": w["ts"], "stored": w["stored"], "project": w["project"], "starred": w["starred"], "pull": proposed.get(w["id"])})
+        projects = []
+        for p in st.rows("select * from projects where starred is not null order by starred desc, id desc"):
+            p_works = [w for w in st.rows("select * from works where project=? order by id desc", p["id"]) if not wrapped(w)]
+            if p_works and all(w["id"] in aboard for w in p_works): continue
+            members = [r["who"] for r in st.rows("select who from members where project=?", p["id"])]
+            projects.append({"id": p["id"], "slug": p["slug"], "title": p["title"], "about": p["about"] or "", "owner": p["owner"], "with": list(dict.fromkeys([p["owner"], *members])), "status": p["status"], "starred": p["starred"],
+                             "works": [{"id": w["id"], "title": w["title"], "who": w["who"], "kind": w["kind"], "note": w["note"] or "", "thumb": w["thumb"], "ts": w["ts"], "stored": w["stored"], "pull": proposed.get(w["id"])} for w in p_works if w["id"] not in aboard]})
+        return {"works": works, "projects": projects}
+
     def view(self) -> dict[str, Any]:
         """For the captain's page. Nothing is asked for it."""
         row = self.row(); open_ = self.ark.given._asked_for(row["id"]) if row else []
         flagged = {p["id"]: e["flags"] for p in open_ if (e := self._checked.get(p["id"])) and e["tip"] == p["tip"] and e["base"] == self.tip and e["flags"]}
         blocked = {p["id"]: e["never"] for p in open_ if (e := self._checked.get(p["id"])) and e["tip"] == p["tip"] and e["base"] == self.tip and e["never"]}
         asked = [c for p in open_ if p["who"] == "captain" and (e := self._checked.get(p["id"])) for c in e["cards"]]
-        return {"address": self.address, "there": bool(row), "asked": asked, "at": _at(self.top), "tip": self.tip, "out": self.ark.store.get("lifeboat:out"), "been": self.been_out(), "pieces": list(self.here.values()), "flagged": flagged, "blocked": blocked}
+        return {"address": self.address, "there": bool(row), "asked": asked, "at": _at(self.top), "tip": self.tip, "out": self.ark.store.get("lifeboat:out"), "been": self.been_out(), "pieces": list(self.here.values()), "flagged": flagged, "blocked": blocked, "stars": self.starred()}
 
     # ---- proposing ------------------------------------------------------------------------
     async def propose(self, who: str, kind: str = "", title: str = "", said: str | None = None, *, work: int | None = None, path: str = "", makers: Iterable[str] | None = None) -> dict[str, Any]:

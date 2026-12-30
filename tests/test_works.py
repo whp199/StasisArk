@@ -121,6 +121,10 @@ async def test_pictures_sounds_and_texts_hang_too(gallery):
     sound, picture, poem, program = [await w.hang(q, f"~/{n}", n) for n in ("tide.wav", "tiny.png", "poem", "dice.py")]
     assert [x["kind"] for x in (sound, picture, poem, program)] == ["sound", "picture", "text", "program"] and all(w.thumb(x["id"]) for x in (sound, picture, poem, program))
     s = await w.look(sound["id"], "gemma"); assert "A sound, 3 seconds long." in s.text and "cannot hear it" in s.text and s.images
+    with wave.open(str(q.home / "bell.wav"), "wb") as f:                      # 120 bars of 4 seconds end at sample 32000.000000000004: one past the last, and not a single bar was drawn
+        f.setnchannels(1); f.setsampwidth(2); f.setframerate(8000)
+        f.writeframes(b"".join(struct.pack("<h", int(9000 * math.sin(i / 3) * math.exp(-i / 8000))) for i in range(8000 * 4)))
+    bell = await w.hang(q, "~/bell.wav", "bell"); s = await w.look(bell["id"], "gemma"); assert "4 seconds long" in s.text and len(s.images[0].data) > 8000          # an empty easel has 3 KB, one with bars some 20
     s = await w.look(poem["id"], "gemma"); assert "<b>Nobody shovels it.</b>" in s.text and not s.images
     assert w.get(program["id"])["text"].startswith("print(4)")
     async with TestClient(TestServer(w.app())) as c:                          # the captain gets them on an easel, with a player where there is something to play

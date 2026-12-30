@@ -51,7 +51,7 @@ ON_EASEL = {
       onresize = i.onload = place; place(); i.decode().then(place).finally(() => ready = true)</script>""",
     "sound": """<canvas width="960" height="360"></canvas><script>""" + LASTS + """(async () => {
       const b = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await (await fetch('{src}')).arrayBuffer()), d = b.getChannelData(0), g = document.querySelector('canvas').getContext('2d'), n = 120, step = d.length / n;
-      const tops = Array.from({length: n}, (_, i) => { let m = 0; for (let k = Math.floor(i * step); k < (i + 1) * step; k++) m = Math.max(m, Math.abs(d[k])); return m; }), most = Math.max(...tops, 1e-4);
+      const tops = Array.from({length: n}, (_, i) => { let m = 0; for (let k = Math.floor(i * step); k < Math.min(d.length, (i + 1) * step); k++) m = Math.max(m, Math.abs(d[k])); return m; }), most = Math.max(...tops, 1e-4);
       g.fillStyle = '#3f8f8a'; tops.forEach((m, i) => { const h = Math.max(6, m / most * 270); g.beginPath(); g.roundRect(30 + i * 7.5, 180 - h / 2, 5, h, 2.5); g.fill(); });
       lasts('A sound', b.duration); })().finally(() => ready = true)</script>""",
     "film": """<video muted preload="auto" src="{src}"></video><script>""" + LASTS + """const v = document.querySelector('video');

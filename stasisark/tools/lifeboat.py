@@ -56,11 +56,14 @@ async def _all(ctx) -> str:
 
 async def _look(ctx) -> str:
     """What would go out now, plus any open Life Boat pull requests and Captain's stars."""
-    boat, me = ctx.ark.lifeboat, ctx.seat; extra = "\n\n".join(filter(None, (_waiting(ctx), _starred(ctx))))
-    if not boat.address and extra:
-        msg = "The Life Boat has no address any more, so nothing goes out. What was sent before may still be out there. Only the captain can give it a new one." if boat.been_out() else "The Life Boat has no address out there yet, so everything stays aboard. Only the captain can give it one."
-        return f"{msg}\n\n{extra}"
+    boat, me = ctx.ark.lifeboat, ctx.seat
+    if not boat.address:
+        extra = "\n\n".join(filter(None, (_waiting(ctx), _starred(ctx))))
+        if extra:
+            msg = "The Life Boat has no address any more, so nothing goes out. What was sent before may still be out there. Only the captain can give it a new one." if boat.been_out() else "The Life Boat has no address out there yet, so everything stays aboard. Only the captain can give it one."
+            return f"{msg}\n\n{extra}"
     text = _goes(await boat.before(me.id), me)
+    extra = "\n\n".join(filter(None, (_waiting(ctx), _starred(ctx))))
     return f"{text}\n\n{extra}" if extra else text
 
 
@@ -82,7 +85,8 @@ def _starred(ctx) -> str:
             hint = f" (`lifeboat do: propose, number: {unproposed[0]}`)" if unproposed else ""
             lines.append(f"- Project {p['id']}. \"{words.quoted(p['title'])}\" by {by} — gallery {ids}{more}{hint}")
         else:
-            lines.append(f"- Project {p['id']}. \"{words.quoted(p['title'])}\" by {by} — in /ark/shared/projects/{p['slug']} (`lifeboat do: propose, path: /ark/shared/projects/{p['slug']}`)")
+            title = words.quoted(p["title"])
+            lines.append(f"- Project {p['id']}. \"{title}\" by {by} — in /ark/shared/projects/{p['slug']} (`lifeboat do: propose, path: /ark/shared/projects/{p['slug']}, kind: project, title: \"{title}\"`)")
     if not lines: return ""
     return "Captain's stars (nominated for the Life Boat):\n" + "\n".join(lines[:20]) + (f"\n- and {len(lines) - 20} more" if len(lines) > 20 else "")
 

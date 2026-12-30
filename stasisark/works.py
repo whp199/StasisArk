@@ -243,6 +243,8 @@ class Works:
         st = self.ark.store
         called = getattr(self.ark.captain, "Called", "The captain")
         seniors = {s.id for s in self.ark.seats.values() if s.file.senior}
+        boat = getattr(self.ark, "lifeboat", None)
+        aboard = {x["work"] for x in boat.lies().values() if x.get("work")} if boat else set()
 
         def tell(who: str, line: str) -> None:
             if (s := self.ark.seats.get(who)) and getattr(s, "boarded", None) and hasattr(s, "news"):
@@ -254,6 +256,7 @@ class Works:
             if not (w := self._row(work)): raise Oops(f"Nothing in the gallery has the number {work}.")
             if self._wrapped(w): raise Oops("It is still wrapped. Once it opens, you can star it.")
             want, was = (not w["starred"]) if on is None else bool(on), bool(w["starred"])
+            if want and work in aboard: raise Oops(f"\"{words.quoted(w['title'])}\" is in the Life Boat already.")
             now = (time.time() if want else None) if want != was else w["starred"]
             if want != was:
                 st.update("works", work, starred=now)
@@ -275,6 +278,9 @@ class Works:
 
         if not (p := st.row("select * from projects where id=?", project)): raise Oops(f"There is no project {project}.")
         want, was = (not p["starred"]) if on is None else bool(on), bool(p["starred"])
+        hung_all = [x["id"] for x in self.list(9999, project=project, stored=None)]
+        hung = [x for x in hung_all if x not in aboard]
+        if want and hung_all and not hung: raise Oops(f"Everything from \"{words.quoted(p['title'])}\" in the gallery is in the Life Boat already.")
         now = (time.time() if want else None) if want != was else p["starred"]
         if want != was:
             st.update("projects", project, starred=now)
@@ -285,8 +291,7 @@ class Works:
                     self._starred_told.add(key)
                     makers = ({p["owner"]} | self._members(project)) & set(self.ark.seats)
                     by = words.listed([self.ark.name_of(m) for m in dict.fromkeys([p["owner"], *sorted(self._members(project))])])
-                    hung = [x["id"] for x in self.list(9999, project=project, stored=None)]
-                    hint = f" (gallery {', '.join(map(str, hung[:6]))}; `lifeboat` with do: propose)" if hung else f" (in /ark/shared/projects/{p['slug']}; `lifeboat` with do: propose)"
+                    hint = f" (gallery {', '.join(map(str, hung[:6]))}; `lifeboat` with do: propose)" if hung else f" (in /ark/shared/projects/{p['slug']}; `lifeboat` do: propose, path: /ark/shared/projects/{p['slug']}, kind: project, title: \"{title}\")"
                     for who in makers | seniors:
                         if who in makers:
                             tell(who, f"{called} put a Captain's star on your project \"{title}\" (number {project}), thinking it might belong in the Life Boat{hint}. No rush, and entirely up to you.")

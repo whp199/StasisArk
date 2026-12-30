@@ -89,6 +89,7 @@ async def _told(ctx, w: Woke) -> str:
     if w.said: out.append(f"{name} says:\n" + "\n".join(f"> {l}" for l in w.said.splitlines()) + ("\nIt went on after that, but nobody hears more of it at once." if w.more else ""))
     if w.made: out.append(await _handed(ctx, w))
     elif w.left: out.append(f"{name if not out else 'It'} made {'something' if w.left == 1 else f'{w.left} files'}, but nothing of it came along: {PIECES} files and {made_mb} MB together are the most, and each needs a name that somebody can write down.")
+    if w.picture and not w.made: out.append(f"You see {w.about}{'' if w.about.endswith('.') else '.'}")
     if w.late: out.append(f"{'It' if out else name} was not done yet when its time was over, after {w.seconds:.0f} seconds.")
     elif w.code: out.append(f"{'Then it' if out else name} stopped with exit code {w.code}.")
     elif not out: out.append(f"{name} is awake for a moment and says nothing.")

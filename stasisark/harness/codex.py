@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 from ..reason import reason
-from .base import Allowance, Delta, Done, HarnessError, Image, Step
+from .base import Allowance, Delta, Done, HarnessError, Image, Step, compaction, compaction_lead
 from .cell import LOGIN, STOPPING, InCell, Telling, enter, keep, shared_login
 from .lines import Gone, Refused, Rpc
 
@@ -81,6 +81,7 @@ class Codex(InCell):
         self._gave_up = False
         self._told: dict[str, float] = {}                   # how full each window was when we last said so
         self._resets: float | None = None
+        self._compacting = False
 
     def kept(self, session: str) -> bool: return any(self._own.glob(f"sessions/*/*/*/rollout-*{session}*"))
 
@@ -121,7 +122,7 @@ class Codex(InCell):
 
     # ---- a turn ----
     async def say(self, text: str, images: Sequence[Image], effort: str | None) -> None:
-        self._turn, self._half, self._alone, self._gave_up = "", "", None, False
+        self._turn, self._half, self._alone, self._gave_up, self._compacting = "", "", None, False, False
         self._told.clear()
         if self._unkept:
             with contextlib.suppress(Refused):
@@ -143,20 +144,23 @@ class Codex(InCell):
 
     def hear(self, m: dict[str, Any], tell: Telling) -> Iterator[Step]:
         method, p = m["method"], m.get("params") or {}
-        if method == "turn/started": self._turn, self._listening = p["turn"]["id"], True
+        if method == "turn/started": self._turn, self._listening, self._compacting = p["turn"]["id"], True, False
         elif method == "account/rateLimits/updated": yield from self._quota(p["rateLimits"])
         elif method == "turn/completed" and p["turn"]["id"] == self._turn:
-            if self._half:
+            if self._half and not self._compacting and not compaction(self._half):
                 self._unkept = self._half
                 yield from tell.words(self._half)
+            self._half, self._compacting = "", False
             yield self._verdict(p["turn"])
         elif p.get("turnId") != self._turn: return
         elif method == "error" and p.get("willRetry"): self._try_again(p["error"])
         elif method == "item/agentMessage/delta":
+            if self._compacting: return
             self._half += p["delta"]
-            yield Delta(p["delta"])
+            if not compaction(self._half) and not compaction_lead(self._half): yield Delta(p["delta"])
         elif method == "item/reasoning/summaryTextDelta": yield Delta(p["delta"], "thought")
         elif method == "item/reasoning/summaryPartAdded" and p.get("summaryIndex"): yield Delta("\n\n", "thought")
+        elif method == "item/started" and p["item"]["type"] == "contextCompaction": self._compacting = True
         elif method == "item/started" and p["item"]["type"] == "userMessage":
             if p["item"].get("clientId") in self._unread: tell.was = True; yield from tell._let_go()          # what she has said so far was said without it, so it is told first
             self._unread.pop(p["item"].get("clientId"), None)
@@ -172,9 +176,14 @@ class Codex(InCell):
 
     def _finished(self, item: dict[str, Any], tell: Telling) -> Iterator[Step]:
         kind, self._alone = item["type"], None
+        if kind == "contextCompaction":
+            self._compacting = False
+            return
         if kind == "agentMessage":
             self._half = ""
-            yield from tell.words(item.get("text") or "\n".join(q.get("question", "") for q in item.get("questions") or []))
+            if self._compacting or item.get("phase") == "compaction" or item.get("isCompactSummary"): return
+            text = item.get("text") or "\n".join(q.get("question", "") for q in item.get("questions") or [])
+            if not compaction(text): yield from tell.words(text)
         elif kind == "mcpToolCall":
             said = "\n".join(c.get("text", "") for c in (item.get("result") or {}).get("content") or [] if c.get("type") == "text")
             yield from tell.end(item["id"], item.get("status") == "completed", said or (item.get("error") or {}).get("message", ""))

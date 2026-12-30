@@ -5,9 +5,9 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from .base import Allowance, Delta, Done, Forgotten, Harness, HarnessError, Image, Step, Text, ToolEnd, ToolStart, Usage
+from .base import Allowance, Delta, Done, Forgotten, Harness, HarnessError, Image, Step, Text, ToolEnd, ToolStart, Usage, compaction, scratchpad
 
-__all__ = ["Allowance", "Delta", "Done", "Forgotten", "Harness", "HarnessError", "Image", "Step", "Text", "ToolEnd", "ToolStart", "Usage", "forget", "make"]
+__all__ = ["Allowance", "Delta", "Done", "Forgotten", "Harness", "HarnessError", "Image", "Step", "Text", "ToolEnd", "ToolStart", "Usage", "compaction", "forget", "make", "scratchpad"]
 
 # Where the programs keep their conversations, below her harness folder. Her login, her settings and the lists of models lie beside them and stay.
 PAST = ("sessions", ".cache/claude-cli-nodejs",

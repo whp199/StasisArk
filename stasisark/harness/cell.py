@@ -114,24 +114,24 @@ class Telling:
     """Words wait until it is known whether they are the last, and every tool that starts also ends."""
 
     def __init__(self, deaf: Callable[[], bool] = lambda: False):
-        self.held, self.open, self.deaf, self.was = "", set(), deaf, False
+        self.held, self.open, self.deaf, self.was, self.aside = "", set(), deaf, False, False
 
     @property
     def early(self) -> bool:
         """Something she wrote before she had read what was slipped in is still to be told."""
         return self.was and bool(self.held.strip())
 
-    def words(self, text: str, deaf: bool | None = None) -> Iterator[Step]:
+    def words(self, text: str, deaf: bool | None = None, aside: bool = False) -> Iterator[Step]:
         yield from self._let_go()
-        self.held, self.was = text, self.deaf() if deaf is None else deaf       # what she knew when she wrote it, not when somebody reads it
+        self.held, self.was, self.aside = text, self.deaf() if deaf is None else deaf, aside       # what she knew when she wrote it, not when somebody reads it
 
-    def _let_go(self, final: bool = False) -> Iterator[Step]:
-        text, self.held = self.held, ""
-        if text.strip(): yield Text(text, final, self.was)
+    def _let_go(self, final: bool = False, aside: bool = False) -> Iterator[Step]:
+        text, was_aside, self.held, self.aside = self.held, self.aside, "", False
+        if text.strip(): yield Text(text, final, self.was, was_aside or aside)
 
     def start(self, id: str, name: str, args: dict[str, Any], ours: bool = True) -> Iterator[Step]:
         if id in self.open: return
-        yield from self._let_go()
+        yield from self._let_go(aside=name == "say")
         self.open.add(id)
         yield ToolStart(id, name, args, ours)
 

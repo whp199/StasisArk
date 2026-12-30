@@ -241,3 +241,85 @@ async def test_a_prayer_calls_nobody(tmp_path, monkeypatch):
         await web.act(ark, "kneels, and thinks of Gemma"); await until(lambda: False, .3)
         assert not ark.store.events(types=["say", "act"]) and not ark.floor.here("chapel")
         await web.say(ark, "Claude, are you there?"); assert await until(lambda: ark.seats["claude"].room == "chapel"), "a name at the beginning does"
+
+
+SYNTHETIC_SUMMARY = (
+    "## Narrative Summary\n\n"
+    "### 1. Primary Request and Intent\n"
+    "Recap of PRIVATE_CORRESPONDENCE and PRIVATE_FILE.\n\n"
+    "### 2. Key Narrative/Technical Work\n"
+    "- Checked the gallery.\n\n"
+    "### 3. Files and Code State\n"
+    "- ~/secret.txt contains PRIVATE_FILE.\n\n"
+    "### 4. Errors and Fixes\n"
+    "- None.\n\n"
+    "### 7. Current State\n"
+    "- Sitting in the gallery.\n\n"
+    "### 8. Next Steps\n"
+    "- Write diary."
+)
+
+
+async def test_compaction_summary_never_becomes_room_speech(tmp_path, monkeypatch):
+    """Compaction output must never leak into room speech, logbook, mutters, or diary fallback — even with others present."""
+    from test_doors import Window, kept
+    async with ship(tmp_path, monkeypatch, only=("mini", "astra"), chatter=0) as ark:
+        await awake(ark, "mini", "astra", room="gallery"); m = ark.seats["mini"]; w = Window(ark)
+        ark.captain_goes("gallery"); await call(ark, "mini", "show_screen", to="captain")
+        for kind, speak in (("free", False), ("talk", True)):
+            await lives(ark, "mini", SYNTHETIC_SUMMARY, kind=kind, speak=speak)
+        # Even direct say/aloud/mutter/tool calls suppress compaction summaries.
+        assert m.say(SYNTHETIC_SUMMARY) == "" and m.aloud(SYNTHETIC_SUMMARY) == ""
+        m.mutter(SYNTHETIC_SUMMARY)
+        assert "thought better of it" in (await call(ark, "mini", "say", text=SYNTHETIC_SUMMARY)).text
+        for secret in ("PRIVATE_CORRESPONDENCE", "PRIVATE_FILE", "Narrative Summary"):
+            assert secret not in str(said(ark)) and secret not in ears(ark, "astra") and secret not in kept(ark)
+            assert secret not in w and secret not in m.thought[1]
+        # Normal speech mentioning the words "compaction" or "narrative summary" still goes through cleanly.
+        await lives(ark, "mini", "Astra, I heard there was a compaction bug with a narrative summary.", kind="talk", speak=True)
+        assert ("mini", "Astra, I heard there was a compaction bug with a narrative summary.") in said(ark, "gallery")
+
+
+async def test_pre_say_notes_and_scratchpads_stay_private_in_talk(tmp_path, monkeypatch):
+    """Self-directed notes before `say`, scratchpads before tools, and notes after `say` stay out of room speech; normal off_we_go still works."""
+    import aiohttp
+    from stasisark.config import Endpoint, Mind
+    from stasisark.endpoints import Endpoints
+    from stasisark.harness import loop
+    from tests.mocks.openai_like import OpenAILike, Row, call as tool_call, say as srv_say
+
+    async with ship(tmp_path, monkeypatch, only=("mini", "astra"), chatter=0) as ark, aiohttp.ClientSession() as ark.http, OpenAILike("basalt", Mini=Row(loaded=True, efforts=["none", "low", "high"])) as server:
+        ark.endpoints = Endpoints(ark); ark.reactor.Busy = loop.ReactorBusy; ark.reactor.wanted = lambda who: False
+        ark.config.endpoints.clear(); ark.config.endpoints["home"] = Endpoint("home", server.kind, server.base, gpu=True, key_env="NOT_A_KEY")
+        make, m = __import__("stasisark.seat").seat.harness.make, ark.seats["mini"]
+        m.file.mind = Mind("loop", "Mini", "medium", "home", {})
+        monkeypatch.setattr("stasisark.seat.harness.make", lambda a, seat, mind: loop.Loop(a, seat, mind) if seat is m else make(a, seat, mind))
+        m.boarded = time.time(); m.told = True; m.set_state("awake"); m.free_at = time.time() + 999; m.go("gallery")
+        await awake(ark, "astra", room="gallery")
+
+        # 1. Pre-`say` internal note + `say(...)` tool call in TALK: only `say(...)` is spoken; note is muttered.
+        server.answers = [[*srv_say("SELF_NOTE: Astra read the work and is still here."), *tool_call("say", {"text": "Good morning, Astra!"})], srv_say("…")]
+        await m.take(Turn("talk", 'Astra: "Morning, Mini."', speak=True))
+        assert said(ark, "gallery") == [("mini", "Good morning, Astra!")] and "SELF_NOTE" not in ears(ark, "astra") and "SELF_NOTE" in m.thought[1]
+
+        # 2. Bulleted scratchpad before `look_around` in TALK: muttered, not spoken via off_we_go.
+        scratch = "Planning reply:\n- Check who is here\n- Mention the gallery\n- Keep it short"
+        server.answers = [[*srv_say(scratch), *tool_call("look_around", {})], srv_say("Just us two in here!")]
+        await m.take(Turn("talk", 'Astra: "Who else is here?"', speak=True))
+        assert said(ark, "gallery")[-1] == ("mini", "Just us two in here!") and "Planning reply" not in str(said(ark)) and "Planning reply" not in ears(ark, "astra")
+
+        # 3. After speaking via `say` in round 1, a short note before a round-2 tool is not spoken via off_we_go.
+        server.answers = [tool_call("say", {"text": "On it!"}), [*srv_say("AFTER_SAY_NOTE: checking now."), *tool_call("look_around", {})], srv_say("…")]
+        await m.take(Turn("talk", 'Astra: "Can you check?"', speak=True))
+        assert "AFTER_SAY_NOTE" not in str(said(ark)) and "AFTER_SAY_NOTE" not in ears(ark, "astra") and ("mini", "On it!") in said(ark, "gallery")
+
+        # 4. Normal short off_we_go before a non-`say` tool still works.
+        server.answers = [[*srv_say("I'll go and look!"), *tool_call("look_around", {})], srv_say("All clear.")]
+        await m.take(Turn("talk", 'Astra: "See anything?"', speak=True))
+        assert ("mini", "I'll go and look!") in said(ark, "gallery") and ("mini", "All clear.") in said(ark, "gallery")
+
+        # 5. Calling `rest` with another crewmate present includes the silence hint.
+        server.answers = [tool_call("rest", {"minutes": 10, "how": "quietly"}), srv_say("…")]
+        await m.take(Turn("free", "A moment."))
+        assert "What you write last is heard here too. If there is nothing left to say, just …" in m.recent[-1]["text"]
+        await m.close_mind()

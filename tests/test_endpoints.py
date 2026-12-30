@@ -590,3 +590,17 @@ async def test_a_plain_answer_from_a_server_that_does_not_stream(ark, at):
         mind = at(s); s.answers = [Error(400, "streaming is not supported"), [*say("Hi. "), *call("say", {"text": "x"}), *end("tool_calls")]]
         a = await ask(ark, mind)
         assert a["text"] == "Hi. " and a["calls"] == [("say", {"text": "x"})] and "stream" not in s.chats[1]
+
+
+@pytest.mark.parametrize("n", [1, 5, 10_000])
+def test_compaction_and_held_thought_tags_stay_out_of_text(n):
+    for open_t, close_t in (("<compaction>", "</compaction>"), ("<compact_summary>", "</compact_summary>"), ("<conversation_summary>", "</conversation_summary>"),
+                            ("<session_summary>", "</session_summary>"), ("<context_summary>", "</context_summary>"), ("<thought>", "</thought>")):
+        assert run(f"{open_t}SECRET_SUMMARY{close_t}Hello!", n) == {"text": "Hello!", "thought": "SECRET_SUMMARY", "calls": []}
+    # A code fence or tool tag inside an un-opened thinking block sets `held`, yet `</think>` must still move all of it into thought.
+    a = run('Check ```json\n{"a": 1}\n``` first.</think>\nHello!', n)
+    assert a == {"text": "\nHello!", "thought": 'Check ```json\n{"a": 1}\n``` first.', "calls": []}
+    b = run('<tool_call>{"name": "say", "arguments": {"text": "SECRET"}}</tool_call></think>Good morning.', n)
+    assert b["text"] == "Good morning." and b["calls"] == [] and "SECRET" in b["thought"]
+    c = run("Code:\n```python\nx = 1\n```\n<think>SECRET_NOTE</think>Done.", n)
+    assert c == {"text": "Code:\n```python\nx = 1\n```\nDone.", "thought": "SECRET_NOTE", "calls": []}

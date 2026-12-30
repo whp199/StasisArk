@@ -13,7 +13,7 @@ from .social import person
 async def rest(ctx, minutes=20, how=""):
     minutes = max(2, min(240, minutes))
     ctx.ark.clock.rest(ctx.seat, minutes, how)
-    return f"Good. Nothing is expected of you for {minutes} minutes. Stop here and enjoy it."
+    return f"Good. Nothing is expected of you for {minutes} minutes. Stop here and enjoy it.{ctx.seat.hint()}"
 
 
 @tool("sleep", "Go to bed. You wake up fresh, with your diary, what you chose to remember and all your files, but without the day itself. So write your diary first.", {"hours": "number?: how long; leave it out to wake when you wake"}, group="rest")

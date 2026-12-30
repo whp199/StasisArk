@@ -490,7 +490,10 @@ def _pieces(delta: dict, sieve: "Sieve") -> Iterator[dict]:
 
 
 # ---- what a server left lying in the text ---------------------------------------------------
-THOUGHTS = {"<think>": "</think>", "<thinking>": "</thinking>", "<reasoning>": "</reasoning>", "[THINK]": "[/THINK]", "<|channel>thought": "<channel|>"}
+THOUGHTS = {"<think>": "</think>", "<thinking>": "</thinking>", "<thought>": "</thought>", "<reasoning>": "</reasoning>", "[THINK]": "[/THINK]",
+            "<|channel>thought": "<channel|>", "<|thought|>": "<|/thought|>", "<compaction>": "</compaction>", "<compact_summary>": "</compact_summary>",
+            "<conversation_summary>": "</conversation_summary>", "<session_summary>": "</session_summary>", "<context_summary>": "</context_summary>"}
+_THOUGHT_TAG = re.compile("|".join(re.escape(m) for m in sorted((*THOUGHTS, *THOUGHTS.values()), key=len, reverse=True)))
 CALLS = ("<tool_call>", "<|tool_call>", "<function=", "<function_calls>", "<invoke name=", "<atem:function_calls>", "<atem:invoke ", "<minimax:tool_call>", "<｜DSML｜", "[TOOL_REQUEST]", "[TOOL_CALLS]",
          "<|tool_calls_section_begin|>", "<|tool_call_section_begin|>", "<|tool_call_begin|>", "<｜tool▁calls▁begin｜>", "<｜tool▁call▁begin｜>", "<|python_tag|>", "<|tool_call|>", "<tool_calls>", "```", "\n{\"")
 CRUMBS = ("<|im_end|>", "<|im_start|>assistant", "<|im_start|>", "<|eot|>", "<|eom|>", "<|eot_id|>", "<turn|>", "<end_of_turn>", "<|end_of_text|>", "<|endoftext|>", "<|start|>assistant to=user<|message|>", "</s>",
@@ -533,10 +536,38 @@ class Sieve:
         if self.first and text: text, self.first = text.removeprefix("\n"), False
         if text: yield {"text": text}
 
+    def _strip_thoughts(self, rest: str) -> tuple[str, list[dict]]:
+        """Strip any thought or compaction blocks that landed in `self.buf` after `self.held` paused live scanning."""
+        if not _THOUGHT_TAG.search(rest): return rest, []
+        out, clean = [], ""
+        while rest:
+            m = _THOUGHT_TAG.search(rest)
+            if not m: clean += rest; break
+            tag = m[0]
+            if tag in THOUGHTS:
+                clean += rest[:m.start()]
+                close = THOUGHTS[tag]; after = rest[m.end():]; j = after.find(close)
+                if j < 0:
+                    if after: out.append({"thought": after})
+                    break
+                if j: out.append({"thought": after[:j]})
+                rest = after[j + len(close):]
+            else:
+                before = clean + rest[:m.start()]; clean = ""
+                if self.first: before, self.first = before.removeprefix("\n"), False
+                out.append({"was_thought": True})
+                if before: out.append({"thought": before})
+                rest = rest[m.end():]
+        return clean, out
+
     def finish(self) -> Iterator[dict]:
         rest, self.buf = self.buf, ""
         while c := next((c for c in CRUMBS if rest.rstrip().endswith(c)), ""): rest = rest.rstrip().removesuffix(c)
         if self.until: yield {"thought": rest}; return
+        if self.held:
+            rest, thoughts = self._strip_thoughts(rest)
+            yield from thoughts
+            while c := next((c for c in CRUMBS if rest.rstrip().endswith(c)), ""): rest = rest.rstrip().removesuffix(c)
         calls, left, more = _written(rest, self.shapes, _given(self.read)) if self.held else ([], rest, None)
         if more is not None: yield {"shown": calls[0][0], "before": more}
         if more is not None or not calls: calls, left = [], rest

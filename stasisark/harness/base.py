@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Sequence
 
@@ -26,6 +27,7 @@ class Text:
     text: str
     final: bool = False
     deaf: bool = False                  # written before she had heard what was slipped in, so it is no answer to that
+    aside: bool = False                 # internal/pre-say note: muttered, never spoken aloud as room speech
 
 
 @dataclass(slots=True)
@@ -62,6 +64,56 @@ class Done:
 
 HEAD = 200_000                          # tokens that count as a full head, however much a mind could hold
 Step = Delta | Text | ToolStart | ToolEnd | Allowance | Done
+
+# Compaction / session-handoff summaries (harness or model-native) must never leak as speech.
+_COMPACT_TAG = re.compile(r"</?(?:compaction|compact_summary|conversation_summary|session_summary|context_summary)\b[^>]*>", re.I)
+_COMPACT_PRELUDE = re.compile(r"(?:this session is being continued from a previous conversation|the summary below covers the earlier portion of the conversation|the summary must be in the thinking block)", re.I)
+_ANALYSIS_SUMMARY = re.compile(r"<analysis\b[^>]*>.*?</analysis>\s*<summary\b[^>]*>", re.I | re.S)
+_COMPACT_TITLE = re.compile(r"(?:^|\n|[.!?]\s*)#{1,3}\s*(?:narrative|conversation|session|context|compaction|handoff)\s+summary\b", re.I)
+_COMPACT_LEAD = re.compile(r"^\s*#{1,3}\s*(?:narrative|conversation|session|context|compaction|handoff)\s+summary\b", re.I)
+_COMPACT_SECTION = re.compile(
+    r"(?im)^(?:#{1,4}\s*|\*\*)(?:\d+\.\s*)?"
+    r"(?:primary\s+request(?:\s+and\s+intent)?"
+    r"|key\s+(?:technical|[^\n*]{1,28}/\s*technical)\s+(?:work|concepts|details)"
+    r"|files\s+and\s+code(?:\s+(?:state|sections))?"
+    r"|critical\s+context(?:\s*(?:&|and)\s*relevant\s+files)?"
+    r"|errors(?:\s*,\s*hurdles\s*,?)?\s*(?:&|and)\s*fixes"
+    r"|problem\s+solving"
+    r"|all\s+user\s+messages"
+    r"|constraints\s*(?:&|and)\s*preferences"
+    r"|completed\s+work"
+    r"|pending\s+(?:tasks|user\s+asks)"
+    r"|current\s+(?:state|work|status)"
+    r"|(?:optional\s+)?next\s+steps?"
+    r"|key\s+decisions)\b"
+)
+_NUMBERED_HEADING = re.compile(r"(?m)^#{2,4}\s+\d+\.\s+\S")
+_HEADING = re.compile(r"(?m)^\s*#{1,6}\s+\S")
+_BULLET = re.compile(r"(?m)^\s*(?:[-*•]\s+|\d+[.)]\s+)\S")
+
+
+def compaction(text: str) -> bool:
+    """Does this look like a context-compaction / session-handoff summary rather than room speech?"""
+    if not text: return False
+    if _COMPACT_TAG.search(text) or _COMPACT_PRELUDE.search(text) or _ANALYSIS_SUMMARY.search(text): return True
+    if len(text) < 40: return False
+    hits = len(_COMPACT_SECTION.findall(text))
+    if hits >= 3: return True
+    if _COMPACT_TITLE.search(text) and (hits >= 1 or len(_NUMBERED_HEADING.findall(text)) >= 3): return True
+    if _COMPACT_LEAD.match(text) and "\n" in text.strip(): return True
+    return False
+
+
+def compaction_lead(text: str) -> bool:
+    """Could the very beginning of a stream be the opening heading of a compaction summary?"""
+    return bool(text and _COMPACT_LEAD.match(text))
+
+
+def scratchpad(text: str) -> bool:
+    """Long, headed, bulleted, or multi-paragraph text before a tool call: internal notes, not 'I'll go and look!'."""
+    s = text.strip()
+    if len(s) > 400 or _HEADING.search(s) or len(_BULLET.findall(s)) >= 2: return True
+    return sum(1 for l in s.splitlines() if l.strip()) >= 4
 
 
 @dataclass(slots=True)

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Iterator, Sequence
 
 from ..reason import reason
-from .base import Allowance, Delta, Done, HarnessError, Image, Step
+from .base import Allowance, Delta, Done, HarnessError, Image, Step, compaction, compaction_lead
 from .cell import LOGIN, STOPPING, InCell, Telling, enter, keep, shared_login
 from .lines import Gone, Lines, Refused
 
@@ -89,6 +89,7 @@ class ClaudeCode(InCell):
         self._mine = ""                         # the id of the message this turn began with
         self._limit: float | None = None
         self._model, self._seen = "", {}
+        self._compacting, self._compact_block, self._streamed = False, None, ""
 
     def kept(self, session: str) -> bool: return any(self._own.glob(f"projects/*/{session}.jsonl"))
 
@@ -140,7 +141,7 @@ class ClaudeCode(InCell):
         return {"type": "user", "message": {"role": "user", "content": content}, "parent_tool_use_id": None, "uuid": str(uuid.uuid4())}
 
     async def say(self, text: str, images: Sequence[Image], effort: str | None) -> None:
-        self._limit = None
+        self._limit, self._compacting, self._compact_block, self._streamed = None, False, None, ""
         if (want := effort or self.mind.effort) and want != self._effort:
             await self.child.request("apply_flag_settings", settings={"effortLevel": want})
             self._effort = want
@@ -172,29 +173,49 @@ class ClaudeCode(InCell):
             self._unread.pop(taken, None)
             self._listening = self._listening or taken == self._mine
         if not self._listening or m.get("parent_tool_use_id"): return           # the tail of something older, or a helper of her web search
-        if kind == "stream_event": yield from self._stream(m["event"])
+        if kind == "stream_event":
+            if m.get("isCompactSummary") or m.get("isMeta"): return
+            yield from self._stream(m["event"])
         elif kind == "assistant":
-            if m.get("error") or m["message"].get("model") == "<synthetic>": return       # the program's words, not hers
+            if (m.get("error") or m.get("isCompactSummary") or m.get("isMeta") or self._compacting
+                    or m["message"].get("model") == "<synthetic>" or m["message"].get("stop_reason") == "compaction"):
+                return       # the program's words or a compaction summary, not hers
             for b in m["message"]["content"]:
-                if b["type"] == "text": yield from tell.words(b["text"])
+                if b["type"] == "text" and not compaction(b["text"]): yield from tell.words(b["text"])
                 elif b["type"] == "tool_use":
                     ours = b["name"].startswith("mcp__ark__")
                     yield from tell.start(b["id"], b["name"].removeprefix("mcp__ark__") if ours else "web_search", b.get("input") or {}, ours)
         elif kind == "user" and isinstance(m["message"]["content"], list):
             for b in m["message"]["content"]:
                 if b.get("type") == "tool_result": yield from tell.end(b["tool_use_id"], not b.get("is_error"), words(b.get("content")))
-        elif kind == "system" and m.get("subtype") == "init": self._model, self.session = m.get("model", ""), m.get("session_id") or self.session
+        elif kind == "system":
+            sub = m.get("subtype")
+            if sub == "init": self._model, self.session = m.get("model", ""), m.get("session_id") or self.session
+            elif sub == "status": self._compacting = m.get("status") == "compacting"
+            elif sub == "compact_boundary": self._compacting = False
         elif kind == "rate_limit_event": yield from self._quota(m.get("rate_limit_info") or {})
-        elif kind == "result": yield from self._result(m)
+        elif kind == "result":
+            self._compacting, self._compact_block, self._streamed = False, None, ""
+            yield from self._result(m)
 
     def _stream(self, e: dict[str, Any]) -> Iterator[Step]:
         d = e.get("delta") or {}
-        if d.get("type") == "text_delta": yield Delta(d["text"])
-        elif d.get("type") == "thinking_delta" and d.get("thinking"): yield Delta(d["thinking"], "thought")
-        if e["type"] == "message_start": self._seen = dict(e["message"].get("usage") or {})
+        if e["type"] == "message_start":
+            self._compact_block, self._streamed = None, ""
+            self._seen = dict(e["message"].get("usage") or {})
+        elif e["type"] == "content_block_start":
+            self._streamed = ""
+            if (e.get("content_block") or {}).get("type") == "compaction": self._compact_block = e.get("index")
+        elif e["type"] == "content_block_stop" and self._compact_block is not None and e.get("index") == self._compact_block:
+            self._compact_block = None
         elif e["type"] == "message_delta":
             self._seen |= {k: v for k, v in (e.get("usage") or {}).items() if v is not None}
             self.usage.context_tokens = sum(self._seen.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens", "output_tokens"))
+        if self._compacting or (self._compact_block is not None and e.get("index") == self._compact_block): return
+        if d.get("type") == "text_delta":
+            self._streamed += d["text"]
+            if not compaction(self._streamed) and not compaction_lead(self._streamed): yield Delta(d["text"])
+        elif d.get("type") == "thinking_delta" and d.get("thinking"): yield Delta(d["thinking"], "thought")
 
     def _quota(self, info: dict[str, Any]) -> Iterator[Step]:
         windows = [Allowance(w["utilization"], w.get("resetsAt"), WINDOWS.get(name, name)) for name, w in (info.get("unifiedWindows") or {}).items() if w.get("utilization") is not None]

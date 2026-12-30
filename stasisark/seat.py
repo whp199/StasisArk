@@ -15,7 +15,7 @@ from typing import Any, Awaitable, Callable, Sequence
 
 from . import harness, memory, places, slips, words
 from .bus import Event
-from .harness import Allowance, Delta, Done, Forgotten, HarnessError, Image, Text, ToolEnd, ToolStart
+from .harness import Allowance, Delta, Done, Forgotten, HarnessError, Image, Text, ToolEnd, ToolStart, compaction, scratchpad
 from .made import KINDS
 
 log = logging.getLogger("ark.seat")
@@ -234,11 +234,17 @@ class Seat:
         return None if r in (None, self.room, "chapel") else r
 
     def aloud(self, text: str) -> str:
+        if compaction(text):
+            log.warning("%s: suppressed compaction summary in aloud()", self.id)
+            return ""
         if self.back and not silent(text): self.go(self.back)
         return self.say(text)
 
     def say(self, text: str, mood: str | None = None, to: list[str] | None = None) -> str:
         """Clean up what a model wrote until it is something a person would say."""
+        if compaction(text):
+            log.warning("%s: suppressed compaction summary in say()", self.id)
+            return ""
         text, c = LEAD.sub("", text.strip()), self.ark.captain
         aside = bool(to) and all(t in self.ark.seats and self.ark.seats[t].room == self.room for t in to)        # a word to somebody beside her is no answer to somebody outside
         if self.owes and not (aside and c.room != self.room) and not silent(text) and not self.unheard and not self.heard_in and c.aboard and c.room not in (self.room, "chapel"):      # an answer is given face to face
@@ -445,8 +451,15 @@ class Seat:
                         if time.time() - sent > .12 or len(words_now) > 240: out()
                     elif isinstance(step, Text):
                         self.deaf = step.deaf
-                        answer = self.owes and not self.unheard                                              # the first thing she writes after hearing it is her answer
-                        off_we_go = turn.speak and not turn.hold and not step.final and not report.said     # "I'll go and look!" is said before she goes
+                        if compaction(step.text):
+                            log.warning("%s: suppressed compaction summary at speech boundary", self.id)
+                            continue
+                        if step.aside:
+                            if step.text.strip(): self.mutter(step.text)
+                            continue
+                        answer = self.owes and not self.unheard and (step.final or not scratchpad(step.text))       # the first thing she writes after hearing it is her answer
+                        off_we_go = (turn.speak and not turn.hold and not step.final and not report.said
+                                     and self.spoken == turn.before and not scratchpad(step.text))                  # "I'll go and look!" is said before she goes
                         if step.text.strip() and (answer or off_we_go): report.said = self.aloud(step.text)
                         elif step.final: last = step.text
                         elif step.text.strip(): self.mutter(step.text)
@@ -513,6 +526,7 @@ class Seat:
 
     def mutter(self, text: str) -> None:
         """What she writes to herself. Nobody hears it, except a captain she knows is in the room, and whoever may see her screen."""
+        if compaction(text): return
         mood, text = faced(text.strip()); text = plain(text)
         if mood: self.set_mood(mood)
         if silent(text): return

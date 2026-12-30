@@ -290,7 +290,7 @@ def hung(ark, who, *titles, project=None, sealed=None):
 
 async def use(ark, who, name, **args):
     """What she reads after she has used it."""
-    seat, t = ark.seats[who], TOOLS[name]; seat.go = lambda room: None
+    seat, t = ark.seats[who], TOOLS[name]; seat.go = lambda room: None; seat.do = lambda *a, **k: None
     return await t.fn(SimpleNamespace(ark=ark, seat=seat), **tidy(t, args))
 
 
@@ -502,3 +502,306 @@ async def test_captains_star_on_works_and_projects(gallery, quick):
     assert "Captain's star" in await use(ark, "claude", "projects") and "Captain's star" in await use(ark, "claude", "project", number=p, do="look")
     w.star(project=p); assert ark.store.row("select starred from projects where id=?", p)["starred"] is None
     w.star(project=p); assert len(ark.seats["qwen"].news) == 1, "re-starring project does not spam"
+
+
+# ---- pagination (Slip #806) -------------------------------------------------------------
+
+def test_pages_helper_preserves_content_and_splits_cleanly():
+    from stasisark.works import LONG, _pages
+
+    assert _pages("", 100) == [""]
+    assert _pages("a" * LONG, LONG) == ["a" * LONG]
+
+    # Prefers paragraph breaks (\n\n and \r\n\r\n) over single line breaks and spaces
+    para_text = ("First paragraph.\nLine two.\n\n" + "Second paragraph " * 30 + "\n\n" + "Third paragraph " * 30)
+    pages = _pages(para_text, 600)
+    assert len(pages) >= 2 and "".join(pages) == para_text and all(1 <= len(p) <= 600 for p in pages)
+    assert pages[0].endswith("\n\n")
+
+    crlf_text = ("Alpha line one\r\nAlpha line two\r\n\r\n" + "Beta " * 90 + "\r\n\r\n" + "Gamma " * 90)
+    crlf_pages = _pages(crlf_text, 500)
+    assert len(crlf_pages) >= 2 and "".join(crlf_pages) == crlf_text and all(1 <= len(p) <= 500 for p in crlf_pages)
+    assert crlf_pages[0].endswith("\r\n\r\n")
+
+    # Falls back to single line break (\n) when no paragraph break exists in window, keeping indentation intact
+    lines_text = "Title\n\n" + "".join(f"    line {i:03d}: " + "x" * 40 + "\n" for i in range(40))
+    line_pages = _pages(lines_text, 600)
+    assert len(line_pages) >= 3 and "".join(line_pages) == lines_text and all(1 <= len(p) <= 600 for p in line_pages)
+    assert len(line_pages[0]) > 200 and line_pages[0].endswith("\n") and line_pages[1].startswith("    line ")
+
+    # Falls back to whitespace on a single long line, never splitting a word
+    words_text = " ".join(f"word{i:04d}" for i in range(300))
+    word_pages = _pages(words_text, 500)
+    assert len(word_pages) >= 5 and "".join(word_pages) == words_text and all(1 <= len(p) <= 500 for p in word_pages)
+    assert all(p.endswith(" ") for p in word_pages[:-1]) and all(not p[0].isspace() for p in word_pages[1:])
+
+    # Keeps a <=size unbroken token intact on the next page rather than chopping it
+    intro_and_token = "Intro text here. " + "T" * 485 + " tail"
+    tok_pages = _pages(intro_and_token, 500)
+    assert tok_pages == ["Intro text here. ", "T" * 485 + " tail"] and "".join(tok_pages) == intro_and_token
+
+    # Does not emit a whitespace-only page before an unbroken >size token
+    leading_ws = "   " + "Q" * 1200
+    ws_pages = _pages(leading_ws, 500)
+    assert "".join(ws_pages) == leading_ws and all(len(p) <= 500 for p in ws_pages) and not ws_pages[0].isspace()
+
+    # Hard-cuts an unbroken >LONG token cleanly with exact preservation, including exact LONG + 1
+    exact_plus_one = "X" * (LONG + 1)
+    plus_one_pages = _pages(exact_plus_one, LONG)
+    assert [len(p) for p in plus_one_pages] == [LONG, 1] and "".join(plus_one_pages) == exact_plus_one
+
+    solid = "Z" * (LONG * 2 + 1234)
+    solid_pages = _pages(solid, LONG)
+    assert [len(p) for p in solid_pages] == [LONG, LONG, 1234] and "".join(solid_pages) == solid
+
+    # CRLF at the size - 1 / LONG - 1 boundary is never split across pages (for size >= 2)
+    for sample, sz in (
+        ("A" * (LONG - 1) + "\r\n", LONG),
+        ("A" * (LONG - 1) + "\r\n" + "B" * 100, LONG),
+        ("A" * (LONG - 1) + "\r\n\r\n" + "B" * 100, LONG),
+        ("A\r\nB", 2),
+    ):
+        cp = _pages(sample, sz)
+        assert "".join(cp) == sample and all(1 <= len(p) <= sz for p in cp)
+        assert not any(a.endswith("\r") and b.startswith("\n") for a, b in zip(cp, cp[1:]))
+
+    # Tiny page sizes never loop infinitely
+    for sz in (1, 2, 3):
+        sample = "a\n\nb c\r\nd"
+        tiny = _pages(sample, sz)
+        assert "".join(tiny) == sample and all(1 <= len(p) <= sz for p in tiny)
+
+    # O(N) performance on a large adversarial text (~500 KB)
+    t0 = time.monotonic()
+    big = ("a " + "b" * 4000 + "\n") * 125
+    big_pages = _pages(big, LONG)
+    assert "".join(big_pages) == big and all(len(p) <= LONG for p in big_pages) and time.monotonic() - t0 < 2.0
+
+
+def _extract_chunk(text: str, marker: str) -> str:
+    """Pull the verbatim page slice out of a visit_work / look response."""
+    after = text.split(f"{marker}\n", 1)[1]
+    body = after.split("\n(Page ", 1)[0]
+    return body
+
+
+async def test_multi_page_text_reads_to_the_end(gallery):
+    from stasisark.works import LONG
+
+    ark, w = gallery, gallery.works
+
+    def put_text(who, title, body, entry="story.txt"):
+        id = ark.store.insert("works", ts=time.time(), who=who, project=None, title=title, note="Read to the end.", kind="text", entry=entry, sealed=None, bytes=len(body.encode()))
+        (ark.paths.works / str(id)).mkdir()
+        (ark.paths.works / str(id) / entry).write_text(body)
+        return id
+
+    # 1-page short text and exact-LONG text stay unchanged (no Page 1 of 1 clutter)
+    short_id = put_text("astra", "Short Note", "Just a brief bell.")
+    exact_text = "E" * LONG
+    exact_id = put_text("astra", "Exact Fit", exact_text)
+    for wid, expected in ((short_id, "Just a brief bell."), (exact_id, exact_text)):
+        r = await w.look(wid, "qwen")
+        assert expected in r.text and "Page 1 of" not in r.text and "goes on" not in r.text and not r.images
+        with pytest.raises(Oops, match="only 1 page"): await w.look(wid, "qwen", page=2)
+        with pytest.raises(Oops, match="Pages begin at 1.*only 1 page"): await w.look(wid, "qwen", page=0)
+
+    # Multi-page manuscript broken cleanly at paragraph boundaries
+    paragraphs = [f"Paragraph {i:02d}: " + ("bell chime " * 70).strip() + "." for i in range(20)]
+    paragraphs[-1] = "Final paragraph: the last bell rang all the way to the end."
+    manuscript = "\n\n".join(paragraphs)
+    assert len(manuscript) > LONG * 2
+    ms_id = put_text("astra", "The Bell", manuscript, entry="bell.txt")
+
+    # Another visitor signs the guestbook first so we verify guestbook omission on page > 1
+    await w.look(ms_id, "claude")
+    w.sign(ms_id, "claude", "the opening chime", "add a quiet echo")
+
+    # Page 1 via visit_work tool (default page omitted)
+    p1 = await use(ark, "qwen", "visit_work", number=ms_id)
+    assert '"The Bell", a text by Astra' in p1.text and 'The card says: "Read to the end."' in p1.text
+    assert "In the guestbook:" in p1.text and "the opening chime" in p1.text and f"sign_guestbook {ms_id}" in p1.text
+    assert f"(Page 1 of 3. visit_work {ms_id} with page: 2 goes on.)" in p1.text and not p1.images
+
+    # Page 2 via visit_work tool with string "2" (tidy coercion)
+    p2 = await use(ark, "qwen", "visit_work", number=ms_id, page="2")
+    assert p2.text.startswith('"The Bell", page 2 of 3:\n\nbell.txt:\n')
+    assert f"(Page 2 of 3. visit_work {ms_id} with page: 3 goes on.)" in p2.text
+    assert "In the guestbook:" not in p2.text and "the opening chime" not in p2.text and "The card says:" not in p2.text
+    assert "sign_guestbook" not in p2.text and not p2.images
+
+    # Page 3 (final page) via visit_work tool
+    p3 = await use(ark, "qwen", "visit_work", number=ms_id, page=3)
+    assert p3.text.startswith('"The Bell", page 3 of 3:\n\nbell.txt:\n')
+    assert "the last bell rang all the way to the end." in p3.text
+    assert "(Page 3 of 3, the end.)" in p3.text and f"sign_guestbook {ms_id}" in p3.text
+    assert "In the guestbook:" not in p3.text and "the opening chime" not in p3.text and not p3.images
+
+    # Exact content reconstruction across pages 1..3 with clean paragraph splits
+    chunks = [_extract_chunk(p.text, "bell.txt:") for p in (p1, p2, p3)]
+    assert "".join(chunks) == manuscript
+    assert chunks[0].endswith("\n\n") and chunks[1].endswith("\n\n")
+    assert all(len(c) <= LONG for c in chunks)
+
+    # Once Qwen signs, final page no longer nudges sign_guestbook; maker never gets nudge either
+    w.sign(ms_id, "qwen", "the last bell")
+    assert "sign_guestbook" not in (await w.look(ms_id, "qwen", page=3)).text
+    assert "sign_guestbook" not in (await w.look(ms_id, "astra", page=3)).text
+
+    # Out-of-range and <1 pages raise friendly Oops naming the page count
+    with pytest.raises(Oops, match="only 3 pages"): await w.look(ms_id, "qwen", page=4)
+    with pytest.raises(Oops, match="Pages begin at 1.*3 pages"): await w.look(ms_id, "qwen", page=0)
+    with pytest.raises(Oops, match="Pages begin at 1.*3 pages"): await w.look(ms_id, "qwen", page=-2)
+
+    # Unbroken >LONG line reconstructs identically across pages
+    unbroken = "U" * (LONG * 2 + 500)
+    u_id = put_text("astra", "Solid Line", unbroken, entry="solid.txt")
+    u_pages = [await w.look(u_id, "qwen", page=i) for i in (1, 2, 3)]
+    assert "".join(_extract_chunk(p.text, "solid.txt:") for p in u_pages) == unbroken
+
+    # Multi-byte Unicode (CJK, accented Latin, emoji) spanning multiple pages reconstructs identically
+    uni_paras = [f"第{i:02d}段 café 🌙🔔✨ " + ("月光落在玻璃穹顶上，钟声响彻星海。" * 25) for i in range(18)]
+    uni_text = "\n\n".join(uni_paras)
+    assert len(uni_text) > LONG
+    uni_id = put_text("astra", "星海钟声", uni_text, entry="bell_zh.txt")
+    up1 = await w.look(uni_id, "qwen", page=1)
+    uni_total = int(up1.text.split("(Page 1 of ")[1].split(".")[0])
+    assert uni_total >= 2
+    uni_results = [up1, *[await w.look(uni_id, "qwen", page=i) for i in range(2, uni_total + 1)]]
+    uni_chunks = [_extract_chunk(r.text, "bell_zh.txt:") for r in uni_results]
+    assert "".join(uni_chunks) == uni_text and all(len(c) <= LONG for c in uni_chunks)
+
+    # Empty 0-byte text entry file alongside a non-empty sibling works on page=1 and rejects page=2
+    empty_id = put_text("astra", "Blank Sheet", "", entry="main.txt")
+    (ark.paths.works / str(empty_id) / "sibling.txt").write_text("beside it\n")
+    ep1 = await w.look(empty_id, "qwen", page=1)
+    assert "main.txt:\n" in ep1.text and "(With it: sibling.txt.)" in ep1.text and "Page 1 of" not in ep1.text
+    with pytest.raises(Oops, match="only 1 page"): await w.look(empty_id, "qwen", page=2)
+
+
+async def test_program_and_long_web_page_pagination(gallery, monkeypatch):
+    from stasisark.works import LONG
+
+    ark, w, g = gallery, gallery.works, gallery.seats["gemma"]
+    code = "def main():\n" + "".join(f"    step_{i:03d} = {i}  # " + "comment " * 8 + "\n" for i in range(180)) + "    return 'done'\n"
+    assert len(code) > LONG * 2
+    long_words = "\n\n".join(f"Section {i:02d}: " + ("starlight over the hull " * 40).strip() + "." for i in range(12))
+    assert len(long_words) > LONG
+
+    async def snap_long(folder, entry, **how):
+        return snap.Snap(b"\xff\xd8\xffbig", "Page", [], False, b"\xff\xd8\xffsmall", long_words if entry == "index.html" else "short", [])
+    monkeypatch.setattr(snap, "snap", snap_long)
+
+    # Multi-page program with companion file
+    prog = await w.hang(g, desk(ark, "gemma", "prog", main_py=code, helper_py="x = 1\n"), "Big Program")
+    pid = prog["id"]
+    pp1 = await w.look(pid, "qwen", page=1)
+    assert "(With it: helper.py.)" in pp1.text and "curl -LO" in pp1.text and f"visit_work {pid} with page: 2 goes on." in pp1.text
+    total_p = int(pp1.text.split("(Page 1 of ")[1].split(".")[0])
+    rest_p = [await w.look(pid, "qwen", page=i) for i in range(2, total_p + 1)]
+    assert all("(With it:" not in p.text and "curl -LO" not in p.text and not p.images for p in rest_p)
+    assert f"sign_guestbook {pid}" in rest_p[-1].text and "return 'done'" in rest_p[-1].text
+    chunks_p = [_extract_chunk(p.text, "main.py:") for p in (pp1, *rest_p)]
+    assert "".join(chunks_p) == code and chunks_p[1].startswith("    step_")
+
+    # Long extracted words on a "page" work
+    page_work = await w.hang(g, desk(ark, "gemma", "essay", index_html=MOON), "Long Web Essay")
+    wid = page_work["id"]
+    wp1 = await w.look(wid, "qwen", page=1)
+    assert wp1.images and f"visit_work {wid} with page: 2 goes on." in wp1.text and "`browse` gallery.ark/" in wp1.text
+    wp2 = await w.look(wid, "qwen", page=2)
+    assert not wp2.images and wp2.text.startswith('"Long Web Essay", page 2 of 2:\n\nThe words on it:\n')
+    assert "(Page 2 of 2, the end.)" in wp2.text and f"sign_guestbook {wid}" in wp2.text and "`browse`" not in wp2.text
+    assert _extract_chunk(wp1.text, "The words on it:") + _extract_chunk(wp2.text, "The words on it:") == long_words
+    with pytest.raises(Oops, match="only 2 pages"): await w.look(wid, "qwen", page=3)
+
+    # Cache-cleared long web page visited directly at page 2 regenerates cache without re-sending JPEG
+    for f in (ark.paths.cache / "works").glob(f"{wid}.*"): f.unlink()
+    wp2_again = await w.look(wid, "claude", page=2)
+    assert not wp2_again.images and "(Page 2 of 2, the end.)" in wp2_again.text
+
+    # Short web page stays 1 page
+    async def snap_short(folder, entry, **how):
+        return snap.Snap(b"\xff\xd8\xffbig", "Moon", [], False, b"\xff\xd8\xffsmall", "The moon is a frog", [])
+    monkeypatch.setattr(snap, "snap", snap_short)
+    short_page = await w.hang(g, desk(ark, "gemma", "moon_s", index_html=MOON), "Short Moon")
+    sp1 = await w.look(short_page["id"], "qwen")
+    assert sp1.images and "Page 1 of" not in sp1.text
+    with pytest.raises(Oops, match="only 1 page"): await w.look(short_page["id"], "qwen", page=2)
+
+
+async def test_wrapped_present_non_text_and_visit_tracking(gallery, quick):
+    from stasisark.works import LONG
+
+    ark, w, g = gallery, gallery.works, gallery.seats["gemma"]
+
+    # Wrapped multi-page text must never leak on page > 1 or record a visit
+    secret_body = "\n\n".join(f"Secret chapter {i}: " + "hidden " * 200 for i in range(6))
+    assert len(secret_body) > LONG
+    shut_id = ark.store.insert("works", ts=time.time(), who="gemma", project=None, title="Secret Book", note="shh", kind="text", entry="secret.txt", sealed="2099-01-01T00:00", bytes=len(secret_body))
+    (ark.paths.works / str(shut_id)).mkdir()
+    (ark.paths.works / str(shut_id) / "secret.txt").write_text(secret_body)
+    for pg in (1, 2, 0, 99):
+        res = await w.look(shut_id, "qwen", page=pg)
+        assert "still wrapped" in res.text and "Secret Book" not in res.text and "Secret chapter" not in res.text and not res.images
+    assert not ark.store.get("visited:qwen")
+    # Maker can still read page 2 of her own wrapped text
+    own_p2 = await w.look(shut_id, "gemma", page=2)
+    assert own_p2.text.startswith('"Secret Book", page 2 of ') and "Secret chapter" in own_p2.text and "sign_guestbook" not in own_p2.text
+
+    # Non-text works (picture, sound, film) reject page != 1 with friendly Oops and do not record a visit
+    for kind, fname, title in (("picture", "pic.png", "Starlight"), ("sound", "tone.wav", "Chime"), ("film", "clip.mp4", "Orbit")):
+        nid = ark.store.insert("works", ts=time.time(), who="gemma", project=None, title=title, note=None, kind=kind, entry=fname, sealed=None, bytes=16)
+        (ark.paths.works / str(nid)).mkdir()
+        (ark.paths.works / str(nid) / fname).write_bytes(png() if kind == "picture" else b"\x00" * 16)
+        with pytest.raises(Oops, match=f"is a {kind}, so it has only 1 page"): await w.look(nid, "dipsy", page=2)
+        with pytest.raises(Oops, match=f"Pages begin at 1.*is a {kind}, so it has only 1 page"): await w.look(nid, "dipsy", page=0)
+        assert nid not in (ark.store.get("visited:dipsy") or [])
+
+    # Visit tracking: invalid page does not record visit; valid page=2 directly DOES record visit
+    long_id = ark.store.insert("works", ts=time.time(), who="gemma", project=None, title="Two Pages", note=None, kind="text", entry="two.txt", sealed=None, bytes=LONG + 200)
+    (ark.paths.works / str(long_id)).mkdir()
+    (ark.paths.works / str(long_id) / "two.txt").write_text("First half " * 400 + "\n\n" + "Second half " * 400)
+    with pytest.raises(Oops): await w.look(long_id, "dipsy", page=9)
+    with pytest.raises(Oops): await w.look(long_id, "dipsy", page=0)
+    assert long_id not in (ark.store.get("visited:dipsy") or [])
+    with pytest.raises(Oops, match="look at it first"): w.sign(long_id, "dipsy", "the ending")
+    await w.look(long_id, "dipsy", page=2)
+    assert long_id in ark.store.get("visited:dipsy")
+    w.sign(long_id, "dipsy", "the second half")
+
+
+async def test_huge_file_safety(gallery):
+    from stasisark.works import BOOK
+
+    ark, w = gallery, gallery.works
+    # Create a real >BOOK (3 MiB) text file to confirm bounded reading & gentle truncation note
+    chunk = ("A gentle line of log text for the ship.\n" * 25)           # 1000 bytes
+    reps = (BOOK // len(chunk)) + 1000                                  # ~3.1 MiB (> BOOK)
+    hid = ark.store.insert("works", ts=time.time(), who="astra", project=None, title="Engine Log", note=None, kind="text", entry="engine.log", sealed=None, bytes=reps * len(chunk) + 20)
+    (ark.paths.works / str(hid)).mkdir()
+    with open(ark.paths.works / str(hid) / "engine.log", "w", encoding="utf-8") as f:
+        for _ in range(reps): f.write(chunk)
+        f.write("TAIL_BEYOND_CAP\n")
+
+    t0 = time.monotonic()
+    p1 = await w.look(hid, "qwen", page=1)
+    assert time.monotonic() - t0 < 3.0
+    assert "and the file goes on past that" in p1.text and f"visit_work {hid} with page: 2 goes on." in p1.text
+    assert "TAIL_BEYOND_CAP" not in p1.text
+    total = int(p1.text.split("(Page 1 of ")[1].split(",")[0])
+    assert total >= 300
+
+    last = await w.look(hid, "qwen", page=total)
+    assert "TAIL_BEYOND_CAP" not in last.text
+    assert "goes on past what the gallery reads in pages" in last.text
+    assert f"curl -LO http://gallery.ark/{hid}/engine.log" in last.text
+    assert f"sign_guestbook {hid}" in last.text
+
+    with pytest.raises(Oops, match=f"only {total} readable pages.*curl -LO http://gallery.ark/{hid}/engine.log"):
+        await w.look(hid, "qwen", page=total + 1)
+
+    # Wrapped huge file for its maker does not offer a broken curl link while wrapped
+    ark.store.update("works", hid, sealed="2099-01-01T00:00")
+    own_last = await w.look(hid, "astra", page=total)
+    assert "goes on past what the gallery reads in pages." in own_last.text and "curl -LO" not in own_last.text

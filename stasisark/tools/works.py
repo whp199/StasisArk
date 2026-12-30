@@ -64,12 +64,12 @@ async def tidy_gallery(ctx, numbers, do, project=None):
     return said + ("" if had or do == "hang" else " The golden broom is yours, until somebody else tidies up.")
 
 
-@tool("visit_work", "Go and look at something in the gallery properly.", {"number": "integer: which"}, group="works", label="in the gallery")
-async def visit_work(ctx, number):
+@tool("visit_work", "Go and look at something in the gallery properly.", {"number": "integer: which", "page": "integer?: 2, 3 and so on: further into a long text or program"}, group="works", label="in the gallery")
+async def visit_work(ctx, number, page=1):
     ark, seat = ctx.ark, ctx.seat
     if not ark.works.get(number): raise Oops(f"Nothing in the gallery has the number {number}.")
     seat.go("gallery"); seat.do("looking", "in the gallery")
-    return await ark.works.look(number, seat.id)
+    return await ark.works.look(number, seat.id, page=page)
 
 
 @tool("take_down", "Take something of yours off the wall of the gallery again. Nobody can open it there any more. If it should only make room, let it rest in the storeroom (tidy_gallery). What is on your own computer stays as it is.", {"number": "integer: which"}, group="works", label="taking something down")

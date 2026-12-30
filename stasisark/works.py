@@ -518,8 +518,8 @@ def _pages(text: str, size: int = LONG) -> list[str]:
                 if text[j].isspace() and not (text[j] == "\r" and j + 1 == end and text[end] == "\n"):
                     cut = j + 1
                     break
-        if cut <= i and text[end].isspace() and not (text[end - 1] == "\r" and text[end] == "\n"):
-            cut = end
+        if cut <= i and text[end].isspace():
+            cut = end - 1 if end - 1 > i and text[end - 1] == "\r" and text[end] == "\n" else end
         if cut <= i:
             for j in range(step_lo - 1, i - 1, -1):
                 if text[j].isspace():

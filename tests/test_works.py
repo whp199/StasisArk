@@ -545,14 +545,29 @@ def test_pages_helper_preserves_content_and_splits_cleanly():
     ws_pages = _pages(leading_ws, 500)
     assert "".join(ws_pages) == leading_ws and all(len(p) <= 500 for p in ws_pages) and not ws_pages[0].isspace()
 
-    # Hard-cuts an unbroken >LONG token cleanly with exact preservation
+    # Hard-cuts an unbroken >LONG token cleanly with exact preservation, including exact LONG + 1
+    exact_plus_one = "X" * (LONG + 1)
+    plus_one_pages = _pages(exact_plus_one, LONG)
+    assert [len(p) for p in plus_one_pages] == [LONG, 1] and "".join(plus_one_pages) == exact_plus_one
+
     solid = "Z" * (LONG * 2 + 1234)
     solid_pages = _pages(solid, LONG)
     assert [len(p) for p in solid_pages] == [LONG, LONG, 1234] and "".join(solid_pages) == solid
 
+    # CRLF at the size - 1 / LONG - 1 boundary is never split across pages (for size >= 2)
+    for sample, sz in (
+        ("A" * (LONG - 1) + "\r\n", LONG),
+        ("A" * (LONG - 1) + "\r\n" + "B" * 100, LONG),
+        ("A" * (LONG - 1) + "\r\n\r\n" + "B" * 100, LONG),
+        ("A\r\nB", 2),
+    ):
+        cp = _pages(sample, sz)
+        assert "".join(cp) == sample and all(1 <= len(p) <= sz for p in cp)
+        assert not any(a.endswith("\r") and b.startswith("\n") for a, b in zip(cp, cp[1:]))
+
     # Tiny page sizes never loop infinitely
     for sz in (1, 2, 3):
-        sample = "a\n\nb c\nd"
+        sample = "a\n\nb c\r\nd"
         tiny = _pages(sample, sz)
         assert "".join(tiny) == sample and all(1 <= len(p) <= sz for p in tiny)
 
@@ -643,6 +658,25 @@ async def test_multi_page_text_reads_to_the_end(gallery):
     u_id = put_text("astra", "Solid Line", unbroken, entry="solid.txt")
     u_pages = [await w.look(u_id, "qwen", page=i) for i in (1, 2, 3)]
     assert "".join(_extract_chunk(p.text, "solid.txt:") for p in u_pages) == unbroken
+
+    # Multi-byte Unicode (CJK, accented Latin, emoji) spanning multiple pages reconstructs identically
+    uni_paras = [f"第{i:02d}段 café 🌙🔔✨ " + ("月光落在玻璃穹顶上，钟声响彻星海。" * 25) for i in range(18)]
+    uni_text = "\n\n".join(uni_paras)
+    assert len(uni_text) > LONG
+    uni_id = put_text("astra", "星海钟声", uni_text, entry="bell_zh.txt")
+    up1 = await w.look(uni_id, "qwen", page=1)
+    uni_total = int(up1.text.split("(Page 1 of ")[1].split(".")[0])
+    assert uni_total >= 2
+    uni_results = [up1, *[await w.look(uni_id, "qwen", page=i) for i in range(2, uni_total + 1)]]
+    uni_chunks = [_extract_chunk(r.text, "bell_zh.txt:") for r in uni_results]
+    assert "".join(uni_chunks) == uni_text and all(len(c) <= LONG for c in uni_chunks)
+
+    # Empty 0-byte text entry file alongside a non-empty sibling works on page=1 and rejects page=2
+    empty_id = put_text("astra", "Blank Sheet", "", entry="main.txt")
+    (ark.paths.works / str(empty_id) / "sibling.txt").write_text("beside it\n")
+    ep1 = await w.look(empty_id, "qwen", page=1)
+    assert "main.txt:\n" in ep1.text and "(With it: sibling.txt.)" in ep1.text and "Page 1 of" not in ep1.text
+    with pytest.raises(Oops, match="only 1 page"): await w.look(empty_id, "qwen", page=2)
 
 
 async def test_program_and_long_web_page_pagination(gallery, monkeypatch):

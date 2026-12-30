@@ -26,7 +26,8 @@ from .tools.social import when
 NAME = "gallery.ark"                    # what the girls type to open a work on their own computers
 MOST = 64 << 20                         # bytes
 FILES = 3000
-LONG = 6000                             # letters of a text that a visitor gets to read
+LONG = 6000                             # letters of a text on one page
+BOOK = 2 << 20                          # letters of a text the gallery reads in all (about 350 pages)
 FULL = 5                                # frames of one girl, before the ship says a word about it
 AGAIN = 6 * 3600                        # seconds before the captain can ask everybody once more to tidy up
 WRAPPED = "a wrapped present"
@@ -359,15 +360,22 @@ class Works:
         seen = self.ark.store.get(f"visited:{who}", [])
         if id not in seen: self.ark.store.set(f"visited:{who}", (seen + [id])[-500:])
 
-    async def look(self, id: int, visitor: str) -> Result:
+    async def look(self, id: int, visitor: str, page: int = 1) -> Result:
         self.unwrap()
         st, name = self.ark.store, self.ark.name_of
         if not (w := self._row(id)): raise Oops(f"Nothing in the gallery has the number {id}.")
         mine, shut = w["who"] == visitor, self._wrapped(w)
         until = "when everybody in the project has hung theirs" if w["sealed"] == "together" else f"on {words.when(when(w['sealed']))}" if shut else ""
         if shut and not mine: return Result(f"Number {id} is a present from {name(w['who'])}, still wrapped. It opens {until}. Shaking it tells you nothing.")
+        picture, about, total = await self._seen(w, page)
         if not mine: self.visit(id, visitor)
-        picture, about = await self._seen(w)
+        if page > 1:
+            out = [f"\"{w['title']}\", page {page} of {total}:", about]
+            if page == total and not mine:
+                guests = st.rows("select who, ts from guestbook where work=?", id)
+                if visitor not in {g["who"] for g in guests if g["ts"] >= w["ts"]}:
+                    out.append(f"If you like, write in it (sign_guestbook {id}): what you loved, and one thing you would change.")
+            return Result("\n\n".join(out), [])
         out = [f"\"{w['title']}\", {CALLED[w['kind']]} by {'you' if mine else name(w['who'])}, hung {words.ago(w['ts'])}." + (f" The others see only the paper. It opens {until}." if shut else " It rests in the storeroom now." if w["stored"] else "")]
         if w["project"] and (p := st.row("select id, title from projects where id=?", w["project"])):
             others = [str(x["id"]) for x in reversed(self.list(9999, project=p["id"], stored=None)) if x["id"] != id]
@@ -378,32 +386,54 @@ class Works:
             out[0] += " It carries a Captain's star (already in the Life Boat)." if in_boat else f" It carries a Captain's star for the Life Boat (`lifeboat` do: propose, number: {id})."
         if w["note"]: out.append(f"The card says: \"{words.quoted(w['note'])}\"")
         out.append(about)
-        pages = st.rows("select * from guestbook where work=? order by id", id)
-        if pages: out.append("In the guestbook:\n" + "\n".join(f"- {name(g['who'])}, {words.ago(g['ts'])}{', of the one that hung here before' if g['ts'] < w['ts'] else ''}, loved: \"{words.quoted(g['loved'])}\"" + (f" One thing to change: \"{words.quoted(g['change'])}\"" if g["change"] else "") + (f" (Crossed out before it: \"{words.quoted(g['crossed'])}\")" if g["crossed"] else "") for g in pages))
+        guests = st.rows("select * from guestbook where work=? order by id", id)
+        if guests: out.append("In the guestbook:\n" + "\n".join(f"- {name(g['who'])}, {words.ago(g['ts'])}{', of the one that hung here before' if g['ts'] < w['ts'] else ''}, loved: \"{words.quoted(g['loved'])}\"" + (f" One thing to change: \"{words.quoted(g['change'])}\"" if g["change"] else "") + (f" (Crossed out before it: \"{words.quoted(g['crossed'])}\")" if g["crossed"] else "") for g in guests))
         elif not shut: out.append("The guestbook is still empty.")
         if not mine and w["kind"] in HANDS: out.append(HANDS[w["kind"]].format(at=f"{NAME}/{id}", file=quote(w["entry"])))
-        if not mine and visitor not in {g["who"] for g in pages if g["ts"] >= w["ts"]}: out.append(f"If you like, write in it (sign_guestbook {id}): what you loved, and one thing you would change.")
+        if not mine and visitor not in {g["who"] for g in guests if g["ts"] >= w["ts"]}: out.append(f"If you like, write in it (sign_guestbook {id}): what you loved, and one thing you would change.")
         return Result("\n\n".join(out), [Image(picture, "image/jpeg")] if picture else [])
 
-    async def _seen(self, w: dict) -> tuple[bytes | None, str]:
-        """The picture a visitor gets, and what there is to know without eyes."""
-        room, base = self.ark.paths.works / str(w["id"]), self.cache / str(w["id"])
+    async def _seen(self, w: dict, page: int = 1) -> tuple[bytes | None, str, int]:
+        """The picture a visitor gets, what there is to know without eyes, and how many pages there are."""
+        room, base, shut = self.ark.paths.works / str(w["id"]), self.cache / str(w["id"]), self._wrapped(w)
         if w["kind"] in ("text", "program"):
-            text, others = _read(room / w["entry"], LONG + 1), [n for n in sorted(snap.files_in(room)) if n != w["entry"]]
-            more = f"\n(It goes on. These are the first {LONG} letters.)" if len(text) > LONG else ""
-            return None, f"{w['entry']}:\n{text[:LONG]}{more}" + (f"\n(With it: {words.listed(others[:12])}.)" if others else "")
+            raw = _read(room / w["entry"], BOOK + 1)
+            truncated = len(raw) > BOOK
+            pages = _pages(raw[:BOOK] if truncated else raw, LONG)
+            total = len(pages)
+            _check_page(w, page, total, truncated, shut)
+            cue = _page_cue(w, page, total, truncated, shut)
+            more = f"\n{cue}" if cue else ""
+            others = [n for n in sorted(snap.files_in(room)) if n != w["entry"]] if page == 1 else []
+            return None, f"{w['entry']}:\n{pages[page - 1]}{more}" + (f"\n(With it: {words.listed(others[:12])}.)" if others else ""), total
+        if w["kind"] != "page":
+            _check_page(w, page, 1, False, shut)
         if not base.with_suffix(".jpg").is_file():
             with tempfile.TemporaryDirectory(prefix=".new-", dir=self.ark.paths.works) as d:
                 try: self._keep(w["id"], w["kind"], await self._photograph(w["kind"], w["entry"], room, Path(d)))
                 except Oops: pass               # the thing itself is still there for the captain
-        picture = base.with_suffix(".jpg").read_bytes() if base.with_suffix(".jpg").is_file() else None
-        said = base.with_suffix(".txt").read_text().strip() if picture else ""
+        has_pic = base.with_suffix(".jpg").is_file()
+        picture = base.with_suffix(".jpg").read_bytes() if has_pic and page == 1 else None
+        if w["kind"] == "page":
+            txt = base.with_suffix(".txt")
+            raw = _read_text(txt, BOOK + 1) if has_pic and txt.is_file() else ""
+            truncated = len(raw) > BOOK
+            said = (raw[:BOOK] if truncated else raw).strip()
+            pages = _pages(said, LONG) if said else [""]
+            total = len(pages)
+            _check_page(w, page, total, truncated, shut)
+            if said:
+                cue = _page_cue(w, page, total, truncated, shut)
+                about = f"The words on it:\n{pages[page - 1]}" + (f"\n{cue}" if cue else "")
+            else:
+                about = "There are no words on it."
+            return picture, about if has_pic else about + " (There is no picture of it to show you just now.)", total
+        said = base.with_suffix(".txt").read_text().strip() if has_pic and base.with_suffix(".txt").is_file() else ""
         match w["kind"]:
-            case "page": about = f"The words on it:\n{said[:LONG]}" if said else "There are no words on it."
             case "sound": about = f"{said} You cannot hear it from here; the picture shows how loud it is from beginning to end."
             case "film": about = f"{said} The picture is one moment of it."
             case _: about = "You stand in front of it for a while."
-        return picture, about if picture else about + " (There is no picture of it to show you just now.)"
+        return picture, about if has_pic else about + " (There is no picture of it to show you just now.)", 1
 
     # ---- the guestbook ----------------------------------------------------------------
     def sign(self, id: int, who: str, loved: str, change: str | None = None) -> bool:
@@ -457,9 +487,79 @@ def together(ark, rows: list[dict]) -> tuple[list[tuple[dict, list[dict]]], list
     return [(p, sets[id]) for id, p in known.items()], [w for w in rows if w["project"] not in known]
 
 
+def _read_text(path: Path, most: int) -> str:
+    with open(path, encoding="utf-8", errors="replace") as f: return f.read(most)
+
+
 def _read(path: Path, most: int) -> str:
     if not snap.is_text(path): return "(This one is for the computer to read.)"
-    with open(path, encoding="utf-8", errors="replace") as f: return f.read(most)
+    return _read_text(path, most)
+
+
+def _pages(text: str, size: int = LONG) -> list[str]:
+    """Split text into contiguous pages of at most `size` characters, preserving every character."""
+    if len(text) <= size: return [text]
+    out, i, n, floor = [], 0, len(text), size // 3
+    while i < n:
+        if n - i <= size:
+            out.append(text[i:])
+            break
+        end, lo = i + size, i + floor
+        step_lo = max(i, lo - 1)
+        cut = max(
+            (p + 2 if (p := text.rfind("\n\n", max(i, lo - 2), end)) != -1 else -1),
+            (q + 4 if (q := text.rfind("\r\n\r\n", max(i, lo - 4), end)) != -1 else -1),
+        )
+        if cut <= i:
+            p = text.rfind("\n", step_lo, end)
+            if p != -1: cut = p + 1
+        if cut <= i:
+            for j in range(end - 1, step_lo - 1, -1):
+                if text[j].isspace() and not (text[j] == "\r" and j + 1 == end and text[end] == "\n"):
+                    cut = j + 1
+                    break
+        if cut <= i and text[end].isspace() and not (text[end - 1] == "\r" and text[end] == "\n"):
+            cut = end
+        if cut <= i:
+            for j in range(step_lo - 1, i - 1, -1):
+                if text[j].isspace():
+                    if not text[i:j + 1].isspace():
+                        cut = j + 1
+                    break
+        if cut <= i:
+            cut = end
+        out.append(text[i:cut])
+        i = cut
+    return out
+
+
+def _check_page(w: dict, page: int, total: int, truncated: bool, shut: bool) -> None:
+    if 1 <= page <= total: return
+    title = words.quoted(w["title"])
+    only = f"{total} {'page' if total == 1 else 'pages'}"
+    if page < 1:
+        if w["kind"] not in ("text", "program", "page"):
+            raise Oops(f"Pages begin at 1. \"{title}\" is {CALLED[w['kind']]}, so it has only 1 page.")
+        raise Oops(f"Pages begin at 1. \"{title}\" has {'only 1 page' if total == 1 else only}.")
+    if w["kind"] not in ("text", "program", "page"):
+        raise Oops(f"\"{title}\" is {CALLED[w['kind']]}, so it has only 1 page.")
+    if truncated:
+        fetch = "" if shut or w["kind"] == "page" else f"; `curl -LO http://{NAME}/{w['id']}/{quote(w['entry'])}` fetches all of it on your own computer"
+        raise Oops(f"\"{title}\" has only {total} readable {'page' if total == 1 else 'pages'} here (the {'text' if w['kind'] == 'page' else 'file'} goes on past that{fetch}).")
+    raise Oops(f"\"{title}\" has only {only}.")
+
+
+def _page_cue(w: dict, page: int, total: int, truncated: bool, shut: bool) -> str:
+    if total == 1 and not truncated: return ""
+    noun = "text" if w["kind"] == "page" else "file"
+    if page < total:
+        extra = f", and the {noun} goes on past that" if truncated else ""
+        return f"(Page {page} of {total}{extra}. visit_work {w['id']} with page: {page + 1} goes on.)"
+    if truncated:
+        prefix = f"Page {page} of {total}. " if total > 1 else ""
+        fetch = "" if shut or w["kind"] == "page" else f"; `curl -LO http://{NAME}/{w['id']}/{quote(w['entry'])}` fetches all of it on your own computer"
+        return f"({prefix}The {noun} goes on past what the gallery reads in pages{fetch}.)"
+    return f"(Page {page} of {total}, the end.)"
 
 
 def _must_open(kind: str, shot: snap.Snap | None, files: int) -> None:

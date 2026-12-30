@@ -218,12 +218,15 @@ def test_harness_compaction_events_and_pre_say_asides(ark):
         {"type": "stream_event", "event": {"type": "content_block_stop", "index": 1}},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": summary}]}},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "NOTE_BEFORE_SAY"}, {"type": "tool_use", "id": "t1", "name": "mcp__ark__say", "input": {"text": "Hi!"}}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "NOTE_PARALLEL_SAY"}, {"type": "tool_use", "id": "t2", "name": "mcp__ark__look_around", "input": {}}, {"type": "tool_use", "id": "t3", "name": "mcp__ark__say", "input": {"text": "Hi again!"}}]}},
+        {"type": "system", "subtype": "status", "status": "compacting"},
+        {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t4", "name": "mcp__ark__look_around", "input": {}}]}},
         {"type": "assistant", "message": {"content": [{"type": "text", "text": "Real reply."}]}},
     ):
         steps.extend(c.hear(msg, c._tell))
     steps.extend(c._tell.the_end())
-    assert "SECRET_" not in str(steps)
-    assert [(s.text, s.final, s.aside) for s in steps if isinstance(s, Text)] == [("NOTE_BEFORE_SAY", False, True), ("Real reply.", True, False)]
+    assert "SECRET_" not in str(steps) and not c._compacting
+    assert [(s.text, s.final, s.aside) for s in steps if isinstance(s, Text)] == [("NOTE_BEFORE_SAY", False, True), ("NOTE_PARALLEL_SAY", False, True), ("Real reply.", True, False)]
 
     # Codex: contextCompaction window, phase=compaction, isCompactSummary, narrative summary, and pre-say aside.
     x = codex.Codex(ark, seat, Mind("codex", "gpt")); x._tell, x._listening, x._turn = Telling(lambda: x.unheard), True, "t1"
@@ -245,23 +248,30 @@ def test_harness_compaction_events_and_pre_say_asides(ark):
     assert "SECRET_" not in str(steps)
     assert [(s.text, s.final, s.aside) for s in steps if isinstance(s, Text)] == [("NOTE_BEFORE_SAY", False, True), ("Real reply.", True, False)]
 
-    # agy: compaction status updates, compaction chunk flags/types, narrative summary, and pre-say aside.
+    # agy: single-shot compaction doesn't stick, lifecycle compaction suppresses, ITS_OWN errors still surface during compaction, tool_call/_answered clear state.
     a = agy.Antigravity(ark, seat, Mind("agy", "gemini")); a._tell = Telling(lambda: a.unheard)
     upd = lambda u: {"method": "session/update", "params": {"update": u}}
     steps = []
     for msg in (
-        upd({"sessionUpdate": "compaction_start"}),
+        upd({"sessionUpdate": "compaction"}),
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m_ok", "content": {"text": "After single-shot."}}),
+        upd({"sessionUpdate": "compaction", "status": "started"}),
         upd({"sessionUpdate": "agent_message_chunk", "messageId": "m0", "content": {"text": "SECRET_DURING"}}),
-        upd({"sessionUpdate": "compaction_end"}),
+        upd({"sessionUpdate": "compaction", "status": "completed"}),
+        upd({"sessionUpdate": "compaction_start"}),
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m_err", "content": {"text": "\n⚠ Quota limit reached"}}),
+        upd({"sessionUpdate": "tool_call", "toolCallId": "tc0", "name": "mcp_ark_look_around", "rawInput": {}}),
         upd({"sessionUpdate": "agent_message_chunk", "messageId": "m1", "isCompaction": True, "content": {"text": "SECRET_FLAG"}}),
         upd({"sessionUpdate": "agent_message_chunk", "messageId": "m2", "content": {"type": "compaction", "text": "SECRET_TYPE"}}),
         upd({"sessionUpdate": "agent_message_chunk", "messageId": "m3", "content": {"text": summary}}),
         upd({"sessionUpdate": "agent_message_chunk", "messageId": "m4", "content": {"text": "NOTE_BEFORE_SAY"}}),
         upd({"sessionUpdate": "tool_call", "toolCallId": "tc1", "name": "mcp_ark_say", "rawInput": {"text": "Hi!"}}),
+        upd({"sessionUpdate": "compaction_start"}),
+        {"method": "answered", "params": {"last": False, "error": None}},
         upd({"sessionUpdate": "agent_message_chunk", "messageId": "m5", "content": {"text": "Real reply."}}),
         {"method": "answered", "params": {"last": True, "error": None}},
     ):
         steps.extend(a.hear(msg, a._tell))
     steps.extend(a._tell.the_end())
-    assert "SECRET_" not in str(steps)
-    assert [(s.text, s.final, s.aside) for s in steps if isinstance(s, Text)] == [("NOTE_BEFORE_SAY", False, True), ("Real reply.", True, False)]
+    assert "SECRET_" not in str(steps) and not a._compacting and a._trouble == "Quota limit reached"
+    assert [(s.text, s.final, s.aside) for s in steps if isinstance(s, Text)] == [("After single-shot.", False, False), ("NOTE_BEFORE_SAY", False, True), ("Real reply.", True, False)]

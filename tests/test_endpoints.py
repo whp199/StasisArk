@@ -604,3 +604,8 @@ def test_compaction_and_held_thought_tags_stay_out_of_text(n):
     assert b["text"] == "Good morning." and b["calls"] == [] and "SECRET" in b["thought"]
     c = run("Code:\n```python\nx = 1\n```\n<think>SECRET_NOTE</think>Done.", n)
     assert c == {"text": "Code:\n```python\nx = 1\n```\nDone.", "thought": "SECRET_NOTE", "calls": []}
+    # Closed fenced code blocks containing </think> or <thought>...</thought> must stay intact.
+    py = 'Here is the helper:\n```python\ndef clean(s):\n    return s.split("</think>")[-1]\n```\nHope that helps!'
+    assert run(py, n) == {"text": py, "thought": "", "calls": []}
+    xml = "Example:\n```xml\n<thought>example</thought>\n```\nAll set."
+    assert run(xml, n) == {"text": xml, "thought": "", "calls": []}

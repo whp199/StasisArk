@@ -457,9 +457,9 @@ class Seat:
                         if step.aside:
                             if step.text.strip(): self.mutter(step.text)
                             continue
-                        answer = self.owes and not self.unheard and (step.final or not scratchpad(step.text))       # the first thing she writes after hearing it is her answer
+                        answer = self.owes and not self.unheard and (step.final or not scratchpad(step.text, strict=True))       # the first thing she writes after hearing it is her answer
                         off_we_go = (turn.speak and not turn.hold and not step.final and not report.said
-                                     and self.spoken == turn.before and not scratchpad(step.text))                  # "I'll go and look!" is said before she goes
+                                     and self.spoken == turn.before and not scratchpad(step.text))                               # "I'll go and look!" is said before she goes
                         if step.text.strip() and (answer or off_we_go): report.said = self.aloud(step.text)
                         elif step.final: last = step.text
                         elif step.text.strip(): self.mutter(step.text)

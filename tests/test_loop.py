@@ -481,6 +481,35 @@ async def test_compaction_summary_is_suppressed_and_never_poisons_history(ark, h
     wired = [m["content"] for m in s.chats[-1]["messages"] if m["role"] == "assistant"]
     assert "…" in wired and "PRIVATE_LETTER_TOKEN" not in json.dumps(s.chats[-1]["messages"])
 
+    # Title-less compaction dump starting with "### 1. Primary Request" withholds Deltas and never executes partial calls.
+    titleless = (
+        "### 1. Primary Request and Intent\nPRIVATE_LETTER_TOKEN recap " + ("detail " * 40) + "\n\n"
+        "### 2. Files and Code State\n- PRIVATE_FILE_TOKEN\n"
+    )
+    s.answers = [[*say(titleless, 15), *LOOK], say("Fresh reply.")]
+    steps = await live(mind, "Astra: \"Ping?\"")
+    assert texts(steps) == [("Fresh reply.", True)] and not any(isinstance(st, ToolStart) for st in steps)
+    assert "PRIVATE_LETTER_TOKEN" not in words(steps) and "PRIVATE_FILE_TOKEN" not in words(steps)
+
+    # Prior SHOWN held text does not overwrite a COMPACT_RETRY answer.
+    s.answers = [say(f"Look:\n{WROTE}\nright?"), say(COMPACTION_DUMP, 20), say("Just showing you!")]
+    steps = await live(mind, "Astra: \"How?\"")
+    assert texts(steps) == [("Just showing you!", True)]
+
+
+def test_compaction_detector_linear_and_precise():
+    from stasisark.harness import compaction
+    t0 = time.monotonic()
+    assert not compaction("<analysis>" * 5000)
+    assert time.monotonic() - t0 < 0.1
+    assert compaction("<analysis>chronology</analysis>\n<summary>recap</summary>")
+    assert not compaction("I saw <compaction> tags in the log")
+    assert not compaction("In `Sieve`, `<compaction>x</compaction>` is stripped.")
+    assert compaction("<compaction>\nPrivate summary text\n</compaction>")
+    assert not compaction("**Completed work**: wired bell.\n**Current status**: green.\n**Next steps**: test.")
+    assert not compaction("### Key Decisions\n- A\n### Current State\n- B\n### Next Steps\n- C")
+    assert not compaction("## Narrative Summary\nA lantern swung over the pond while everyone watched.")
+
 
 async def test_pre_say_notes_are_marked_aside(ark, home):
     """Text accompanying a `say` tool call is marked aside=True; text before other tools stays aside=False."""

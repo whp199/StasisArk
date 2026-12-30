@@ -155,9 +155,9 @@ class Loop(Harness):
             if a.compacted:
                 log.warning("%s emitted a compaction summary instead of a reply; suppressed", self.seat.id)
                 if not a.calls:
-                    if self._nudges and not last: continue
+                    if self._nudges and not last: held = None; continue
                     if not (aloud and not said) or prompted or last: return Done()
-                    prompted = True; self.history.add(role="user", text=COMPACT_RETRY); continue
+                    held, prompted = None, True; self.history.add(role="user", text=COMPACT_RETRY); continue
                 a.text = ""
             if a.text or a.calls: self.history.answer(a)
             if a.shown and not (a.calls or asked or last or self._nudges):          # meant, or only shown? Nobody hears it before she has said which
@@ -234,7 +234,7 @@ class Loop(Harness):
             else: put(Delta(now))
         a.text = (once if once and a.text else a.text).strip()
         if compaction(a.text): a.compacted = True
-        a.calls = parts.calls({t["function"]["name"]: t["function"]["parameters"] for t in tools}, a.end == "length")
+        a.calls = [] if a.compacted else parts.calls({t["function"]["name"]: t["function"]["parameters"] for t in tools}, a.end == "length")
         self._book(usage or self.ark.endpoints.cut_short(self.mind, about, messages, tools, len(a.text) + len(a.thought)), size(messages, tools))
         if a.compacted: a.text = ""
         return a

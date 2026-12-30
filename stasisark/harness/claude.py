@@ -177,11 +177,16 @@ class ClaudeCode(InCell):
             if m.get("isCompactSummary") or m.get("isMeta"): return
             yield from self._stream(m["event"])
         elif kind == "assistant":
-            if (m.get("error") or m.get("isCompactSummary") or m.get("isMeta") or self._compacting
+            blocks_ = m["message"]["content"]
+            has_tool = any(b.get("type") == "tool_use" for b in blocks_)
+            if (m.get("error") or m.get("isCompactSummary") or m.get("isMeta")
+                    or (self._compacting and not has_tool)
                     or m["message"].get("model") == "<synthetic>" or m["message"].get("stop_reason") == "compaction"):
                 return       # the program's words or a compaction summary, not hers
-            for b in m["message"]["content"]:
-                if b["type"] == "text" and not compaction(b["text"]): yield from tell.words(b["text"])
+            if has_tool: self._compacting = False
+            has_say = any(b.get("type") == "tool_use" and b.get("name") == "mcp__ark__say" for b in blocks_)
+            for b in blocks_:
+                if b["type"] == "text" and not compaction(b["text"]): yield from tell.words(b["text"], aside=has_say)
                 elif b["type"] == "tool_use":
                     ours = b["name"].startswith("mcp__ark__")
                     yield from tell.start(b["id"], b["name"].removeprefix("mcp__ark__") if ours else "web_search", b.get("input") or {}, ours)

@@ -234,15 +234,15 @@ class Antigravity(InCell):
 
     def _update(self, u: dict[str, Any], tell: Telling) -> Iterator[Step]:
         kind = u["sessionUpdate"]
-        if kind in ("compaction_start", "compaction") or (kind == "status" and u.get("status") == "compacting"):
+        if kind == "compaction_start" or (kind == "status" and u.get("status") == "compacting") or (kind == "compaction" and u.get("status") in ("started", "in_progress", "compacting")):
             self._compacting = True; return
-        if kind in ("compaction_end", "compact_boundary") or (kind == "status" and u.get("status") != "compacting"):
+        if kind in ("compaction_end", "compact_boundary", "compaction") or (kind == "status" and u.get("status") != "compacting"):
             self._compacting = False; return
         if kind == "agent_message_chunk":
             content = u.get("content") or {}
-            if self._compacting or u.get("isCompaction") or u.get("isCompactSummary") or content.get("type") == "compaction": return
             text = content.get("text", "")
             if text.startswith(ITS_OWN): self._trouble = text.strip(ITS_OWN); return
+            if self._compacting or u.get("isCompaction") or u.get("isCompactSummary") or content.get("type") == "compaction": return
             if u.get("messageId") != self._at:
                 yield from self._message_ends(tell); yield from tell._let_go()          # another one begins, so that was not her last
                 self._at, self._knew, text = u.get("messageId", ""), self._taken, text.lstrip("\n")
@@ -251,6 +251,7 @@ class Antigravity(InCell):
         elif kind == "agent_thought_chunk":
             if text := u["content"].get("text", "").removeprefix("****\n"): yield Delta(text, "thought")
         elif kind == "tool_call":
+            self._compacting = False
             yield from self._message_ends(tell)
             args = {k: v for k, v in (u.get("rawInput") or {}).items() if k not in ("toolSummary", "toolAction")}       # asked for by agy, for its own display
             name = u["name"].removeprefix("mcp_ark_")
@@ -268,9 +269,9 @@ class Antigravity(InCell):
         u = r.get("usage") or {}
         self.usage.turn_in += sum(u.get(k) or 0 for k in ("inputTokens", "cachedReadTokens", "cachedWriteTokens"))
         self.usage.turn_out += sum(u.get(k) or 0 for k in ("outputTokens", "thoughtTokens"))
+        self._compacting = False
         if r["error"]: self._trouble = str(r["error"].get("message") or r["error"])
         if not r["last"]: self._taken += 1; return              # a nudge took over; the turn goes on under its name
-        self._compacting = False
         stopped = r.get("stopReason") == "cancelled"
         if stopped and not compaction(self._said): self._unkept = self._said.strip()
         yield from self._message_ends(tell)

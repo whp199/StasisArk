@@ -907,6 +907,13 @@ async def cradle_wake(ark, id: int, say: str = "", state: int | None = None, gpu
 
 
 @verb
+async def cradle_render(ark, id: int, entry: int):
+    """Render an inline SVG saved in a cradle's book entry through the isolated darkroom."""
+    img, about = await ark.nursery.render_entry(id, entry)
+    return {"picture": ark.keep(img, "image/jpeg", f"{WOKEN}book-{id}-"), "about": about}
+
+
+@verb
 async def cradle_write(ark, id: int, kind: str, text: str = "", how: str = "", n: int | None = None): ark.nursery.tend("captain", id, kind, text, how, n); return _cradle(ark, id)
 
 

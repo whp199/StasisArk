@@ -1024,3 +1024,151 @@ async def test_gpu_lock_ordering_and_concurrent_wake_races(aboard, monkeypatch):
     release_shift.set()
     w1 = await asyncio.wait_for(t1, 2)
     assert w1.on_gpu is True and w1.said == "woke-1-gpu" and ark.nursery.awake is None and not ark.nursery._gpu_lock.locked()
+
+
+def test_inline_svg_extraction_and_normalization():
+    extract, norm = nursery._extract_svg, nursery._normalize_svg
+    plain_svg = '<svg viewBox="0 0 100 100" width="100" height="100"><circle cx="50" cy="50" r="40" fill="crimson"/></svg>'
+    assert extract(f"Intro line\n{plain_svg}\nOutro line") == plain_svg
+    assert 'xmlns="http://www.w3.org/2000/svg"' in norm(plain_svg)
+
+    # Bare <svg> without attributes, single-quoted xmlns, xlink:href, nested <svg>, comments
+    assert norm("<svg><rect width='10' height='10'/></svg>").startswith('<svg xmlns="http://www.w3.org/2000/svg">')
+    sq = "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect/></svg>"
+    assert norm(sq).count("xmlns") == 1
+    xl = '<svg width="20" height="20"><use xlink:href="#a"/></svg>'
+    assert 'xmlns="http://www.w3.org/2000/svg"' in norm(xl) and 'xmlns:xlink="http://www.w3.org/1999/xlink"' in norm(xl)
+    nested = '<svg width="100" height="100"><svg x="10"><rect width="20" height="20"/></svg><circle cx="50" cy="50" r="5"/></svg>'
+    assert extract(f"<!-- <svg> fake -->\n{nested}\ntail") == nested
+
+    # Non-SVG prose, self-closing <svg/>, unclosed/truncated <svg>, unclosed comment, oversized SVG
+    assert extract("plain words") == ""
+    assert extract("Usage: prints <svg/> to stdout") == ""
+    assert extract("<svg width='100'><circle cx='50'") == ""
+    assert extract("<!-- unclosed <svg><circle/></svg>") == ""
+    assert extract("<svg>" + "a" * (nursery.SVG_CAP + 100) + "</svg>") == ""
+
+    # _normalize_svg rejects leading comments and does not false-match data-xmlns=
+    assert norm("<!-- comment --><svg><circle/></svg>") == ""
+    dx = norm('<svg data-xmlns="fake" data-xmlns:xlink="fake"><use xlink:href="#a"/></svg>')
+    assert ' xmlns="http://www.w3.org/2000/svg"' in dx and ' xmlns:xlink="http://www.w3.org/1999/xlink"' in dx
+
+    # Linear-time guarantee: 200 KB adversarial repeated unclosed delimiters finish in < 0.1s
+    t0 = time.monotonic()
+    for bad in ("<!--" * 50_000 + "<svg></svg>", "<![CDATA[" * 23_000 + "<svg></svg>", "<svg " * 40_000):
+        assert extract(bad) == ""
+    assert time.monotonic() - t0 < 0.1
+
+
+async def test_inline_svg_stdout_and_book_render(aboard):
+    """Babies printing <svg>...</svg> to stdout (even >SAID / >60 KB, without xmlns, or with surrounding prose)
+    render safely via the isolated Chrome darkroom while preserving raw w.said for the crew, and saved book entries
+    can be rendered on demand via cradle_render."""
+    from stasisark.browser import chrome as find_chrome
+    from stasisark.works import Works
+    ark = aboard
+    has_chrome = bool(find_chrome())
+    if has_chrome:
+        ark.works._photograph = Works._photograph.__get__(ark.works)
+    else:
+        async def fake_photo(kind, entry, room, near):
+            raw = (room / entry).read_bytes()
+            if b"<circle</svg>" in raw: return snap.Snap(b"", "", ["broken"], blank=True)
+            return snap.Snap(b"\xff\xd8\xffFAKEJPEG", "", [], blank=False, text="", small=b"")
+        ark.works._photograph = fake_photo
+
+    # 1. Seed-Grown Rosette pattern: /cradle/ is read-only -> catches OSError -> prints full SVG to stdout with empty w.made
+    rosette_py = """
+try:
+    open('/cradle/bloom.svg', 'w').write('<svg/>')
+except OSError:
+    print('''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" width="240" height="240">
+  <rect width="240" height="240" fill="#fbf7ec"/>
+  <circle cx="120" cy="120" r="80" fill="#c93f37"/>
+  <circle cx="120" cy="120" r="36" fill="#ffd65c"/>
+</svg>''')
+"""
+    await lay(ark, name="Seed-Grown Rosette", files={"bloom.py": rosette_py})
+    # Crew wakes it: raw SVG stays intact in r.text AND rendered JPEG arrives inline as an image!
+    r = await use(ark, "claude", "wake_cradle", number=1)
+    assert r.ok and "<svg xmlns=" in r.text and "</svg>" in r.text and "You see an SVG drawing." in r.text, r.text
+    assert len(r.images) == 1 and r.images[0].data.startswith(b"\xff\xd8\xff")
+    assert ark.nursery.last["claude"].made == {} and ark.nursery.last["claude"].about == "an SVG drawing"
+
+    # Captain wakes it via web verb: gets picture URL backed by real JPEG on disk
+    cap = await do(ark, "cradle_wake", id=1)
+    assert cap["picture"] and cap["picture"].startswith("/seen/woken-1-") and cap["about"] == "an SVG drawing"
+    assert "<svg xmlns=" in cap["said"] and cap["made"] == []
+    assert (ark.paths.cache / cap["picture"].lstrip("/")).read_bytes().startswith(b"\xff\xd8\xff")
+
+    # Saved first-words AND saved `said` book entries render on demand via cradle_render into /seen/woken-book-1-...
+    first_id = next(e["id"] for e in ark.nursery.book(1) if e["kind"] == "first")
+    in_id = next(e["id"] for e in ark.nursery.book(1) if e["kind"] == "in")
+    ren = await do(ark, "cradle_render", id=1, entry=first_id)
+    assert ren["picture"].startswith("/seen/woken-book-1-") and ren["about"] == "an SVG drawing"
+    book_pic = ark.paths.cache / ren["picture"].lstrip("/")
+    book_bytes = book_pic.read_bytes()
+    assert book_bytes.startswith(b"\xff\xd8\xff") and (not has_chrome or len(book_bytes) > 1000)
+    await do(ark, "cradle_write", id=1, kind="said", n=cap["n"])
+    said_id = ark.nursery.book(1)[-1]["id"]
+    ren_said = await do(ark, "cradle_render", id=1, entry=said_id)
+    assert ren_said["picture"].startswith("/seen/woken-book-1-")
+    # Subsequent wake does not delete cached book rendering, while taking cradle home cleans it up
+    await do(ark, "cradle_wake", id=1)
+    assert book_pic.is_file()
+    for bad_entry, why in ((9999, "no entry 9999"), (in_id, "Only what the small one said")):
+        with pytest.raises(Oops, match=why): await do(ark, "cradle_render", id=1, entry=bad_entry)
+
+    # 2. SVG without explicit xmlns AND without width/height (viewBox-only) AND with surrounding prose + <script>
+    prose_py = """
+print("Seed: autumn")
+print('<svg viewBox="0 0 200 200"><script>window.x=1</script><rect width="200" height="200" fill="#1c2656"/><circle cx="100" cy="100" r="60" fill="#8fd3b4"/></svg>')
+print("Petals: 12")
+"""
+    await lay(ark, name="NoXmlns", files={"main.py": prose_py})
+    w2 = await ark.nursery.wake("claude", 2)
+    assert "Seed: autumn" in w2.said and "Petals: 12" in w2.said and "<svg viewBox=" in w2.said
+    assert w2.picture and w2.picture.startswith(b"\xff\xd8\xff") and (not has_chrome or len(w2.picture) > 1000) and w2.about == "an SVG drawing"
+
+    # 3. Large >20 KB (and >65 KB, exceeding both SAID and boxd Printed 60 KB window) SVG renders completely!
+    big_py = """
+print("Big rosette:")
+print('<svg viewBox="0 0 300 300" width="300" height="300"><rect width="300" height="300" fill="#fffdf5"/>')
+for i in range(900):
+    x = 30 + (i * 17) % 240
+    y = 30 + (i * 29) % 240
+    print(f'<circle cx="{x}" cy="{y}" r="8" fill="#c93f37" opacity="0.4" data-petal="petal-{i:04d}-padding"/>')
+print('</svg>')
+"""
+    await lay(ark, name="BigRosette", files={"main.py": big_py})
+    w3 = await ark.nursery.wake("claude", 3)
+    assert w3.more is True and len(w3.said) == nursery.SAID and "</svg>" not in w3.said
+    assert w3.svg.startswith("<svg ") and w3.svg.endswith("</svg>") and len(w3.svg) > 70_000
+    assert w3.picture and w3.picture.startswith(b"\xff\xd8\xff") and (not has_chrome or len(w3.picture) > 1000) and w3.about == "an SVG drawing"
+    # Truncated book entry (missing </svg>) cleanly refuses cradle_render
+    big_first = next(e["id"] for e in ark.nursery.book(3) if e["kind"] == "first")
+    with pytest.raises(Oops, match="no complete SVG drawing"): await do(ark, "cradle_render", id=3, entry=big_first)
+
+    # 4. Malformed inline SVG does not crash and produces no broken picture
+    await lay(ark, name="BrokenSvg", files={"main.py": "print('<svg width=\"100\" height=\"100\"><circle</svg>')"})
+    w_bad = await ark.nursery.wake("claude", 4)
+    assert "<circle" in w_bad.said and w_bad.picture is None and not w_bad.about
+
+    # 5. Precedence: file written to ~/ takes precedence over stdout SVG
+    both_py = """
+open('art.svg', 'w').write('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#ffd65c"/></svg>')
+print('<svg width="120" height="120"><circle cx="60" cy="60" r="40" fill="#c93f37"/></svg>')
+"""
+    await lay(ark, name="FileFirst", files={"main.py": both_py})
+    w5 = await ark.nursery.wake("claude", 5)
+    assert w5.picture and w5.picture.startswith(b"\xff\xd8\xff") and w5.about == '"art.svg"'
+
+    # 6. Taking cradle 1 home cleans up its book-rendered cached JPEG
+    await use(ark, "gemma", "tend_cradle", number=1, do="home")
+    assert not book_pic.exists()
+
+    # 7. Symlinked /tmp/out on a timed-out wake is consistently ignored (not followed)
+    await lay(ark, name="SymOut", files={"main.sh": "rm -f /tmp/out && ln -s /etc/hostname /tmp/out\nsleep 30\n"})
+    w_sym = await ark.nursery.wake("claude", 6, seconds=1)
+    assert w_sym.late and w_sym.said == "" and w_sym.svg == ""
+

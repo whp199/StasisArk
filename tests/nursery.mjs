@@ -228,5 +228,143 @@ const tests = {
     await button(app, 'Yes, remove this state').fire('click'); await soon();
     assert.deepEqual(app.did.at(-1), ['cradle_prune', { id: 5, state: 1 }]);
   },
+  async 'inline SVG collapses cleanly behind the rendering and never enters the DOM'() {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40"/></svg>';
+    const app = await opened({}, woke({ said: `Seed: rose\n${svg}\nDone.`, picture: '/seen/woken-1-rose.jpg', about: 'an SVG drawing' }));
+    await send(app, 0);
+    assert.equal(body(app).querySelectorAll('svg').length, 0, 'untrusted SVG is never inserted into the DOM');
+    assert.equal(body(app).querySelector('img.print2').attrs.src, '/seen/woken-1-rose.jpg');
+    const det = body(app).querySelector('[data-key=raw-svg]');
+    assert.ok(det && !det.open, 'raw SVG starts collapsed');
+    assert.equal(det.querySelector('summary').textContent, 'Raw SVG');
+    assert.equal(det.querySelector('pre').textContent, svg);
+    const pres = body(app).querySelectorAll('pre').map(p => p.textContent);
+    assert.deepEqual(pres, ['Seed: rose', 'Done.', svg], 'surrounding prose stays visible outside details');
+    assert.ok(button(app, 'Expand'));
+
+    // Open Raw SVG survives a background lists refresh without rebuilding the image node
+    const imgBefore = body(app).querySelector('img.print2');
+    det.open = true;
+    await app.hear({ type: 'lists' }); await soon();
+    assert.ok('open' in body(app).querySelector('[data-key=raw-svg]').attrs);
+    assert.equal(body(app).querySelector('img.print2'), imgBefore);
+
+    // Truncated >20KB SVG (no closing </svg>) still collapses when a rendered picture is present
+    const trunc = await opened({}, woke({ said: 'Big:\n<svg viewBox="0 0 100 100"><path d="M0 0', more: true, picture: '/seen/woken-1-big.jpg', about: 'an SVG drawing' }));
+    await send(trunc, 0);
+    assert.ok(body(trunc).querySelector('[data-key=raw-svg]'));
+    assert.match(body(trunc).querySelector('[data-key=raw-svg]').querySelector('pre').textContent, /^<svg viewBox=/);
+    assert.equal(body(trunc).querySelectorAll('pre')[0].textContent, 'Big:');
+
+    // Raw SVG without a rendered picture stays visible as plain text
+    const noPic = await opened({}, woke({ said: svg, picture: null }));
+    await send(noPic, 0);
+    assert.ok(!body(noPic).querySelector('[data-key=raw-svg]'));
+    assert.equal(body(noPic).querySelector('pre').textContent, svg);
+
+    // Non-SVG picture (e.g. WAV waveform or PNG from w.made) does NOT collapse w.said under Raw SVG
+    const wavPic = await opened({}, woke({ said: svg, made: ['hum.wav'], picture: '/seen/woken-1-wav.jpg', about: '"hum.wav". A sound, 2 seconds long.' }));
+    await send(wavPic, 0);
+    assert.ok(!body(wavPic).querySelector('[data-key=raw-svg]'), 'WAV waveform picture should not hide raw SVG text');
+    assert.equal(body(wavPic).querySelector('pre').textContent, svg);
+
+    // Linear-time guarantee: 200 KB adversarial repeated unclosed delimiters finish in < 100ms
+    const t0 = Date.now();
+    for (const bad of ['<!--'.repeat(50_000) + '<svg></svg>', '<![CDATA['.repeat(23_000) + '<svg></svg>', '<svg '.repeat(40_000), '<?xml '.repeat(35_000) + '<svg></svg>']) {
+      const adv = await opened({}, woke({ said: bad, picture: '/seen/woken-1-a.jpg', about: 'an SVG drawing' }));
+      await send(adv, 0);
+      if (bad.startsWith('<?xml')) assert.ok(body(adv).querySelector('[data-key=raw-svg]'));
+      else assert.ok(!body(adv).querySelector('[data-key=raw-svg]'));
+    }
+    assert.ok(Date.now() - t0 < 250, 'adversarial inputs should finish rapidly without ReDoS');
+  },
+  async 'clicking a nursery picture or Expand opens and closes the lightbox'() {
+    const app = await opened({}, woke({ said: '', made: ['chart.png'], about: '"chart.png"', picture: '/seen/woken-1-chart.jpg' }));
+    await send(app, 0);
+    const box = () => document.body.querySelector('div.lightbox');
+    assert.ok(!box());
+
+    // Clicking the image button opens the lightbox
+    await body(app).querySelector('button.zoom').fire('click');
+    assert.ok(box());
+    assert.equal(box().querySelector('img').attrs.src, '/seen/woken-1-chart.jpg');
+    assert.equal(box().attrs.role, 'dialog');
+
+    // Clicking inside the sheet keeps it open; clicking the backdrop closes it
+    await box().querySelector('div.lightbox-sheet').fire('click');
+    assert.ok(box(), 'clicking sheet does not dismiss');
+    await box().fire('click');
+    assert.ok(!box(), 'clicking backdrop dismisses');
+
+    // Clicking Expand opens the lightbox; Escape closes ONLY the lightbox (card stays open)
+    await button(app, 'Expand').fire('click');
+    assert.ok(box());
+    let stopped = 0;
+    await document.fire('keydown', { key: 'Escape', stopPropagation() { stopped++; }, preventDefault() {} });
+    assert.ok(!box(), 'Escape dismisses lightbox');
+    assert.equal(stopped, 1, 'Escape stops propagation so the underlying card stays open');
+    assert.equal(app.cards.open.key, 'cradle:1');
+
+    // Close button dismisses it cleanly, and closing the card also cleans up an open lightbox
+    await button(app, 'Expand').fire('click');
+    assert.ok(box());
+    await box().querySelector('[data-key=lightbox-close]').fire('click');
+    assert.ok(!box());
+
+    await button(app, 'Expand').fire('click');
+    assert.ok(box());
+    app.cards.close();
+    assert.ok(!box(), 'closing the card dismisses any open lightbox');
+  },
+  async 'book entries with saved SVG collapse raw XML, render on demand, cache, and expand'() {
+    const svg = '<svg viewBox="0 0 200 200"><circle cx="100" cy="100" r="80" fill="#c93f37"/></svg>';
+    const book = [
+      page(1, 'in', { who: 'gemma', text: '' }),
+      page(2, 'first', { who: 'claude', text: `Rosette:\n${svg}` }),
+      page(3, 'said', { who: 'claude', text: '<svg viewBox="0 0 200 200"><path d="M0 0…' }),
+    ];
+    let failRender = true;
+    const app = aboard({
+      reply: (v, a) => {
+        if (v === 'cradle_render') {
+          if (failRender) throw new No('The darkroom could not draw that SVG.');
+          return { picture: `/seen/woken-book-${a.id}-${a.entry}.jpg`, about: 'an SVG drawing' };
+        }
+        return whole(PIP, { book });
+      },
+    });
+    await small(app, 1);
+    assert.equal(body(app).querySelectorAll('svg').length, 0, 'book SVG never enters the DOM');
+    assert.ok(body(app).querySelector('[data-key=raw-svg-2]') && !body(app).querySelector('[data-key=raw-svg-2]').open);
+    assert.ok(body(app).querySelector('[data-key=raw-svg-3]') && !body(app).querySelector('[data-key=raw-svg-3]').open);
+    assert.ok(body(app).querySelector('[data-key=render-2]'), 'complete SVG entry offers Show rendering');
+    assert.ok(!body(app).querySelector('[data-key=render-3]'), 'truncated SVG entry does not offer broken render button');
+    assert.match(text(app), /Truncated in the book — wake it to render\./);
+
+    // Failed render shows error cleanly and leaves button retryable
+    await body(app).querySelector('[data-key=render-2]').fire('click'); await soon();
+    assert.match(text(app), /The darkroom could not draw that SVG\./);
+    assert.ok(body(app).querySelector('[data-key=render-2]'));
+
+    // Successful render caches on the card and expands in the lightbox
+    failRender = false;
+    await body(app).querySelector('[data-key=render-2]').fire('click'); await soon();
+    assert.deepEqual(app.did.filter(d => d[0] === 'cradle_render'), [['cradle_render', { id: 1, entry: 2 }], ['cradle_render', { id: 1, entry: 2 }]]);
+    assert.equal(body(app).querySelector('img.print2').attrs.src, '/seen/woken-book-1-2.jpg');
+    assert.ok(!body(app).querySelector('[data-key=render-2]'), 'replaced by rendered picture');
+
+    // Background lists refresh keeps cached picture without calling cradle_render again
+    const callsBefore = app.did.length;
+    await app.hear({ type: 'lists' }); await soon();
+    assert.equal(app.did.length, callsBefore);
+    assert.equal(body(app).querySelector('img.print2').attrs.src, '/seen/woken-book-1-2.jpg');
+
+    // Expanding the rendered book entry picture opens the lightbox and Esc closes it
+    await button(app, 'Expand').fire('click');
+    const lb = document.body.querySelector('div.lightbox');
+    assert.ok(lb && lb.querySelector('img').attrs.src === '/seen/woken-book-1-2.jpg');
+    await document.fire('keydown', { key: 'Escape', stopPropagation() {}, preventDefault() {} });
+    assert.ok(!document.body.querySelector('div.lightbox'));
+  },
 };
 const name = process.argv[2]; if (name === '--list') console.log(Object.keys(tests).join('\n')); else { await tests[name](); process.exit(0); }

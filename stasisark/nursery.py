@@ -39,7 +39,7 @@ from typing import Any
 from urllib.parse import quote
 
 from . import keepsakes, play, snap, words
-from .box import MOST_FILES, Computer, has_nvidia
+from .box import MOST_FILES, Computer, has_nvidia, plain
 from .boxd import carries
 from .browser import ComputerError
 from .egress import Aboard
@@ -103,6 +103,10 @@ SHOWS = ("picture", "page", "film", "sound")
 FIRST = "first"                         # the folder beside its states in which the first thing lies that it has ever made
 BOOK = "book.md"                        # so its book is called when it goes home
 CUT = re.compile(r"\n\[\.\.\. [\d,]+ bytes in the middle are left out \.\.\.\]\n")          # boxd.py writes that where it has left something out
+SVG_CAP = 2 << 20                       # max raw stdout bytes inspected for an inline <svg>...</svg>
+_SVG_XMLNS = re.compile(r"(?<=\s)xmlns\s*=", re.I)
+_SVG_XLINK = re.compile(r"(?<=\s)xlink:", re.I)
+_SVG_XMLNS_XLINK = re.compile(r"(?<=\s)xmlns:xlink\s*=", re.I)
 WOKEN = "woken-"                        # so the names of those files begin that are only for the captain's page, until it wakes again or the ship starts (ark.keep)
 MAX_STAYED = 100                        # cap on listed excluded names, matching boxd.py
 
@@ -128,6 +132,7 @@ class Woke:
     first: bool = False                 # nobody had ever heard it say anything, or seen anything of it
     stumbled: bool = False              # nor before this time, but it stopped with an error, so that is not what the ship keeps
     on_gpu: bool = False                # whether this waking ran with the local GPU mounted
+    svg: str = ""                       # complete inline <svg>...</svg> captured from raw stdout before SAID truncation
 
 
 class Nursery:
@@ -179,9 +184,12 @@ class Nursery:
                 and str(self.ark.config.get("nursery_gpu", "auto")).lower() != "off"
                 and str(self.ark.config.get("gpu_compute", "auto")).lower() != "off")
 
-    def tidy(self, id: int | None = None) -> None:
+    def tidy(self, id: int | None = None, *, book: bool = False) -> None:
         """The pictures and the sounds of what it made for the captain the last time. No book has them, so nobody else would ever clear them away."""
-        for f in (self.ark.paths.cache / "seen").glob(f"{WOKEN}*" if id is None else f"{WOKEN}{id}-*"): f.unlink(missing_ok=True)
+        seen = self.ark.paths.cache / "seen"
+        pats = [f"{WOKEN}*"] if id is None else [f"{WOKEN}{id}-*", *([f"{WOKEN}book-{id}-*"] if book else [])]
+        for pat in pats:
+            for f in seen.glob(pat): f.unlink(missing_ok=True)
 
     # ---- who lies here --------------------------------------------------------------
     def _one(self, id: int) -> dict[str, Any]:
@@ -427,10 +435,30 @@ class Nursery:
             await box.up()
             for n, text in (("words", w.asked), ("line", line)): await box.write(f"/tmp/{n}", text.encode("utf-8", "replace") + b"\n")
             await box.run("cp -rs /cradle/. ~/", timeout=20)          # its files under their own names in a home where it can write. What it makes lies beside them, and they themselves stay as they are
-            r = await box.run(f'export WORDS="$(cat /tmp/words)" OMP_NUM_THREADS={few} OPENBLAS_NUM_THREADS={few}; bash /tmp/line < /tmp/words 2> /tmp/trouble', timeout=seconds, guest=True)
+            r = await box.run(
+                f'export WORDS="$(cat /tmp/words)" OMP_NUM_THREADS={few} OPENBLAS_NUM_THREADS={few}; '
+                f'bash /tmp/line < /tmp/words > /tmp/out 2> /tmp/trouble; _ec=$?; '
+                f'[ -f /tmp/out -a ! -L /tmp/out ] && PATH=/usr/bin:/bin head -c 65536 /tmp/out; exit $_ec',
+                timeout=seconds, guest=True,
+            )
             if r.code is None and not r.timed_out: raise ComputerError(r.out)
-            all_ = r.out.removesuffix(r.note); said = all_[:m.start() if (m := CUT.search(all_)) else None].strip()
-            w.said, w.more, w.seconds, w.code, w.late = said[:SAID], bool(m) or len(said) > SAID, r.seconds, r.code, r.timed_out
+            async def read_out(limit: int) -> bytes:
+                if (await box.run(OURS + "[ -f /tmp/out -a ! -L /tmp/out ]", timeout=5, guest=True)).code != 0: return b""
+                return await box.read("/tmp/out", limit=limit)
+            all_, got_raw = r.out.removesuffix(r.note), False
+            if r.timed_out and not all_:
+                try: raw = await read_out(SVG_CAP + 1)
+                except OSError: all_ = (await box.run(OURS + "[ -f /tmp/out -a ! -L /tmp/out ] && head -c 65536 /tmp/out", timeout=5, guest=True)).out
+                else:
+                    over, said = len(raw) > SVG_CAP, plain(raw[:SVG_CAP]).strip()
+                    w.said, w.more, w.svg, got_raw = said[:SAID], over or len(said) > SAID, _extract_svg(said), True
+            if not got_raw:
+                said = all_[:m.start() if (m := CUT.search(all_)) else None].strip()
+                w.said, w.more, w.svg = said[:SAID], bool(m) or len(said) > SAID, _extract_svg(said)
+                if m and not w.svg:
+                    with contextlib.suppress(OSError):
+                        if raw := await read_out(SVG_CAP): w.svg = _extract_svg(plain(raw))
+            w.seconds, w.code, w.late = r.seconds, r.code, r.timed_out
             w.trouble = "\n".join(filter(None, ((await box.run(OURS + "tail -c 3000 /tmp/trouble", timeout=10, guest=True)).out.strip(), r.note)))
             there = await box.run(FOUND, timeout=10, guest=True); size = 0
             try: total, items = json.loads(there.out)
@@ -448,14 +476,39 @@ class Nursery:
     async def _look(self, w: Woke) -> None:
         """A picture of the first thing it has made that has a look, taken in the darkroom like everything in the gallery."""
         from .works import _kind
-        if not w.made: return
-        with contextlib.suppress(OSError), tempfile.TemporaryDirectory(prefix=".new-", dir=self.top) as d:          # it is only a picture: what it said is heard also without one
-            room = Path(d) / "room"
-            for n, data in w.made.items(): (f := room / n).parent.mkdir(parents=True, exist_ok=True); f.write_bytes(data)
-            kinds = {n: _kind(room / n) for n in w.made}; kinds |= {n: "page" for n in w.made if n.lower().endswith((".html", ".htm"))}
-            if not (name := min((n for n in kinds if kinds[n] in SHOWS), key=lambda n: (SHOWS.index(kinds[n]), n.count("/"), n), default=None)): return
+        photo = getattr(self.ark.works, "_photograph", None)
+        if not photo: return
+        if w.made:
+            with contextlib.suppress(OSError), tempfile.TemporaryDirectory(prefix=".new-", dir=self.top) as d:          # it is only a picture: what it said is heard also without one
+                room = Path(d) / "room"
+                for n, data in w.made.items(): (f := room / n).parent.mkdir(parents=True, exist_ok=True); f.write_bytes(data)
+                kinds = {n: _kind(room / n) for n in w.made}; kinds |= {n: "page" for n in w.made if n.lower().endswith((".html", ".htm"))}
+                if name := min((n for n in kinds if kinds[n] in SHOWS), key=lambda n: (SHOWS.index(kinds[n]), n.count("/"), n), default=None):
+                    with contextlib.suppress(Oops):
+                        if (shot := await photo(kinds[name], name, room, Path(d))) and not (kinds[name] != "page" and shot.errors): w.picture, w.about = shot.image, named([name]) + (f". {shot.title}" if kinds[name] in ("sound", "film") and shot.title else "")
+        if not w.picture and (svg := w.svg or _extract_svg(w.said)):
+            if img := await self._render_svg(svg): w.picture, w.about = img, "an SVG drawing"
+
+    async def _render_svg(self, svg: str) -> bytes | None:
+        """Photograph an inline <svg>...</svg> in the isolated Chrome darkroom."""
+        photo = getattr(self.ark.works, "_photograph", None)
+        if not photo or not (clean := _normalize_svg(svg)): return None
+        with contextlib.suppress(OSError), tempfile.TemporaryDirectory(prefix=".new-", dir=self.top) as d:
+            room = Path(d) / "room"; room.mkdir()
+            (room / "output.svg").write_bytes(clean.encode("utf-8", "replace"))
             with contextlib.suppress(Oops):
-                if (shot := await self.ark.works._photograph(kinds[name], name, room, Path(d))) and not (kinds[name] != "page" and shot.errors): w.picture, w.about = shot.image, named([name]) + (f". {shot.title}" if kinds[name] in ("sound", "film") and shot.title else "")
+                if (shot := await photo("picture", "output.svg", room, Path(d))) and not shot.errors: return shot.image
+        return None
+
+    async def render_entry(self, id: int, entry_id: int) -> tuple[bytes, str]:
+        """Render an inline <svg>...</svg> saved in a cradle's book entry through the isolated darkroom."""
+        c = self._one(id)
+        e = self.ark.store.row("select id, kind, text from cradle_book where id=? and cradle=?", entry_id, id)
+        if not e: raise Oops(f"There is no entry {entry_id} in the book of \"{words.quoted(c['name'])}\".")
+        if e["kind"] not in ("first", "said"): raise Oops("Only what the small one said can be drawn here.")
+        if not (svg := _extract_svg(e["text"] or "")): raise Oops("There is no complete SVG drawing in that entry.")
+        if not (img := await self._render_svg(svg)): raise Oops("The darkroom could not draw that SVG.")
+        return img, "an SVG drawing"
 
     # ---- the book ---------------------------------------------------------------------
     def _write(self, id: int, who: str, kind: str, text: str, *, how: str = "", asked: str = "", seconds: float | None = None, state: int | None = None, line: str = "") -> None:
@@ -568,7 +621,7 @@ class Nursery:
         finally: self._leaving.discard(id)
         st.update("cradles", id, gone=time.time(), what="", learnt_from="", wish=None, line=None)
         st.db.execute("delete from cradle_book where cradle=?", (id,))          # the stub row keeps the number and name for child_of / children lineage
-        await asyncio.to_thread(shutil.rmtree, self.top / str(id), True); self.tidy(id); self._emit(who, c, "home"); return to
+        await asyncio.to_thread(shutil.rmtree, self.top / str(id), True); self.tidy(id, book=True); self._emit(who, c, "home"); return to
 
     def as_text(self, id: int) -> str:
         """The whole book, to take along."""
@@ -648,6 +701,65 @@ def _onto_disk(name: str, lies: dict[str, Path], book: str) -> Path:
             if os.access(f, os.X_OK): to.chmod(to.stat().st_mode | 0o100)
         while os.path.lexists(to := at / (f"{name}-{n}" if n > 1 else name)): n += 1
         return new.rename(to)
+
+
+def _scan_tag_end(text: str, i: int) -> int:
+    """Index of closing '>' for an XML tag, skipping single/double quoted attribute values, or -1 if unclosed."""
+    n, q = len(text), ""
+    while i < n:
+        c = text[i]
+        if q:
+            if c == q: q = ""
+        elif c in ('"', "'"): q = c
+        elif c == ">": return i
+        i += 1
+    return -1
+
+
+def _extract_svg(text: str) -> str:
+    """Extract the first complete balanced <svg ...>...</svg> block in strict O(N) linear time, up to SVG_CAP."""
+    if not text: return ""
+    if len(text) > SVG_CAP: text = text[:SVG_CAP]
+    n, pos, depth, start = len(text), 0, 0, -1
+    while (pos := text.find("<", pos)) >= 0:
+        if text.startswith("<!--", pos):
+            if (end := text.find("-->", pos + 4)) < 0: break
+            pos = end + 3; continue
+        if text.startswith("<![CDATA[", pos):
+            if (end := text.find("]]>", pos + 9)) < 0: break
+            pos = end + 3; continue
+        head = text[pos:pos + 5].lower()
+        if head.startswith("<svg") and pos + 4 < n and text[pos + 4] in " \t\r\n/>":
+            if (end := _scan_tag_end(text, pos + 4)) < 0: break
+            if text[end - 1] != "/":
+                if depth == 0: start = pos
+                depth += 1
+            pos = end + 1
+        elif head == "</svg" and pos + 5 < n and text[pos + 5] in " \t\r\n>":
+            if (end := text.find(">", pos + 5)) < 0: break
+            if depth > 0:
+                depth -= 1
+                if depth == 0:
+                    out = text[start:end + 1]
+                    return out if len(out.encode("utf-8", "replace")) <= SVG_CAP else ""
+            pos = end + 1
+        else:
+            pos += 1
+    return ""
+
+
+def _normalize_svg(svg: str) -> str:
+    """Ensure a complete <svg ...>...</svg> starts with an opening <svg> tag and carries SVG namespace(s)."""
+    svg = svg.strip()
+    if not svg or len(svg.encode("utf-8", "replace")) > SVG_CAP: return ""
+    if len(svg) < 5 or svg[:4].lower() != "<svg" or svg[4] not in " \t\r\n/>": return ""
+    end = _scan_tag_end(svg, 4)
+    if end < 0 or svg[end - 1] == "/": return ""
+    open_tag, add = svg[:end + 1], ""
+    if not _SVG_XMLNS.search(open_tag): add += ' xmlns="http://www.w3.org/2000/svg"'
+    if _SVG_XLINK.search(svg) and not _SVG_XMLNS_XLINK.search(open_tag): add += ' xmlns:xlink="http://www.w3.org/1999/xlink"'
+    if add: open_tag = open_tag[:4] + add + open_tag[4:]
+    return open_tag + svg[end + 1:]
 
 
 def _field(who: str, key: str) -> str: return "" if who == "captain" else f" ({key})"          # on the captain's page none of them is called that

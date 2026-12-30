@@ -24,7 +24,7 @@ from typing import Any, AsyncIterator, Callable, Sequence
 
 from ..endpoints import EndpointError, Model, clean_name, mend, size
 from ..reactor import ReactorBusy
-from .base import Delta, Done, Forgotten, Harness, HarnessError, Image, Step, Text, ToolEnd, ToolStart
+from .base import Delta, Done, Forgotten, Harness, HarnessError, Image, Step, Text, ToolEnd, ToolStart, compaction, compaction_lead
 
 log = logging.getLogger("ark.loop")
 ROUNDS = 24                             # answers in one turn; the last one is for words only
@@ -45,6 +45,7 @@ SILENT = "(Nobody heard anything from you just now. If there was something you m
 TOO_LONG = "(You thought for so long that there was no room left for anything else. Say or do the next thing now, in a few words.)"
 GO_ON = "(Good. Now go on with what you were doing, if you like. If you were done, write only …)"
 SHOWN = "(Your `{name}` looked like something you only show or repeat, so nothing was done. If you meant it, call the tool now and end there. If not, write only …, and what you wrote is said as it stands.)"
+COMPACT_RETRY = "(No summary is needed — the ship keeps your context. Reply normally in a sentence or two, or write only …)"
 SLIPPED = "(The middle of this day has slipped your mind. What you wrote down is still there.)"
 
 
@@ -65,6 +66,7 @@ class Answer:
     shown: str = ""                     # a tool whose call stands in her text, and it is not clear whether she means it …
     before: str = ""                    # … and the words before it
     end: str = ""
+    compacted: bool = False             # model emitted a compaction / handoff summary instead of a reply
 
 
 class Loop(Harness):
@@ -150,6 +152,13 @@ class Loop(Harness):
             last = n >= ROUNDS or (gpu and self.ark.reactor.wanted(self.seat.id))
             if last and n > 1 and not warned: warned = True; self.history.add(role="user", text=LAST)
             a = await self._patiently(lambda: self._ask(put, about, effort, meant=held is not None))
+            if a.compacted:
+                log.warning("%s emitted a compaction summary instead of a reply; suppressed", self.seat.id)
+                if not a.calls:
+                    if self._nudges and not last: held = None; continue
+                    if not (aloud and not said) or prompted or last: return Done()
+                    held, prompted = None, True; self.history.add(role="user", text=COMPACT_RETRY); continue
+                a.text = ""
             if a.text or a.calls: self.history.answer(a)
             if a.shown and not (a.calls or asked or last or self._nudges):          # meant, or only shown? Nobody hears it before she has said which
                 held, asked = a, True; self.history.add(role="user", text=SHOWN.format(name=a.shown)); continue
@@ -158,7 +167,7 @@ class Loop(Harness):
             back = owes and busy and not a.calls                # she has answered somebody, and may go back to what she was doing
             over = (last and (not self._nudges or n > ROUNDS + 2)) or not (last or a.calls or self._nudges or back)
             # What she wrote before she heard somebody must not pass for the answer to them, unless she was talking to people anyway.
-            if a.text and not (self._nudges and (a.calls or not aloud)): put(Text(a.text, final=over, deaf=bool(self._nudges)))
+            if a.text and not (self._nudges and (a.calls or not aloud)): put(Text(a.text, final=over, deaf=bool(self._nudges), aside=not last and any(c.name == "say" for c in a.calls)))
             if last and over: return Done(more=busy or bool(a.calls))
             busy, owes = bool(a.calls), owes and not a.text
             if busy: await self._told()         # her words come before her deeds: "come along!" is said here, and then she goes
@@ -202,9 +211,14 @@ class Loop(Harness):
             async with contextlib.aclosing(self.ark.endpoints.chat(self.mind, messages, tools, effort=effort or self.mind.effort, max_tokens=min(ANSWER, about.longest or ANSWER, room - 200), session=self.session, meant=meant)) as stream:
                 async for p in stream:
                     n += 1
-                    if "text" in p: now = voice.feed(p["text"]); a.text += now; put(Delta(now)) if now else None
+                    if "text" in p:
+                        now = voice.feed(p["text"]); a.text += now; seen = a.text + voice.hold
+                        if not a.compacted and compaction(seen): a.compacted = True
+                        if a.compacted:
+                            if len(seen) >= 200: a.text = seen; a.end = "stop"; break
+                        elif now and not compaction_lead(seen): put(Delta(now))
                     elif "thought" in p: a.thought += p["thought"]; put(Delta(p["thought"], "thought"))
-                    elif "was_thought" in p: a.thought += a.text + voice.hold; a.text, voice = "", self._voice()
+                    elif "was_thought" in p: a.thought += a.text + voice.hold; a.text, voice, a.compacted = "", self._voice(), False
                     elif "call" in p: parts.add(**p["call"])
                     elif "shown" in p: a.shown, a.before = p["shown"], f"{a.text}{voice.hold}{p['before']}".strip()
                     elif "details" in p: _join(a.details, p["details"])
@@ -214,10 +228,15 @@ class Loop(Harness):
         except BaseException:           # the captain said stop, or the line broke. What was read and written until then is on the bill all the same
             if n: self._book(usage or self.ark.endpoints.cut_short(self.mind, about, messages, tools, len(a.text) + len(a.thought)), size(messages, tools))
             raise
-        if now := voice.feed("", end=True): a.text += now; put(Delta(now))
+        if not a.compacted and (now := voice.feed("", end=True)):
+            a.text += now
+            if compaction(a.text): a.compacted = True
+            else: put(Delta(now))
         a.text = (once if once and a.text else a.text).strip()
-        a.calls = parts.calls({t["function"]["name"]: t["function"]["parameters"] for t in tools}, a.end == "length")
+        if compaction(a.text): a.compacted = True
+        a.calls = [] if a.compacted else parts.calls({t["function"]["name"]: t["function"]["parameters"] for t in tools}, a.end == "length")
         self._book(usage or self.ark.endpoints.cut_short(self.mind, about, messages, tools, len(a.text) + len(a.thought)), size(messages, tools))
+        if a.compacted: a.text = ""
         return a
 
     def _room(self, about: Model, tools: list[dict]) -> int:
@@ -334,7 +353,9 @@ class History:
             settle()
             if m["role"] == "user": out.append({"role": "user", "content": self._content(m, pictures)}); continue
             calls = m.get("calls") or []
-            out.append({"role": "assistant", "content": m.get("text") or ""})
+            text = m.get("text") or ""
+            if compaction(text): text = "" if calls else "…"          # never feed a prior compaction dump back as an assistant exemplar
+            out.append({"role": "assistant", "content": text})
             if calls: out[-1] |= {"tool_calls": [{"id": c["id"], "type": "function", "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}} for c in calls]}
             if m.get("thought"): out[-1]["reasoning_content"] = m["thought"]
             if m.get("details"): out[-1]["reasoning_details"] = m["details"]

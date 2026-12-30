@@ -241,3 +241,130 @@ async def test_a_prayer_calls_nobody(tmp_path, monkeypatch):
         await web.act(ark, "kneels, and thinks of Gemma"); await until(lambda: False, .3)
         assert not ark.store.events(types=["say", "act"]) and not ark.floor.here("chapel")
         await web.say(ark, "Claude, are you there?"); assert await until(lambda: ark.seats["claude"].room == "chapel"), "a name at the beginning does"
+
+
+SYNTHETIC_SUMMARY = (
+    "## Narrative Summary\n\n"
+    "### 1. Primary Request and Intent\n"
+    "Recap of PRIVATE_CORRESPONDENCE and PRIVATE_FILE.\n\n"
+    "### 2. Key Narrative/Technical Work\n"
+    "- Checked the gallery.\n\n"
+    "### 3. Files and Code State\n"
+    "- ~/secret.txt contains PRIVATE_FILE.\n\n"
+    "### 4. Errors and Fixes\n"
+    "- None.\n\n"
+    "### 7. Current State\n"
+    "- Sitting in the gallery.\n\n"
+    "### 8. Next Steps\n"
+    "- Write diary."
+)
+
+
+async def test_compaction_summary_never_becomes_room_speech(tmp_path, monkeypatch):
+    """Compaction output must never leak into room speech, logbook, mutters, or diary fallback — even with others present."""
+    from test_doors import Window, kept
+    async with ship(tmp_path, monkeypatch, only=("mini", "astra"), chatter=0) as ark:
+        await awake(ark, "mini", "astra", room="gallery"); m = ark.seats["mini"]; w = Window(ark)
+        ark.captain_goes("gallery"); await call(ark, "mini", "show_screen", to="captain")
+        for kind, speak in (("free", False), ("talk", True)):
+            await lives(ark, "mini", SYNTHETIC_SUMMARY, kind=kind, speak=speak)
+        # Even direct say/aloud/mutter/tool calls suppress compaction summaries.
+        assert m.say(SYNTHETIC_SUMMARY) == "" and m.aloud(SYNTHETIC_SUMMARY) == ""
+        m.mutter(SYNTHETIC_SUMMARY)
+        assert "thought better of it" in (await call(ark, "mini", "say", text=SYNTHETIC_SUMMARY)).text
+        for secret in ("PRIVATE_CORRESPONDENCE", "PRIVATE_FILE", "Narrative Summary"):
+            assert secret not in str(said(ark)) and secret not in ears(ark, "astra") and secret not in kept(ark)
+            assert secret not in w and secret not in m.thought[1]
+        # Normal speech, generic project updates, 2-line story recaps, and inline tag mentions all go through cleanly.
+        for ok_line in (
+            "Astra, I heard there was a compaction bug with a narrative summary.",
+            "**Completed work**: built the chime.\n**Current status**: ready.\n**Next steps**: hang it.",
+            "## Narrative Summary\nA lantern swung over the pond while everyone watched.",
+            "I saw <compaction> tags in the log earlier.",
+        ):
+            await lives(ark, "mini", ok_line, kind="talk", speak=True)
+            assert ("mini", ok_line) in said(ark, "gallery")
+
+
+async def test_pre_say_notes_and_scratchpads_stay_private_in_talk(tmp_path, monkeypatch):
+    """Self-directed notes before `say`, scratchpads before tools, and notes after `say` stay out of room speech; normal off_we_go still works."""
+    import aiohttp
+    from stasisark.config import Endpoint, Mind
+    from stasisark.endpoints import Endpoints
+    from stasisark.harness import loop
+    from tests.mocks.openai_like import OpenAILike, Row, call as tool_call, say as srv_say
+
+    async with ship(tmp_path, monkeypatch, only=("mini", "astra"), chatter=0) as ark, aiohttp.ClientSession() as ark.http, OpenAILike("basalt", Mini=Row(loaded=True, efforts=["none", "low", "high"])) as server:
+        ark.endpoints = Endpoints(ark); ark.reactor.Busy = loop.ReactorBusy; ark.reactor.wanted = lambda who: False
+        ark.config.endpoints.clear(); ark.config.endpoints["home"] = Endpoint("home", server.kind, server.base, gpu=True, key_env="NOT_A_KEY")
+        make, m = __import__("stasisark.seat").seat.harness.make, ark.seats["mini"]
+        m.file.mind = Mind("loop", "Mini", "medium", "home", {})
+        monkeypatch.setattr("stasisark.seat.harness.make", lambda a, seat, mind: loop.Loop(a, seat, mind) if seat is m else make(a, seat, mind))
+        m.boarded = time.time(); m.told = True; m.set_state("awake"); m.free_at = time.time() + 999; m.go("gallery")
+        await awake(ark, "astra", room="gallery")
+
+        # 1. Pre-`say` internal note + `say(...)` tool call in TALK: only `say(...)` is spoken; note is muttered.
+        server.answers = [[*srv_say("SELF_NOTE: Astra read the work and is still here."), *tool_call("say", {"text": "Good morning, Astra!"})], srv_say("…")]
+        await m.take(Turn("talk", 'Astra: "Morning, Mini."', speak=True))
+        assert said(ark, "gallery") == [("mini", "Good morning, Astra!")] and "SELF_NOTE" not in ears(ark, "astra") and "SELF_NOTE" in m.thought[1]
+
+        # 2. Bulleted scratchpad before `look_around` in TALK: muttered, not spoken via off_we_go.
+        scratch = "Planning reply:\n- Check who is here\n- Mention the gallery\n- Keep it short"
+        server.answers = [[*srv_say(scratch), *tool_call("look_around", {})], srv_say("Just us two in here!")]
+        await m.take(Turn("talk", 'Astra: "Who else is here?"', speak=True))
+        assert said(ark, "gallery")[-1] == ("mini", "Just us two in here!") and "Planning reply" not in str(said(ark)) and "Planning reply" not in ears(ark, "astra")
+
+        # 3. After speaking via `say` in round 1, a short note before a round-2 tool is not spoken via off_we_go.
+        server.answers = [tool_call("say", {"text": "On it!"}), [*srv_say("AFTER_SAY_NOTE: checking now."), *tool_call("look_around", {})], srv_say("…")]
+        await m.take(Turn("talk", 'Astra: "Can you check?"', speak=True))
+        assert "AFTER_SAY_NOTE" not in str(said(ark)) and "AFTER_SAY_NOTE" not in ears(ark, "astra") and ("mini", "On it!") in said(ark, "gallery")
+
+        # 4. Normal off_we_go (short line, 4-line poem, >400-char prose, 2-bullet idea) before non-`say` tools still speaks.
+        poem = "Silver bell above the stair,\nQuiet frost upon the glass,\nTwo small lanterns glowing there,\nWatching quiet minutes pass."
+        prose = "That is a lovely question, Astra — " + "we can compare both drafts once I fetch the notes from the table and check the timestamps together, " * 4 + "give me just a moment!"
+        assert len(prose) > 400
+        for spoken in ("I'll go and look!", poem, prose, "Two ideas:\n- Warm cocoa\n- Stargazing"):
+            server.answers = [[*srv_say(spoken), *tool_call("look_around", {})], srv_say("…")]
+            await m.take(Turn("talk", 'Astra: "What do you think?"', speak=True))
+            assert ("mini", spoken) in said(ark, "gallery")
+
+        # 5. Plain-prose >400-char answer to a mid-turn captain nudge before a tool call still answers immediately.
+        ark.captain_goes("gallery")
+        long_ans = "Yes Captain, " + "here is the full picture in plain prose before I look around, " * 7 + "right away!"
+        assert len(long_ans) > 400
+        m.owes = "Update?"
+        server.answers = [[*srv_say(long_ans), *tool_call("look_around", {})], srv_say("…")]
+        await m.take(Turn("free", "A moment."))
+        assert ("mini", long_ans) in said(ark, "gallery") and not m.owes
+
+        # 6. `rest` explicitly reports company before hint(), and never flips `among` silently when alone.
+        server.answers = [tool_call("rest", {"minutes": 10, "how": "quietly"}), srv_say("…")]
+        await m.take(Turn("free", "A moment."))
+        assert "With you:" in m.recent[-1]["text"] and "What you write last is heard here too. If there is nothing left to say, just …" in m.recent[-1]["text"]
+
+        # Silent-arrival privacy: hinted in gallery, moves to empty garden, Astra walks in, then calls `rest` -> told Astra is here!
+        ark.captain_goes("lounge")
+        def walk_in_then_rest(seat, name, args):
+            if name == "go":
+                res = orig_call(seat, name, args)
+                async def wrap():
+                    r = await res
+                    ark.seats["astra"].go("garden")
+                    return r
+                return wrap()
+            return orig_call(seat, name, args)
+        orig_call = ark.tools.call
+        ark.tools.call = walk_in_then_rest
+        try:
+            server.answers = [tool_call("look_around", {}), tool_call("go", {"where": "garden"}), tool_call("rest", {"minutes": 5, "how": "by the pond"}), srv_say("…")]
+            await m.take(Turn("free", "A moment."))
+            assert "With you: Astra." in m.recent[-1]["text"]
+        finally:
+            ark.tools.call = orig_call
+
+        # Alone in library: `rest` does not mention company or flip `among`, so final thought stays muted.
+        m.go("library")
+        server.answers = [tool_call("rest", {"minutes": 5, "how": "reading"}), srv_say("PRIVATE_REST_THOUGHT")]
+        await m.take(Turn("free", "A moment."))
+        assert "With you:" not in m.recent[-1]["text"] and "PRIVATE_REST_THOUGHT" not in str(said(ark)) and "PRIVATE_REST_THOUGHT" in m.thought[1]
+        await m.close_mind()

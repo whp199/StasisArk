@@ -490,7 +490,11 @@ def _pieces(delta: dict, sieve: "Sieve") -> Iterator[dict]:
 
 
 # ---- what a server left lying in the text ---------------------------------------------------
-THOUGHTS = {"<think>": "</think>", "<thinking>": "</thinking>", "<reasoning>": "</reasoning>", "[THINK]": "[/THINK]", "<|channel>thought": "<channel|>"}
+THOUGHTS = {"<think>": "</think>", "<thinking>": "</thinking>", "<thought>": "</thought>", "<reasoning>": "</reasoning>", "[THINK]": "[/THINK]",
+            "<|channel>thought": "<channel|>", "<|thought|>": "<|/thought|>", "<compaction>": "</compaction>", "<compact_summary>": "</compact_summary>",
+            "<conversation_summary>": "</conversation_summary>", "<session_summary>": "</session_summary>", "<context_summary>": "</context_summary>"}
+_THOUGHT_TAG = re.compile("|".join(re.escape(m) for m in sorted((*THOUGHTS, *THOUGHTS.values()), key=len, reverse=True)))
+_THOUGHT_OR_FENCE = re.compile("|".join([r"`{3,}", *(re.escape(m) for m in sorted((*THOUGHTS, *THOUGHTS.values()), key=len, reverse=True))]))
 CALLS = ("<tool_call>", "<|tool_call>", "<function=", "<function_calls>", "<invoke name=", "<atem:function_calls>", "<atem:invoke ", "<minimax:tool_call>", "<｜DSML｜", "[TOOL_REQUEST]", "[TOOL_CALLS]",
          "<|tool_calls_section_begin|>", "<|tool_call_section_begin|>", "<|tool_call_begin|>", "<｜tool▁calls▁begin｜>", "<｜tool▁call▁begin｜>", "<|python_tag|>", "<|tool_call|>", "<tool_calls>", "```", "\n{\"")
 CRUMBS = ("<|im_end|>", "<|im_start|>assistant", "<|im_start|>", "<|eot|>", "<|eom|>", "<|eot_id|>", "<turn|>", "<end_of_turn>", "<|end_of_text|>", "<|endoftext|>", "<|start|>assistant to=user<|message|>", "</s>",
@@ -533,10 +537,48 @@ class Sieve:
         if self.first and text: text, self.first = text.removeprefix("\n"), False
         if text: yield {"text": text}
 
+    def _strip_thoughts(self, rest: str) -> tuple[str, list[dict]]:
+        """Strip any thought or compaction blocks outside closed fenced code blocks after `self.held` paused live scanning."""
+        if not _THOUGHT_TAG.search(rest): return rest, []
+        out, clean, pos = [], "", 0
+        while m := _THOUGHT_OR_FENCE.search(rest, pos):
+            tag = m[0]
+            if tag.startswith("`"):
+                end = rest.find(tag, m.end())
+                if end >= 0:
+                    clean += rest[pos:end + len(tag)]
+                    pos = end + len(tag)
+                else:
+                    clean += rest[pos:m.end()]
+                    pos = m.end()
+                continue
+            if tag in THOUGHTS:
+                clean += rest[pos:m.start()]
+                close = THOUGHTS[tag]
+                j = rest.find(close, m.end())
+                if j < 0:
+                    if rest[m.end():]: out.append({"thought": rest[m.end():]})
+                    pos = len(rest)
+                    break
+                if j > m.end(): out.append({"thought": rest[m.end():j]})
+                pos = j + len(close)
+            else:
+                before = clean + rest[pos:m.start()]; clean = ""
+                if self.first: before, self.first = before.removeprefix("\n"), False
+                out.append({"was_thought": True})
+                if before: out.append({"thought": before})
+                pos = m.end()
+        clean += rest[pos:]
+        return clean, out
+
     def finish(self) -> Iterator[dict]:
         rest, self.buf = self.buf, ""
         while c := next((c for c in CRUMBS if rest.rstrip().endswith(c)), ""): rest = rest.rstrip().removesuffix(c)
         if self.until: yield {"thought": rest}; return
+        if self.held:
+            rest, thoughts = self._strip_thoughts(rest)
+            yield from thoughts
+            while c := next((c for c in CRUMBS if rest.rstrip().endswith(c)), ""): rest = rest.rstrip().removesuffix(c)
         calls, left, more = _written(rest, self.shapes, _given(self.read)) if self.held else ([], rest, None)
         if more is not None: yield {"shown": calls[0][0], "before": more}
         if more is not None or not calls: calls, left = [], rest

@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import Any, Callable, Iterator, Sequence
 
 from ..reason import reason
-from .base import Allowance, Delta, Done, HarnessError, Image, Step
+from .base import Allowance, Delta, Done, HarnessError, Image, Step, compaction, compaction_lead
 from .cell import InCell, Telling, enter, keep
 from .lines import Gone, Lines, Refused, Rpc
 
@@ -119,6 +119,7 @@ class Antigravity(InCell):
         self._looked, self._looking = 0.0, None
         self._news: dict[str, Any] | None = None        # a look at the plan that came back between two turns
         self._resets: float | None = None
+        self._compacting = False
 
     def kept(self, session: str) -> bool: return (self._own / "conversations" / f"{session}.db").exists()
 
@@ -176,7 +177,7 @@ class Antigravity(InCell):
 
     # ---- a turn ----
     async def say(self, text: str, images: Sequence[Image], effort: str | None) -> None:
-        self._at = self._said = self._trouble = ""; self._slipped = self._taken = 0
+        self._at = self._said = self._trouble = ""; self._slipped = self._taken = 0; self._compacting = False
         await self._think_with(effort or "")
         if self._news: self.child.inbox.put_nowait(self._news)
         self._news = None
@@ -233,17 +234,24 @@ class Antigravity(InCell):
 
     def _update(self, u: dict[str, Any], tell: Telling) -> Iterator[Step]:
         kind = u["sessionUpdate"]
+        if kind == "compaction_start" or (kind == "status" and u.get("status") == "compacting") or (kind == "compaction" and u.get("status") in ("started", "in_progress", "compacting")):
+            self._compacting = True; return
+        if kind in ("compaction_end", "compact_boundary", "compaction") or (kind == "status" and u.get("status") != "compacting"):
+            self._compacting = False; return
         if kind == "agent_message_chunk":
-            text = u["content"].get("text", "")
+            content = u.get("content") or {}
+            text = content.get("text", "")
             if text.startswith(ITS_OWN): self._trouble = text.strip(ITS_OWN); return
+            if self._compacting or u.get("isCompaction") or u.get("isCompactSummary") or content.get("type") == "compaction": return
             if u.get("messageId") != self._at:
                 yield from self._message_ends(tell); yield from tell._let_go()          # another one begins, so that was not her last
                 self._at, self._knew, text = u.get("messageId", ""), self._taken, text.lstrip("\n")
             self._said += text
-            if text: yield Delta(text)
+            if text and not compaction(self._said) and not compaction_lead(self._said): yield Delta(text)
         elif kind == "agent_thought_chunk":
             if text := u["content"].get("text", "").removeprefix("****\n"): yield Delta(text, "thought")
         elif kind == "tool_call":
+            self._compacting = False
             yield from self._message_ends(tell)
             args = {k: v for k, v in (u.get("rawInput") or {}).items() if k not in ("toolSummary", "toolAction")}       # asked for by agy, for its own display
             name = u["name"].removeprefix("mcp_ark_")
@@ -254,17 +262,18 @@ class Antigravity(InCell):
             yield from tell.end(u["toolCallId"], u["status"] == "completed", said or str(u.get("rawOutput") or ""))
 
     def _message_ends(self, tell: Telling) -> Iterator[Step]:
-        if self._said: yield from tell.words(self._said, self._knew < self._slipped)      # agy says that a message is over only when the next one begins
+        if self._said and not compaction(self._said): yield from tell.words(self._said, self._knew < self._slipped)      # agy says that a message is over only when the next one begins
         self._at = self._said = ""
 
     def _answered(self, r: dict[str, Any], tell: Telling) -> Iterator[Step]:
         u = r.get("usage") or {}
         self.usage.turn_in += sum(u.get(k) or 0 for k in ("inputTokens", "cachedReadTokens", "cachedWriteTokens"))
         self.usage.turn_out += sum(u.get(k) or 0 for k in ("outputTokens", "thoughtTokens"))
+        self._compacting = False
         if r["error"]: self._trouble = str(r["error"].get("message") or r["error"])
         if not r["last"]: self._taken += 1; return              # a nudge took over; the turn goes on under its name
         stopped = r.get("stopReason") == "cancelled"
-        if stopped: self._unkept = self._said.strip()
+        if stopped and not compaction(self._said): self._unkept = self._said.strip()
         yield from self._message_ends(tell)
         yield Done("stopped") if stopped else self._verdict() if self._trouble else Done()
 

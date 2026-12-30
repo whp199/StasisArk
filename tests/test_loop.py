@@ -420,3 +420,106 @@ async def test_one_bad_picture_does_not_make_her_blind(ark, home, refusal, still
     def server(body): b = str(body["messages"]); return Error(400, refusal) if "image/webp" in b or not still_sees and "image/" in b else say("A red dot!" if "image/png" in b else "I see no picture.")
     s.answers = [server] * 20; await live(mind, "Look at this!", [Image(WEBP, "image/webp")])
     assert words(await live(mind, "And this?", [Image(PNG)])) == ("A red dot!" if still_sees else "I see no picture.") and any(ark.endpoints._habits.values()) == (not still_sees)
+
+
+COMPACTION_DUMP = (
+    "## Narrative Summary\n\n"
+    "### 1. Primary Request and Intent\n"
+    "Synthetic session recap covering PRIVATE_LETTER_TOKEN and PRIVATE_FILE_TOKEN.\n\n"
+    "### 2. Key Technical Work\n"
+    "- Worked on widgets.\n\n"
+    "### 3. Files and Code State\n"
+    "- ~/private_notes.txt holds PRIVATE_FILE_TOKEN.\n\n"
+    "### 4. Errors and Fixes\n"
+    "- None.\n\n"
+    "### 7. Current State\n"
+    "- In the gallery.\n\n"
+    "### 8. Next Steps\n"
+    "- Rest."
+)
+GLUED_COMPACTION = (
+    "The summary must be in the thinking block. Let me write it cleanly.## Conversation Summary\n\n"
+    "### 1. Primary Request and Intent\n"
+    "PRIVATE_LETTER_TOKEN recap.\n\n"
+    "### 2. Key Technical Work\n- Checked items.\n\n"
+    "### 3. Files and Code State\n- PRIVATE_FILE_TOKEN."
+)
+
+
+async def test_compaction_summary_is_suppressed_and_never_poisons_history(ark, home):
+    """A model-spontaneous compaction dump must never emit Text, stream private Deltas, or enter History."""
+    mind, s = await home(), ark.server
+    # Free turn: narrative summary and glued prelude summary are both suppressed and never saved to disk.
+    for dump in (COMPACTION_DUMP, GLUED_COMPACTION):
+        s.answers = [say(dump, 12)]
+        steps = await live(mind, "A moment to yourself.")
+        assert steps[-1] == Done() and texts(steps) == []
+        assert "PRIVATE_LETTER_TOKEN" not in words(steps) and "PRIVATE_FILE_TOKEN" not in words(steps)
+    disk = (ark.seats["qwen"].harness_dir / "sessions" / f"{mind.session}.jsonl").read_text()
+    assert "PRIVATE_LETTER_TOKEN" not in disk and "Narrative Summary" not in disk and "Conversation Summary" not in disk
+
+    # Talk turn (aloud=True): retries once with COMPACT_RETRY and delivers the normal reply; if retry also compacts, stays silent.
+    ark.seats["qwen"].turn = SimpleNamespace(speak=True)
+    s.answers = [say(COMPACTION_DUMP, 20), say("Morning, Astra!")]
+    steps = await live(mind, "Astra: \"Morning!\"")
+    assert texts(steps) == [("Morning, Astra!", True)] and "No summary is needed" in sent(s)[-1][1]
+    assert "PRIVATE_LETTER_TOKEN" not in json.dumps(s.chats[-1]["messages"])
+
+    s.answers = [say(COMPACTION_DUMP, 20), say(COMPACTION_DUMP, 20)]
+    steps = await live(mind, "Astra: \"Still there?\"")
+    assert steps[-1] == Done() and texts(steps) == [] and "PRIVATE_LETTER_TOKEN" not in words(steps)
+
+    # Un-opened thinking before </think> resets compaction detection once </think> closes.
+    s.answers = [say("The summary must be in the thinking block.</think>Good morning!", 8)]
+    steps = await live(mind, "Hi!")
+    assert texts(steps) == [("Good morning!", True)]
+
+    # Legacy session on disk containing a prior compaction summary is scrubbed on the wire so it stops poisoning future turns.
+    mind.history.add(role="assistant", text=COMPACTION_DUMP)
+    s.answers = [say("All clear.")]
+    assert texts(await live(mind, "Next turn.")) == [("All clear.", True)]
+    wired = [m["content"] for m in s.chats[-1]["messages"] if m["role"] == "assistant"]
+    assert "…" in wired and "PRIVATE_LETTER_TOKEN" not in json.dumps(s.chats[-1]["messages"])
+
+    # Title-less compaction dump starting with "### 1. Primary Request" withholds Deltas and never executes partial calls.
+    titleless = (
+        "### 1. Primary Request and Intent\nPRIVATE_LETTER_TOKEN recap " + ("detail " * 40) + "\n\n"
+        "### 2. Files and Code State\n- PRIVATE_FILE_TOKEN\n"
+    )
+    s.answers = [[*say(titleless, 15), *LOOK], say("Fresh reply.")]
+    steps = await live(mind, "Astra: \"Ping?\"")
+    assert texts(steps) == [("Fresh reply.", True)] and not any(isinstance(st, ToolStart) for st in steps)
+    assert "PRIVATE_LETTER_TOKEN" not in words(steps) and "PRIVATE_FILE_TOKEN" not in words(steps)
+
+    # Prior SHOWN held text does not overwrite a COMPACT_RETRY answer.
+    s.answers = [say(f"Look:\n{WROTE}\nright?"), say(COMPACTION_DUMP, 20), say("Just showing you!")]
+    steps = await live(mind, "Astra: \"How?\"")
+    assert texts(steps) == [("Just showing you!", True)]
+
+
+def test_compaction_detector_linear_and_precise():
+    from stasisark.harness import compaction
+    t0 = time.monotonic()
+    assert not compaction("<analysis>" * 5000)
+    assert time.monotonic() - t0 < 0.1
+    assert compaction("<analysis>chronology</analysis>\n<summary>recap</summary>")
+    assert not compaction("I saw <compaction> tags in the log")
+    assert not compaction("In `Sieve`, `<compaction>x</compaction>` is stripped.")
+    assert compaction("<compaction>\nPrivate summary text\n</compaction>")
+    assert not compaction("**Completed work**: wired bell.\n**Current status**: green.\n**Next steps**: test.")
+    assert not compaction("### Key Decisions\n- A\n### Current State\n- B\n### Next Steps\n- C")
+    assert not compaction("## Narrative Summary\nA lantern swung over the pond while everyone watched.")
+
+
+async def test_pre_say_notes_are_marked_aside(ark, home):
+    """Text accompanying a `say` tool call is marked aside=True; text before other tools stays aside=False."""
+    mind, s = await home(), ark.server
+    s.answers = [[*say("Astra is waiting; keep it brief."), *call("say", {"text": "Right here!"})], say("…")]
+    steps = await live(mind, "Astra: \"Ready?\"")
+    emitted = [(st.text, st.final, st.aside) for st in steps if isinstance(st, Text)]
+    assert emitted == [("Astra is waiting; keep it brief.", False, True), ("…", True, False)]
+
+    s.answers = [[*say("I'll go and look!"), *LOOK], say("Found four lemons.")]
+    steps = await live(mind, "Captain: \"How many?\"")
+    emitted = [(st.text, st.final, st.aside) for st in steps if isinstance(st, Text)]
+    assert emitted == [("I'll go and look!", False, False), ("Found four lemons.", True, False)]

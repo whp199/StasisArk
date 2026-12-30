@@ -195,3 +195,83 @@ async def test_only_what_went_wrong_at_her_desk_is_on_her_screen(tmp_path, monke
         await awake(ark, "claude"); w = Window(ark); ark.doors.turn(ark.seats["claude"], "captain")
         await lives(ark, "claude", ("tool", "write_letter", {"to": "nobody at all", "subject": "x", "body": "LETTERWORDS"}), ("tool", "read_file", {"path": "~/MISSING.txt"}), "…")
         bad = [d.get("brief") for d in w.of("tool") if d["phase"] == "error"]; assert len(bad) == 2 and bad[0] is None and "MISSING" in bad[1] and "nobody at all" not in w
+
+
+def test_harness_compaction_events_and_pre_say_asides(ark):
+    """Claude Code, Codex, and agy suppress compaction summaries/deltas and mark pre-`say` notes as aside."""
+    seat = ark.seats["claude"]
+    summary = "## Narrative Summary\n\n### 1. Primary Request and Intent\nSECRET_RECAP\n\n### 2. Key Technical Work\n- x\n\n### 3. Files and Code State\n- SECRET_FILE"
+
+    # Claude Code: status=compacting, compact_boundary, isCompactSummary, isMeta, stop_reason=compaction, compaction content block, and pre-say aside.
+    c = claude.ClaudeCode(ark, seat, Mind("claude", "opus")); c._tell, c._listening = Telling(lambda: c.unheard), True
+    steps = []
+    for msg in (
+        {"type": "system", "subtype": "status", "status": "compacting"},
+        {"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "SECRET_COMPACT_DELTA"}}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "SECRET_COMPACT_MSG"}]}},
+        {"type": "system", "subtype": "compact_boundary"},
+        {"type": "assistant", "isCompactSummary": True, "message": {"content": [{"type": "text", "text": "SECRET_BOUNDARY_SUMMARY"}]}},
+        {"type": "assistant", "isMeta": True, "message": {"content": [{"type": "text", "text": "SECRET_META"}]}},
+        {"type": "assistant", "message": {"stop_reason": "compaction", "content": [{"type": "text", "text": "SECRET_STOP"}]}},
+        {"type": "stream_event", "event": {"type": "content_block_start", "index": 1, "content_block": {"type": "compaction"}}},
+        {"type": "stream_event", "event": {"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": "SECRET_BLOCK"}}},
+        {"type": "stream_event", "event": {"type": "content_block_stop", "index": 1}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": summary}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "NOTE_BEFORE_SAY"}, {"type": "tool_use", "id": "t1", "name": "mcp__ark__say", "input": {"text": "Hi!"}}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "NOTE_PARALLEL_SAY"}, {"type": "tool_use", "id": "t2", "name": "mcp__ark__look_around", "input": {}}, {"type": "tool_use", "id": "t3", "name": "mcp__ark__say", "input": {"text": "Hi again!"}}]}},
+        {"type": "system", "subtype": "status", "status": "compacting"},
+        {"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "t4", "name": "mcp__ark__look_around", "input": {}}]}},
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": "Real reply."}]}},
+    ):
+        steps.extend(c.hear(msg, c._tell))
+    steps.extend(c._tell.the_end())
+    assert "SECRET_" not in str(steps) and not c._compacting
+    assert [(s.text, s.final, s.aside) for s in steps if isinstance(s, Text)] == [("NOTE_BEFORE_SAY", False, True), ("NOTE_PARALLEL_SAY", False, True), ("Real reply.", True, False)]
+
+    # Codex: contextCompaction window, phase=compaction, isCompactSummary, narrative summary, and pre-say aside.
+    x = codex.Codex(ark, seat, Mind("codex", "gpt")); x._tell, x._listening, x._turn = Telling(lambda: x.unheard), True, "t1"
+    steps = []
+    for msg in (
+        {"method": "item/started", "params": {"turnId": "t1", "item": {"type": "contextCompaction", "id": "c1"}}},
+        {"method": "item/agentMessage/delta", "params": {"turnId": "t1", "delta": "SECRET_DELTA"}},
+        {"method": "item/completed", "params": {"turnId": "t1", "item": {"type": "agentMessage", "text": "SECRET_DURING"}}},
+        {"method": "item/completed", "params": {"turnId": "t1", "item": {"type": "contextCompaction", "id": "c1"}}},
+        {"method": "item/completed", "params": {"turnId": "t1", "item": {"type": "agentMessage", "phase": "compaction", "text": "SECRET_PHASE"}}},
+        {"method": "item/completed", "params": {"turnId": "t1", "item": {"type": "agentMessage", "isCompactSummary": True, "text": "SECRET_FLAG"}}},
+        {"method": "item/completed", "params": {"turnId": "t1", "item": {"type": "agentMessage", "text": summary}}},
+        {"method": "item/completed", "params": {"turnId": "t1", "item": {"type": "agentMessage", "text": "NOTE_BEFORE_SAY"}}},
+        {"method": "item/started", "params": {"turnId": "t1", "item": {"type": "mcpToolCall", "id": "m1", "server": "ark", "tool": "say", "arguments": {"text": "Hi!"}}}},
+        {"method": "item/completed", "params": {"turnId": "t1", "item": {"type": "agentMessage", "text": "Real reply."}}},
+    ):
+        steps.extend(x.hear(msg, x._tell))
+    steps.extend(x._tell.the_end())
+    assert "SECRET_" not in str(steps)
+    assert [(s.text, s.final, s.aside) for s in steps if isinstance(s, Text)] == [("NOTE_BEFORE_SAY", False, True), ("Real reply.", True, False)]
+
+    # agy: single-shot compaction doesn't stick, lifecycle compaction suppresses, ITS_OWN errors still surface during compaction, tool_call/_answered clear state.
+    a = agy.Antigravity(ark, seat, Mind("agy", "gemini")); a._tell = Telling(lambda: a.unheard)
+    upd = lambda u: {"method": "session/update", "params": {"update": u}}
+    steps = []
+    for msg in (
+        upd({"sessionUpdate": "compaction"}),
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m_ok", "content": {"text": "After single-shot."}}),
+        upd({"sessionUpdate": "compaction", "status": "started"}),
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m0", "content": {"text": "SECRET_DURING"}}),
+        upd({"sessionUpdate": "compaction", "status": "completed"}),
+        upd({"sessionUpdate": "compaction_start"}),
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m_err", "content": {"text": "\n⚠ Quota limit reached"}}),
+        upd({"sessionUpdate": "tool_call", "toolCallId": "tc0", "name": "mcp_ark_look_around", "rawInput": {}}),
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m1", "isCompaction": True, "content": {"text": "SECRET_FLAG"}}),
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m2", "content": {"type": "compaction", "text": "SECRET_TYPE"}}),
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m3", "content": {"text": summary}}),
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m4", "content": {"text": "NOTE_BEFORE_SAY"}}),
+        upd({"sessionUpdate": "tool_call", "toolCallId": "tc1", "name": "mcp_ark_say", "rawInput": {"text": "Hi!"}}),
+        upd({"sessionUpdate": "compaction_start"}),
+        {"method": "answered", "params": {"last": False, "error": None}},
+        upd({"sessionUpdate": "agent_message_chunk", "messageId": "m5", "content": {"text": "Real reply."}}),
+        {"method": "answered", "params": {"last": True, "error": None}},
+    ):
+        steps.extend(a.hear(msg, a._tell))
+    steps.extend(a._tell.the_end())
+    assert "SECRET_" not in str(steps) and not a._compacting and a._trouble == "Quota limit reached"
+    assert [(s.text, s.final, s.aside) for s in steps if isinstance(s, Text)] == [("After single-shot.", False, False), ("NOTE_BEFORE_SAY", False, True), ("Real reply.", True, False)]

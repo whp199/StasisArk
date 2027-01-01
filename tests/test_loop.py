@@ -201,6 +201,24 @@ async def test_a_turn_has_an_end(ark, home):
     assert (await live(mind, "Hi!"))[-1] == Done() and ("tool", "(This was not done: the moment ended first.)") in sent(s)
 
 
+async def test_when_she_rests_her_moment_is_over(ark, home):
+    """Some minds cannot stop: they say their word and rest, and when they are asked what comes next they look around, say it again in other words and rest again, until the turn has no more rounds."""
+    ark.tools.tools.append(SimpleNamespace(name="rest", about="Take a break.", schema={"type": "object", "properties": {}}, params={}, required=[])); does, good = ark.tools.call, [True]
+    async def called(seat, name, args): r = await does(seat, name, args); return Result("Good. Stop here and enjoy it.", ok=good[0]) if name == "rest" else r
+    ark.tools.call = called; mind, s, n = await home(), ark.server, iter(range(99)); did = lambda: [c[1] for c in ark.tools.calls]
+    rest, sits = call("rest", {}), lambda q: [*call("say", {"text": f"The kettle is on, number {next(n)}."}), *call("rest", {}, index=1)]
+    async def lives(*answers, aloud, **k): ark.seats["qwen"].turn = SimpleNamespace(speak=aloud); ark.tools.calls.clear(); s.chats.clear(); s.answers = [*answers]; return await live(mind, **k)
+    steps = await lives(*[sits, LOOK] * 12, aloud=True); assert did() == ["say", "rest"] and len(s.chats) == 1 and steps[-1] == Done(), "in a talk she has given her word, and nothing is left undone"
+    steps = await lives(*[sits, LOOK] * 12, aloud=False); assert did() == ["say", "rest", "look_around", "say", "rest"] and steps[-1] == Done(), "in a moment of her own she may think of one more thing"
+    steps = await lives(rest, say("Good night, all."), aloud=False); assert texts(steps) == [("Good night, all.", True)]
+    steps = await lives(rest, LOOK, rest, say("Yes, I am here."), aloud=True); assert texts(steps) == [("Yes, I am here.", True)], "whoever waits for her words still gets them"
+    good[0] = False; steps = await lives(sits, say("No chair is free."), aloud=True); assert texts(steps) == [("No chair is free.", True)], "she has not sat down at all"; good[0] = True
+    async def spoken_to(seat, name, args):
+        if name == "rest" and did().count("rest") == 0: await mind.nudge("Captain: \"Is there tea?\"")
+        return await called(seat, name, args)
+    ark.tools.call = spoken_to; steps = await lives(sits, say("There is!"), say("…"), aloud=True); assert ("There is!", False) in texts(steps) or ("There is!", True) in texts(steps), "and who speaks to her then is heard"
+
+
 async def test_others_are_waiting_for_the_card(ark, home):
     mind, s = await home(), ark.server
     def impatient(q): ark.reactor.impatient = True; return LOOK

@@ -79,6 +79,7 @@ class Loop(Harness):
         self._nudges: list[tuple[str, Sequence[Image]]] = []
         self._listening = False
         self._last_call, self._same, self._came = None, 0, None
+        self._rests = 0                 # how often she has sat down to rest in this turn, since somebody last spoke to her
         self._ratio = 2 / 7             # tokens in a letter, until the server has counted some
 
     @property
@@ -97,7 +98,7 @@ class Loop(Harness):
         self.usage.turn_in, self.usage.turn_out, self.usage.turn_usd = 0, 0, 0.0
         self._hear()                    # something may have come in at the very end of the last turn
         self.history.add(role="user", text=text, pictures=self.history.keep(images))
-        self._listening, self._last_call, self._same = True, None, 0
+        self._listening, self._last_call, self._same, self._rests = True, None, 0, 0
         self._work = asyncio.create_task(self._live(steps.put_nowait, effort), name=f"loop:{self.seat.id}")
         self._work.add_done_callback(lambda t: steps.put_nowait(Done("stopped")) if t.cancelled() else None)      # stopped before it could even begin
         try:
@@ -173,6 +174,7 @@ class Loop(Harness):
             if busy: await self._told()         # her words come before her deeds: "come along!" is said here, and then she goes
             for c in a.calls if not last else ():
                 if why := await self._use(put, c): return Done("end", why)
+            if busy and not last and a.calls[-1].name == "rest" and not self._nudges and self._rests >= (1 if aloud and said else 2) and (said or not aloud): return Done()          # she has said her word and sat down. Some minds, asked what comes next, look around, say it all again and sit down again, twenty times over
             if back: self.history.add(role="user", text=GO_ON)
             if not over: continue
             if a.text or not (a.end == "length" or (aloud and not said) or (n == 1 and a.thought)): return Done()
@@ -183,6 +185,7 @@ class Loop(Harness):
     def _hear(self) -> bool:
         """What was said to her meanwhile becomes part of the conversation."""
         heard, self._nudges = self._nudges, []
+        if heard: self._rests = 0
         for text, images in heard: self.history.add(role="user", text=text, pictures=self.history.keep(images))
         return bool(heard)
 
@@ -273,6 +276,7 @@ class Loop(Harness):
         finally:                        # also when she is stopped in the middle of it
             text = _trim(text, min(RESULT, max(2000, int(self.usage.context_limit * .7))))
             put(ToolEnd(call.id, ok, text))
+            if ok and call.name == "rest": self._rests += 1
             if PLAYS.match(" ".join(key)) and (came := (text, [i.data for i in images])) != self._came: self._came, self._same = came, 1
             self.history.add(role="tool", id=call.id, name=call.name, text=f"{text}\n\n{AGAIN.format(n=self._same)}" if self._same >= 3 else text, pictures=self.history.keep(images))
         return ""

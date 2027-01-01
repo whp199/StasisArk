@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
 import random
 import re
 import secrets
 import time
 from collections import deque
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from types import SimpleNamespace
 from typing import Any, Awaitable, Callable, Sequence
 
@@ -41,6 +42,12 @@ SHE = SimpleNamespace(she="she", her="her", hers="hers", them="her", are="is", h
 THEY = SimpleNamespace(she="they", her="their", hers="theirs", them="them", are="are", have="have", s="", es="", self="themselves")       # the Twins are two
 
 
+def alike(a: str, b: str) -> bool:
+    """Nearly the same words, in nearly the same order."""
+    a, b = (re.findall(r"\w+", t.lower())[:80] for t in (a, b))
+    return min(len(a), len(b)) > 2 and difflib.SequenceMatcher(None, a, b, autojunk=False).ratio() >= .7
+
+
 @dataclass(slots=True)
 class Turn:
     kind: str                           # talk free wake first bed alarm help watch
@@ -56,6 +63,7 @@ class Turn:
     knew: tuple[bool, bool] | None = None       # near and among, as they were before something was slipped in that she has not read yet
     before: int = 0                     # how often she had spoken when it began
     at: str = ""                        # the room she knows she is in
+    said: list[tuple[str, str, set[str]]] = field(default_factory=list)          # what she has said aloud in it: where, her words, and who was there to hear them
 
 
 @dataclass(slots=True)
@@ -117,6 +125,7 @@ class Seat:
         self.strangers = 0                              # how many others are typing on her computer this moment
         self.heard_in: Any = None                       # her words are heard in another room for the moment: its name, or a function that knows it
         self.said_in: str | None = None                 # where her last words were heard, if it was not beside her
+        self.echo = ""                                  # her last words, if they were not said because she had said the very same before
         self.ended = "end"                              # how her last turn ended
         self.may_pass = False                           # what she was asked in the middle of something may stay without an answer
         self.allowance: dict[str, Any] | None = None
@@ -242,6 +251,7 @@ class Seat:
 
     def say(self, text: str, mood: str | None = None, to: list[str] | None = None) -> str:
         """Clean up what a model wrote until it is something a person would say."""
+        self.echo = ""
         if compaction(text):
             log.warning("%s: suppressed compaction summary in say()", self.id)
             return ""
@@ -258,6 +268,7 @@ class Seat:
         for m in filter(None, map(ACT.match, text.split("\n"))): there = self.headed(m[1]) or there          # the same further down, in a line of its own
         text = text.strip().strip('"“”') if text.count('"') in (0, 2) else text.strip()
         if silent(text) or text in self._last_words:        # nobody says the same thing twice in a row. Whoever asks her empties the list, so the same answer to a second question is an answer
+            if not silent(text): self.echo = text
             if silent(text) and not self.unheard: self.passes()
             if there: self.go(there)
             return ""
@@ -265,11 +276,23 @@ class Seat:
         self.set_mood(mood if mood in words.MOODS else guess_mood(text, self.mood))
         aside = aside and bool(self.far); at = self.room if aside else self.far or self.room; self.said_in = None if at == self.room else at
         if self.heard_in and not self.unheard and not aside: self.answered += 1
+        if self.turn: self.turn.said.append((at, text, self.ears(at)))
         inside = self.turn and self.turn.heard_in == at                     # put outside in the middle of the sentence, so that out here nobody hears it
         self.ark.bus.emit("say", self.id, at, text=text[:20000], mood=self.mood, to=to, through=None if at == self.room else "door" if self.ark.doors.alone(self) or at in self.ark.doors.shut else "hall", here=self.room if at != self.room and not inside else None, answers=None if aside or self.unheard else getattr(self.heard_in, "by", None))
         if not self.unheard and not aside: self.owes, self.heard_in = "", self.turn.heard_in if self.turn else None       # one answer, and then a door is a door again
         if there: self.go(there)
         return text
+
+    def ears(self, room: str) -> set[str]:
+        """Who is awake in a room, and hears what she says there."""
+        c = self.ark.captain
+        return {s.id for s in self.ark.seats.values() if s is not self and s.up and s.room == room} | ({"captain"} if c.aboard and c.room == room else set())
+
+    def landed(self) -> bool:
+        """Did whoever hears her now hear her last words before in this moment, or nearly the same ones? An answer seldom comes before the moment is over, and a mind that waits for one says it again and again."""
+        if not self.turn or not self.turn.said: return False
+        before, (at, text, ears) = (self.turn.said, (here := self.far or self.room, self.echo, self.ears(here))) if self.echo else (self.turn.said[:-1], self.turn.said[-1])
+        return bool(ears) and any(a == at and ears <= e and (t == text or alike(t, text)) for a, t, e in before)
 
     def acts(self, what: str) -> None:
         """What the others see her do. "Ties my scarf again" is how she thinks of it; they see that she ties *her* scarf again."""

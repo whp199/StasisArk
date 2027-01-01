@@ -272,7 +272,7 @@ FEASTS: tuple[Feast, ...] = (
         "Everybody has something under the tree today. Go and see what the others got. (go to the lounge)", "Go and see the crib. (go to the chapel)", "A carol, sung or hummed, for whoever is in the room."),
       ("Christmas is {in_days}. The tree in the lounge has room for something you made. (celebrate, do: ornament)", "Christmas is {in_days}. Something small for under the tree, for one particular person? (celebrate, do: present)"), 22, kind="church", sky="star"),                 # on the 3rd of December the tree is up in every year
     F("stephen", "The second day of Christmas", "26 dec", "Saint Stephen's Day, and nobody has to do anything.", 1, kind="church", cards=("Wear, use or play with what you got yesterday.",)),
-    F("silvester", "New Year's Eve", "31 dec", "The last day of the year. At five to twelve everybody meets in the lounge.", 3, cards=(
+    F("silvester", "New Year's Eve", "31 dec", "The last day of the year. At five to twelve everybody meets where the captain is, or else in the lounge.", 3, cards=(
         "What was the best thing this year, however short yours was? Ask somebody else as well.", "One word for the year that begins tonight. (celebrate, do: word)", "Finish one small thing, so that the old year has it.")),
 )
 

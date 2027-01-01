@@ -103,6 +103,11 @@ async def test_the_new_year_and_the_kings(tmp_path, monkeypatch, clock):
         ark.quiet = False; claude.go("garden"); gone = []; monkeypatch.setattr(ark.floor, "_go", lambda room, sc: gone.append((room, sc.matter.text)))
         clock(2026, 12, 31, 23, 56); beat(ark); beat(ark); assert claude.room == "lounge" and len(gone) == 1 and "five minutes to midnight" in gone[0][1]
         clock(2027, 1, 1, 0, 0, 5); beat(ark); beat(ark); assert len(gone) == 2 and "It is midnight" in gone[1][1] and "2027" in gone[1][1]
+        for aboard, room, where in ((True, "garden", "garden"), (True, "chapel", "lounge"), (True, "cabin:captain", "lounge"), (False, "garden", "lounge")):
+            ark.captain.aboard, ark.captain.room = aboard, room; gone.clear(); ark.store.set("feast:called", 0); claude.go("library")
+            clock(2026, 12, 31, 23, 56); beat(ark); assert claude.room == where and [g[0] for g in gone] == [where] and f"has come to the {where}" in gone[0][1]
+            claude.go("library"); clock(2027, 1, 1, 0, 0, 5); beat(ark); assert claude.room == where and gone[1][0] == where
+        ark.captain.aboard, ark.captain.room = False, "lounge"; clock(2027, 1, 1, 0, 1)
         assert F.dress()["words"] == ["Sideways", "slowly"] and F.dress()["looks"][0] == "newyear"
         ark.quiet = True; clock(2027, 1, 3, 12); beat(ark)
         out = {s.id: await call(s, "cake") for s in (claude, gemma, astra)}; out["captain"] = F.slice("captain")

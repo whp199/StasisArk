@@ -455,7 +455,7 @@ class Feasts:
         """Every few seconds: is it another day, or a minute that matters?"""
         t = now(); key = (t.date(), t.hour, t.minute); st = self.ark.store
         if t.month == 12 and t.day == 31 and t.hour == 23 and t.minute >= 55 and st.get("feast:called") != t.year and self._kept("silvester"):
-            st.set("feast:called", t.year); self.gather(LOUNGE, "It is five minutes to midnight, and whoever is up has come to the lounge for the last of the year.")
+            st.set("feast:called", t.year); room = self.party(); self.gather(room, f"It is five minutes to midnight, and whoever is up has come to {places.name(self.ark, room)} for the last of the year.")
         if key == self._seen or not st.get("sailed"): return
         before, self._seen = self._seen, key
         self._unseal()
@@ -474,7 +474,7 @@ class Feasts:
             if (d - x).days > 7:
                 for r in self.rows("egg", x.year, "and done is null"): self.ark.store.update("feast", r["id"], done=time.time())
         if kept: self.tell("day", None, None, days=[{"id": k.feast.id, "name": k.name, "line": k.line} for k in kept if k.feast.rank or len(kept) < 3], rank=max(k.feast.rank for k in kept))
-        if "new_year" in ids and midnight and t.hour == 0: self.gather(LOUNGE, f"It is midnight. The bell rings, there are fireworks over the dome, and it is {d.year}. Whoever is up is here.")
+        if "new_year" in ids and midnight and t.hour == 0: self.gather(self.party(), f"It is midnight. The bell rings, there are fireworks over the dome, and it is {d.year}. Whoever is up is here.")
 
     def _unseal(self) -> None:
         """Letters and cards that waited for their day. One word to each person, however many there are."""
@@ -483,6 +483,11 @@ class Feasts:
         due: dict[str, list[dict]] = {}
         for l in self.ark.store.rows("select id, recipient, subject, card from letters where opens>? and opens<=? and read is null", last, t): due.setdefault(l["recipient"], []).append(l)
         for who, ls in due.items(): self.ark.bus.emit("letter", None, None, action="unsealed", to=who, n=len(ls), id=ls[0]["id"], subject=ls[0]["subject"], cards=sum(bool(l["card"]) for l in ls))
+
+    def party(self) -> str:
+        """Where the year ends: with the captain. Nobody crowds into a cabin or is loud in the chapel, so then it is the lounge, and also when the captain is not aboard."""
+        c = self.ark.captain
+        return c.room if c.aboard and c.room in places.ROOMS and c.room != "chapel" else LOUNGE
 
     def gather(self, room: str, text: str) -> None:
         """Whoever is up comes along, and two or three of them say something."""

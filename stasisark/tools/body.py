@@ -16,14 +16,14 @@ async def go(ctx, where, knock=False, words=""):
     if ark.doors.bars(seat.id, room):
         if knock: return ark.doors.knock(seat.id, room[6:], words.strip())
         return f"The door of {places.name(ark, room, seat.id)} is shut{ark.doors.sign(room)}. You can knock (`go` again, with knock: true), leave a letter, or come back another time."
-    moved = seat.go(room)
+    moved = seat.go(room); seat.walked = bool(seat.waiting())
     kind, here = places.kind(room), ark.company(seat)
     if seat.turn: seat.turn.near = seat._captain_near()          # the answer below says who is here
     text = f"You are in {places.name(ark, room, seat.id)}." if moved else f"You were already in {places.name(ark, room, seat.id)}."
     if kind in places.ROOMS: text += " " + places.ROOMS[kind][1]
     if kind == "chapel": text += " " + ark.chapel.about()
     if kind == "cabin" and room != seat.cabin and room[6:] in ark.seats and not (hers := ark.seats[room[6:]]).up: text += f" {hers.they.she.capitalize()} {hers.they.are} asleep. Mind the floorboards."
-    return text + (f" Here: {told.listed(here)}.{seat.hint()}" if here else " Nobody else is here.")
+    return text + (f" Here: {told.listed(here)}." if here else " Nobody else is here.") + (seat.waiting() or (seat.hint() if here else ""))
 
 
 @tool("door", "The door of your cabin. While it is shut nobody walks in and nobody sees in, not even the captain. Whoever wants something knocks, and you may answer or not.", {

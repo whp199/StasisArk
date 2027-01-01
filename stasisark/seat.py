@@ -134,6 +134,7 @@ class Seat:
         self._last_words: list[str] = []
         self.bed: float | None = None   # she asked to sleep: seconds, or 0 for "until I wake"
         self.owes = ""                  # what the captain said to her in the middle of something, while it has no answer yet
+        self.walked = False             # she has read that, and has then gone somewhere else on her own feet. What she says there is for those she went to
         self.live, self.paged = False, 0.0                # is her browser on her screen, and when did it last show something new?
         self.deaf = False               # the sentence in hand was written before she had heard that
         self.back: str | None = None    # the room she left only because her computer stands in her cabin
@@ -249,15 +250,16 @@ class Seat:
         if self.back and not silent(text): self.go(self.back)
         return self.say(text)
 
-    def say(self, text: str, mood: str | None = None, to: list[str] | None = None) -> str:
-        """Clean up what a model wrote until it is something a person would say."""
+    def say(self, text: str, mood: str | None = None, to: list[str] | None = None, here: bool = False) -> str:
+        """Clean up what a model wrote until it is something a person would say. `here`: it is for this room, and no answer to somebody who waits in another."""
         self.echo = ""
         if compaction(text):
             log.warning("%s: suppressed compaction summary in say()", self.id)
             return ""
         text, c = LEAD.sub("", text.strip()), self.ark.captain
         aside = bool(to) and all(t in self.ark.seats and self.ark.seats[t].room == self.room for t in to)        # a word to somebody beside her is no answer to somebody outside
-        if self.owes and not (aside and c.room != self.room) and not silent(text) and not self.unheard and not self.heard_in and c.aboard and c.room not in (self.room, "chapel"):      # an answer is given face to face
+        later = (aside or here) and bool(self.waiting())                                                         # the captain's question stays open
+        if self.owes and not later and not (aside and c.room != self.room) and not silent(text) and not self.unheard and not self.heard_in and c.aboard and c.room not in (self.room, "chapel"):      # an answer is given face to face
             if self.ark.doors.alone(self) or not self.go(c.room): self.heard_in = lambda: c.room                                     # … or through a shut door, hers or the captain's
         face, text = faced(text)
         if (bare := re_label(self.ark.calls(self), text)) != text: under, text = faced(bare); face = face or under          # "(glimmer) (calm) Morning."
@@ -279,9 +281,15 @@ class Seat:
         if self.turn: self.turn.said.append((at, text, self.ears(at)))
         inside = self.turn and self.turn.heard_in == at                     # put outside in the middle of the sentence, so that out here nobody hears it
         self.ark.bus.emit("say", self.id, at, text=text[:20000], mood=self.mood, to=to, through=None if at == self.room else "door" if self.ark.doors.alone(self) or at in self.ark.doors.shut else "hall", here=self.room if at != self.room and not inside else None, answers=None if aside or self.unheard else getattr(self.heard_in, "by", None))
-        if not self.unheard and not aside: self.owes, self.heard_in = "", self.turn.heard_in if self.turn else None       # one answer, and then a door is a door again
+        if not self.unheard and not aside and not later: self.owes, self.walked, self.heard_in = "", False, self.turn.heard_in if self.turn else None       # one answer, and then a door is a door again
         if there: self.go(there)
         return text
+
+    def waiting(self) -> str:
+        """The captain has spoken to her, she has read it, and she is in another room without having answered. What she writes next is the answer, so she is told where it is heard."""
+        c = self.ark.captain
+        if not self.owes or self.unheard or self.heard_in or not c.aboard or c.room in (self.room, "chapel"): return ""
+        return f" ({c.Called} still waits for an answer in {places.name(self.ark, c.room, self.id)}. What you write next is heard there; `say` is for the room you are in.)"
 
     def ears(self, room: str) -> set[str]:
         """Who is awake in a room, and hears what she says there."""
@@ -444,7 +452,7 @@ class Seat:
         try: harness.forget(self.harness_dir)
         except OSError as e: log.warning("the last day of %s is not quite gone yet: %s", self.id, e)
 
-    def _over(self) -> None: self.owes, self.back, self.deaf, self.heard_in, self.may_pass, self.turn = "", None, False, None, False, None
+    def _over(self) -> None: self.owes, self.back, self.deaf, self.heard_in, self.may_pass, self.turn, self.walked = "", None, False, None, False, None, False
 
     async def take(self, turn: Turn) -> Report:
         """One go at living. Everything she does along the way becomes events."""
@@ -536,7 +544,7 @@ class Seat:
         near, late = self._captain_near(), self.unheard
         if not (self.busy and self.turn and self.mind and await self.mind.nudge(f"{self.scene()}\n{text}")): return False
         if t := self.turn: t.knew = t.knew if late and t.knew else (t.near, t.among); t.near, t.among, t.at = near, self.overheard(), self.room
-        if owes: self.may_pass, self.heard_in, self._last_words = may_pass and (self.may_pass or not self.owes), heard_in, []
+        if owes: self.may_pass, self.heard_in, self._last_words, self.walked = may_pass and (self.may_pass or not self.owes), heard_in, [], False
         self.owes = self.owes or owes
         return True
 

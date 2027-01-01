@@ -77,6 +77,39 @@ async def test_her_answer_takes_her_over(tmp_path, monkeypatch, answer):
         else: assert c.room == "lounge" and "Yes, very!" in ears(ark, "gemma") and "(You are in the lounge now, with the captain and Gemma-chan.)" in c.recent[-1]["text"]
 
 
+@pytest.mark.parametrize("then", ["Here I am again.", "…"])
+async def test_she_has_gone_to_tell_the_others(tmp_path, monkeypatch, then):
+    """The captain speaks to her, and she walks off to fetch somebody before she answers. What she says over there is heard over there, and the captain still gets an answer."""
+    async with ship(tmp_path, monkeypatch, chatter=0) as ark:
+        await awake(ark, "claude"); await awake(ark, "astra", room="garden"); c, m = ark.seats["claude"], ark.minds["claude"]; rooms = []
+        def talk(t):
+            ark.spawn(ASKS["name"](ark, "claude")); yield .2; yield ("tool", "go", {"where": "the garden"}); rooms.append(c.recent[-1]["text"]); yield ("tool", "say", {"text": "Astra, come along!"}); rooms.extend((c.room, c.recent[-1]["text"]))
+            yield ("tool", "say", {"text": "There is cake.", "to": "Astra"}); rooms.append(c.room); yield Text(then)
+        m.script = talk; await c.take(Turn("free", "A moment.")); went, room, heard, still = rooms
+        assert len(m.nudges) == 1 and room == still == "garden" and said(ark, "garden") == [("claude", "Astra, come along!"), ("claude", "There is cake.")]
+        assert all("still waits for an answer in the lounge" in x and "What you write last is heard here" not in x for x in (went, heard))
+        if then == "…": assert c.room == "garden" and ("claude", "…") not in said(ark)
+        else: assert c.room == "lounge" and ("claude", then) in said(ark, "lounge")
+
+
+async def test_a_word_to_somebody_beside_her_first(tmp_path, monkeypatch):
+    """Called over, she has a word with Astra before she goes. That answers nobody, and what she is told about her next words is true."""
+    async with ship(tmp_path, monkeypatch, chatter=0) as ark:
+        await awake(ark, "claude", "astra", room="garden"); c, m = ark.seats["claude"], ark.minds["claude"]; told = []
+        def talk(t):
+            ark.spawn(ASKS["name"](ark, "claude")); yield .2; yield ("tool", "say", {"text": "Keep my place.", "to": "Astra"}); told.append(c.recent[-1]["text"])
+            yield ("tool", "say", {"text": "Back in a minute!"}); told.append(c.room); yield "Here I am."
+        m.script = talk; await c.take(Turn("free", "A moment.")); assert "`say` is for the room you are in" in told[0] and told[1] == "garden"
+        assert [t for _, t in said(ark, "garden")] == ["Keep my place.", "Back in a minute!"] and c.room == "lounge" and ("claude", "Here I am.") in said(ark, "lounge")
+
+
+async def test_a_word_for_the_captain_goes_to_the_captain(tmp_path, monkeypatch):
+    async with ship(tmp_path, monkeypatch, chatter=0) as ark:
+        await awake(ark, "claude"); await awake(ark, "astra", room="garden"); c, m = ark.seats["claude"], ark.minds["claude"]
+        def talk(t): ark.spawn(ASKS["name"](ark, "claude")); yield .2; yield ("tool", "go", {"where": "the garden"}); yield ("tool", "say", {"text": "Yes, very!", "to": "captain"}); yield "…"
+        m.script = talk; await c.take(Turn("free", "A moment.")); assert c.room == "lounge" and ("claude", "Yes, very!") in said(ark, "lounge") and not said(ark, "garden")
+
+
 async def test_alone_she_sets_out_at_once(tmp_path, monkeypatch):
     async with ship(tmp_path, monkeypatch, chatter=0) as ark:
         await awake(ark, "claude", room="cabin:claude"); await awake(ark, "gemma"); c, m, w = ark.seats["claude"], ark.minds["claude"], Window(ark); rooms = []

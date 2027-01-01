@@ -29,16 +29,23 @@ def when(said: str) -> float | None:
     return None
 
 
+ECHO = "You have said exactly that before, so it was not said aloud a second time."
+NEARLY = " You said nearly the same a moment ago."
+HEARD = " They heard you then. Answers mostly reach you when this moment is over, so there is no need to say it again in other words. If there is nothing left to say, write only …"
+
+
 @tool("say", "Say something aloud in the room you are in, in the middle of whatever you are doing. In a conversation you do not need this: there, what you write is what you say.",
       {"text": "string: your words", "to": "string?: a name, if you mean somebody in particular"}, group="social")
 async def say(ctx, text, to=None):
     ark, seat = ctx.ark, ctx.seat
     who = person(ctx, to) if to else None
     if who in ark.seats and ark.seats[who].room != seat.room: raise Oops(f"{ark.name_of(who)} is not here but in {places.name(ark, ark.seats[who].room, seat.id)}. You could go there, or write a letter.")
-    if not seat.say(text, to=[who] if who in ark.seats else None): return "You thought better of it."
-    if seat.said_in: return f"You said it, and it was heard in {places.name(ark, seat.said_in, seat.id)}."
-    here = ark.company(seat)
-    return f"You said it. With you: {words.listed(here)}.{seat.hint()}" if here else "You said it to an empty room."
+    if not seat.say(text, to=[who] if who in ark.seats else None): return ECHO + (HEARD if seat.landed() else "") if seat.echo else "You thought better of it."
+    again = NEARLY + HEARD if seat.landed() else ""
+    if seat.said_in: return f"You said it, and it was heard in {places.name(ark, seat.said_in, seat.id)}.{again}"
+    here, hint = ark.company(seat), seat.hint()
+    heard = seat.turn.said[-1][2] if seat.turn and seat.turn.said else seat.ears(seat.room)          # by those she said it to, also when she has walked off with her last word
+    return f"You said it{', and it was heard' if heard else ''}.{f' With you: {words.listed(here)}.' if here else ''}{again or hint}" if here or heard else "You said it to an empty room."
 
 
 SHOW = re.compile(r"\b(computer|keyboard|terminal|types?|typing|codes?|coding|programs?|sketch(?:es)?|draws?|paints?|writes?|blank (?:page|file|canvas))\b", re.I)

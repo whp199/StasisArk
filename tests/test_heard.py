@@ -13,7 +13,7 @@ from stasisark import floor, logbook, web, words
 from stasisark.feeds import Item
 from stasisark.harness import Delta, Done, Text
 from stasisark.reason import reason
-from stasisark.seat import Turn
+from stasisark.seat import Turn, alike
 from test_doors import Window, call
 from test_feasts import clock  # noqa: F401
 from test_private import ears, lives
@@ -246,3 +246,37 @@ def test_a_servers_reason_without_her_words():
     assert not [t for t in hers if "CRIED" in reason(t)] and reason(hers[0]) == "Failed to parse input at pos 31"
     for t in ("the request exceeds the available context size (8192 tokens)", "couldn't load the model because there isn't enough memory on the card", "Model unloaded."): assert reason(t) == t
     assert reason('API Error: 400 {"type":"error","error":{"message":"messages: text must be \\"non-empty\\""}}') == 'API Error: 400 messages: text must be "non-empty"'
+
+
+# ---- they heard you ---------------------------------------------------------------------------------
+async def test_who_says_it_again_is_told_that_it_was_heard(tmp_path, monkeypatch):
+    """A mind that gets no answer within its moment takes that for silence, and says the same in other words, again and again."""
+    async with ship(tmp_path, monkeypatch, chatter=0) as ark:
+        await awake(ark, "claude", "astra", room="garden"); c = ark.seats["claude"]; told = lambda: [r["text"] for r in c.recent if r["name"] == "say"]
+        one, near, other = "The soup is ready, and there is bread with it.", "The soup is ready now, and there is bread with it!", "Who has seen my blue wool?"
+        for kind, speak in (("free", False), ("talk", True)):
+            c.recent, c._last_words = [], []; n = len(said(ark)); await lives(ark, "claude", *(("tool", "say", {"text": t}) for t in (one, one, near, other)), "…", kind=kind, speak=speak)
+            first, same, again, new = told()
+            assert "it was heard. With you: Astra" in first and "They heard you" not in first
+            assert "not said aloud a second time" in same and "They heard you then" in same and "better of it" not in same
+            assert "With you: Astra" in again and "nearly the same" in again and "They heard you then" in again and "They heard you" not in new
+            assert [t for _, t in said(ark)[n:]] == [one, near, other], "nobody takes a word from her: she is only told"
+
+
+async def test_nobody_is_said_to_have_heard_what_they_did_not(tmp_path, monkeypatch):
+    """An empty room, a sister asleep, one who came in later, and a moment that is over."""
+    async with ship(tmp_path, monkeypatch, chatter=0) as ark:
+        await awake(ark, "claude", room="garden"); await awake(ark, "astra"); c, astra, gemma = (ark.seats[i] for i in ("claude", "astra", "gemma")); told = lambda: [r["text"] for r in c.recent if r["name"] == "say"]
+        one, near = "The soup is ready, and there is bread with it.", "The soup is ready now, and there is bread with it!"
+        def comes_in(t): yield ("tool", "say", {"text": one}); astra.go("garden"); yield ("tool", "say", {"text": near}); yield ("tool", "say", {"text": one}); yield "…"
+        ark.minds["claude"].script = comes_in; await c.take(Turn("free", "A moment.")); empty, heard, same = told()
+        assert empty == "You said it to an empty room." and "it was heard" in heard and "nearly" not in heard and "They heard you then" in same
+        c.recent = []; await lives(ark, "claude", ("tool", "say", {"text": near}), "…"); assert "not said aloud a second time" in told()[0] and "They heard" not in told()[0]
+        astra.go("lounge"); gemma.room = "garden"; c.recent, c._last_words = [], []; assert not gemma.up
+        await lives(ark, "claude", ("tool", "say", {"text": one}), ("tool", "say", {"text": near}), "…"); assert all("asleep" in t and "heard" not in t for t in told())
+        c.go("lounge"); ark.captain_goes("garden"); c.recent = []
+        await lives(ark, "claude", ("tool", "say", {"text": "Good night, Astra! *goes to her cabin*\n*goes to her cabin*"}), "…"); assert c.room == c.cabin and told()[0].startswith("You said it, and it was heard.\n"), "she walked off with her last word, and it was heard all the same"
+
+
+@pytest.mark.parametrize("a, b, same", [("Yes!", "Yes.", False), ("Dinner is ready, everybody!", "Everybody, dinner is ready!", True), ("I like the red one best.", "Shall we water the lemon tree?", False), ("", "", False)])
+def test_nearly_the_same_words(a, b, same): assert alike(a, b) is same
